@@ -260,8 +260,9 @@ total of its combined rate, rather than by its number of breaks. With sampling
    the two rates are combined (e.g. with probability `r_v / r_u`, if the combined rate is the
    lower of the two, and `r_v` is the lower).
 
-The fall-back after `T` unsuccessful choices then weights the allowed crossovers by the combined
-rate, as the current method does, so is still exact.
+Each crossover `(b, d)` is then chosen with probability proportional to its combined rate, times
+the weight it would have without a map (`1 / |D(b)|`, or 1). The fall-back after `T` unsuccessful
+choices uses the same weights, so is still exact.
 
 **Open questions:**
 
