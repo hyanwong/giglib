@@ -162,10 +162,11 @@ distinction as in gene-tree / species-tree reconciliation.
   duplication node is unary, removing it just leaves a descendant with two iedges that overlap
   in one ancestor. But that loses when (and in which genome) the duplication happened.
 
-So both simplification and the homology table keep the branch points where copies merge (see
+So simplification keeps the branch points where copies merge (see
 {ref}`sec_design_simplification_branch_points`). Keeping the duplication nodes themselves, which
-record when the duplications happened, is an option for simplification, but the homology table
-needs them, to tell the copies apart (see {ref}`sec_design_homology_table`).
+record when the duplications happened, is an option for simplification. The homology table needs
+them instead, to tell the copies apart, and then needn't keep the branch points where copies merge
+(see {ref}`sec_design_homology_table`).
 
 ### Finding duplication nodes
 
