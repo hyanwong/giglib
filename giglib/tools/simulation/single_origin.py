@@ -4,6 +4,27 @@ one base pair long, by clonal reproduction, with tandem duplications and deletio
 change the lengths of the genomes. Every position of every genome then descends from the
 one base, so all positions are homologous to each other at some level. See
 :ref:`sec_tools_simulation_single_origin`, and :issue:`221` for the plan.
+
+**For empirical checks of algorithms** (e.g. in tests, or when checking a design against
+simulations): the simulator records the true events in each child's node metadata (see
+:func:`sim_single_origin`), so what an algorithm finds from the graph can be compared with
+what happened. Useful facts:
+
+- Without ``simplify_interval``, the full history is kept: every genome of every generation is
+  a node, at time ``generations`` (the single founder) down to 0 (the samples, the only nodes
+  flagged as samples). Each child's iedges come from one generation back, so a node's parents
+  are the genomes it was copied from.
+- A child with a ``"duplication"`` event has two iedges whose parent intervals overlap in the
+  same parent (the copy and its original), so it is the duplication node of that tandem
+  duplication. A child with a ``"crossover"`` event has two parents; whether the crossover was
+  unequal (changing the number of copies) isn't recorded, as the simulator doesn't know which
+  copies are allelic.
+- With ``recombination_rate`` (and ``min_chain_fraction``, to let short genomes recombine),
+  crossovers between copies that aren't allelic happen naturally, giving duplications by unequal
+  crossing-over: children with two positions descending from the same position of their
+  parents' common ancestor, but from different parents.
+- Node metadata is kept by :meth:`giglib.Tables.simplify`, so the events of the genomes that
+  are kept survive simplification.
 """
 
 import numpy as np
@@ -74,6 +95,16 @@ def sim_single_origin(
     No mutations are added, so the genomes have no sequence, but their homology is recorded
     by the iedges.
 
+    The events of each child are recorded in its node metadata, as a dict (empty if it is a
+    plain copy of one parent), with any of the keys:
+
+    - ``"crossover"``: ``(break_in_first_parent, break_in_second_parent)``, the positions
+      after the break in each parent's genome (the child inherits the first parent before its
+      break, and the second parent from its break);
+    - ``"duplication"`` or ``"deletion"``: ``(start, length)``, the stretch that was copied
+      (and put straight after itself) or removed, in the coordinates of the genome the child
+      inherits (after any crossover).
+
     :param int population_size: The number of genomes in each generation, once the
         population has grown
     :param int generations: The number of generations. The single genome at the start is
@@ -120,7 +151,7 @@ def sim_single_origin(
         raise ValueError("The simplify_interval must be at least 1")
     rng = np.random.default_rng(random_seed)
     tables = gigl.Tables()
-    population = [tables.nodes.add_row(generations)]
+    population = [tables.nodes.add_row(generations, metadata={})]  # the founder: no events
     lengths = [1]  # the length of each genome in the population
     for time in range(generations - 1, -1, -1):
         flags = gigl.NODE_IS_SAMPLE if time == 0 else 0
@@ -137,6 +168,7 @@ def sim_single_origin(
             i = _choose_parent(rng, population, parent_probabilities)
             # The genome the child inherits, as segments [parent, parent_start, length]
             segments = [[population[i], 0, lengths[i]]]
+            events = {}  # recorded in the child's metadata
             if recombination_rate > 0 and len(population) > 1 and rng.random() < recombination_rate:
                 j = _choose_other_parent(rng, i, len(population), log_fitness)
                 shortest = min_chain_length
@@ -149,8 +181,12 @@ def sim_single_origin(
                 if breaks is not None:
                     i_break, j_break = breaks
                     segments = [[population[i], 0, i_break], [population[j], j_break, lengths[j] - j_break]]
-            child = tables.nodes.add_row(time, flags=flags)
-            child_length = _add_child(tables, rng, child, segments, duplication_rate, deletion_rate, mean_length)
+                    events["crossover"] = (int(i_break), int(j_break))
+            pieces, child_length = _duplication_or_deletion(
+                rng, segments, duplication_rate, deletion_rate, mean_length, events
+            )
+            child = tables.nodes.add_row(time, flags=flags, metadata=events)
+            _add_iedges(tables, child, segments, pieces)
             children.append(child)
             child_lengths.append(child_length)
         population, lengths = children, child_lengths
@@ -202,30 +238,35 @@ def _stretch_length(rng, mean_length, max_length):
             return int(length)
 
 
-def _add_child(tables, rng, child, segments, duplication_rate, deletion_rate, mean_length):
+def _duplication_or_deletion(rng, segments, duplication_rate, deletion_rate, mean_length, events):
     """
-    Add the iedges from the parents to a child, and return the length of the child. The
-    child inherits the genome made of ``segments`` (a list of ``[parent, parent_start,
-    length]``), with a duplication or deletion. Each piece is a (child_left, child_right,
-    inherited_left) tuple, in the coordinates of that inherited genome.
+    Choose whether a child, inheriting the genome made of ``segments`` (a list of
+    ``[parent, parent_start, length]``), has a duplication or deletion, and record it in
+    ``events``. Return the child's genome as pieces, each a (child_left, child_right,
+    inherited_left) tuple (in the coordinates of the inherited genome), and its length.
     """
     n = sum(length for _, _, length in segments)
     event = rng.random()
     if event < duplication_rate:
         # Repeat positions [s, s + L) of the parent: the copy follows the original
         L = _stretch_length(rng, mean_length, n)
-        s = rng.integers(0, n - L + 1)
-        pieces = [(0, s + L, 0), (s + L, s + 2 * L, s), (s + 2 * L, n + L, s + L)]
-        new_length = n + L
-    elif event < duplication_rate + deletion_rate and n > 1:
+        s = int(rng.integers(0, n - L + 1))
+        events["duplication"] = (s, L)
+        return [(0, s + L, 0), (s + L, s + 2 * L, s), (s + 2 * L, n + L, s + L)], int(n + L)
+    if event < duplication_rate + deletion_rate and n > 1:
         # Remove positions [s, s + L) of the parent
         L = _stretch_length(rng, mean_length, n - 1)
-        s = rng.integers(0, n - L + 1)
-        pieces = [(0, s, 0), (s, n - L, s + L)]
-        new_length = n - L
-    else:
-        pieces = [(0, n, 0)]
-        new_length = n
+        s = int(rng.integers(0, n - L + 1))
+        events["deletion"] = (s, L)
+        return [(0, s, 0), (s, n - L, s + L)], int(n - L)
+    return [(0, n, 0)], int(n)
+
+
+def _add_iedges(tables, child, segments, pieces):
+    """
+    Add the iedges from the parents to a child, whose genome is made of ``pieces`` (as
+    returned by :func:`_duplication_or_deletion`) of the genome made of ``segments``
+    """
     for child_left, child_right, inherited_left in pieces:
         # Cut the piece where it crosses from one segment (and parent) to the next
         segment_start = 0
@@ -242,4 +283,3 @@ def _add_child(tables, rng, child, segments, duplication_rate, deletion_rate, me
                     parent_right=int(parent_start + right - segment_start),
                 )
             segment_start += length
-    return int(new_length)
