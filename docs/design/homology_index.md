@@ -214,31 +214,44 @@ def fragmentation_example(num_samples=5):
     return tables, samples
 
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 3.5))
-colours = {"maps to C": "lightgrey"}
-for ax, (keep, title) in zip(axes, [("branch_points", "simplified"), ("duplication_nodes", "homology index")]):
-    tables, samples = fragmentation_example()
-    tables._simplify(samples, keep=keep)
-    # Name the genomes by their times: R (3), C (1) and the samples (0)
-    names = {u: {3: "R", 1: "C"}.get(node.time, f"sample {u}") for u, node in enumerate(tables.nodes)}
-    children = sorted(set(tables.iedges.child), key=lambda u: (tables.nodes[u].time, -u))
-    for row, child in enumerate(children):
-        for ie in tables.iedges:
-            if ie.child == child:
-                shift = ie.parent_left - ie.child_left
-                label = "maps to C" if names[ie.parent] == "C" else f"maps to R, shift {shift:+d}"
+def bars(ax, title, pieces, names):
+    # Draw each genome as a bar of its pieces, (child, left, right, parent, parent_left),
+    # coloured by what they map to
+    children = sorted({child for child, *_ in pieces}, key=lambda u: (names[u] != "C", u))
+    for row, child in enumerate(reversed(children)):
+        for c, left, right, parent, parent_left in pieces:
+            if c == child:
+                shift = parent_left - left
+                label = "maps to C" if names[parent] == "C" else f"maps to R, shift {shift:+d}"
                 colour = colours.setdefault(label, f"C{len(colours) - 1}")
-                ax.barh(row, ie.child_right - ie.child_left, left=ie.child_left, color=colour, edgecolor="white")
-    ax.set_yticks(range(len(children)), [names[c] for c in children])
+                ax.barh(row, right - left, left=left, color=colour, edgecolor="white")
+    ax.set_yticks(range(len(children)), [names[c] for c in reversed(children)])
     ax.set_xlabel("position in the genome")
-    ax.set_title(f"{title}: {len(tables.iedges)} iedges")
+    ax.set_title(f"{title}: {len(pieces)} iedges")
+
+
+tables, samples = fragmentation_example()
+tables.simplify(samples)  # keeps C, as a coalescence
+names = {u: {3: "R", 1: "C"}.get(node.time, f"sample {u}") for u, node in enumerate(tables.nodes)}
+simplified = [(ie.child, ie.child_left, ie.child_right, ie.parent, ie.parent_left) for ie in tables.iedges]
+# Bypassing C: each sample (which copies all of C) maps straight to R, through C's pieces
+(C,) = [u for u, name in names.items() if name == "C"]
+pieces_of_C = [(left, right, parent, parent_left) for child, left, right, parent, parent_left in simplified if child == C]
+bypassed = [(child, *piece) for child, *_ in simplified if child != C for piece in pieces_of_C]
+
+colours = {"maps to C": "lightgrey"}
+fig, axes = plt.subplots(1, 2, figsize=(12, 3.5))
+bars(axes[0], "simplified (keeping C)", simplified, names)
+bars(axes[1], "bypassing C", bypassed, names)
 handles = [plt.Rectangle((0, 0), 1, 1, color=colour) for colour in colours.values()]
 fig.legend(handles, colours.keys(), loc="center right")
 plt.tight_layout(rect=(0, 0, 0.83, 1))
 plt.show()
 ```
 
-The same happens in simulations. In the {ref}`single-origin simulator <sec_tools_simulation_single_origin>`
+The same happens in simulations (measured with an experimental version of the index's rule,
+{pr}`278`, finding homology on the reduced tables as a stand-in for queries through the index). In
+the {ref}`single-origin simulator <sec_tools_simulation_single_origin>`
 with crossovers (60 genomes, selection on length, simplified every 10 generations), finding the
 homology between two whole genomes took 1.7 to 2.0 ms after simplifying, but 7.4 to 9.4 ms through
 the index (after 100 and 300 generations), as each genome's map had about 100 pieces, against 3 or
