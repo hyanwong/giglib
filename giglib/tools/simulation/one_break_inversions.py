@@ -44,14 +44,21 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         for nodes in temp_pop.values():
             for u in nodes:
                 for chrom, L in seq_lens.items():
-                    self.add_iedge_row(
-                        u,
-                        self.grand_mrca,
-                        child_right=L,
-                        child_chromosome=chrom,
-                        parent_chromosome=chrom,
-                    )
+                    self.add_founder_iedges(u, chrom, L)
         return temp_pop
+
+    def add_founder_iedges(self, u, chromosome, length):
+        """
+        Add the iedges by which founder ``u`` inherits a chromosome of the given length
+        from the grand MRCA: by default, the whole chromosome, as one iedge
+        """
+        self.add_iedge_row(
+            u,
+            self.grand_mrca,
+            child_right=length,
+            child_chromosome=chromosome,
+            parent_chromosome=chromosome,
+        )
 
     def tables_to_gig_without_grand_mrca(self):
         # Remove the grand MRCA node at time np.inf, plus all edges to it.

@@ -495,6 +495,85 @@ class TestMicrosatelliteSim:
                 assert [(ie.child_left, ie.child_right) for ie in iedges] == [(0, 1), (1, 2)]
                 assert iedges[0].parent != iedges[1].parent
 
+    def simulate_with_centromere(self, *, centromere=(200, 10, 10), gens=8, seed=1):
+        # A centromere of 10 units of 10 positions, at 200-300 of genomes of 400
+        sim = DTWF_microsatellite_sim(
+            self.loci,
+            mutation_rate=0.2,
+            min_chain_length=100,
+            max_gap=20,
+            centromere=centromere,
+            centromere_rate=0.5,
+            centromere_mean_units=3,
+        )
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=gens, random_seed=seed)
+        return sim, gig
+
+    def test_lengths_change_only_at_microsatellites_and_the_centromere(self):
+        sim, gig = self.simulate_with_centromere()
+        centromere_sizes = set()
+        for u in gig.sample_nodes().ids:
+            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u + 1]]
+            assert gig.sequence_length(u) == 400 + sum(changes)
+            centromere_sizes.add(sim.loci[u + 1][-1][3])
+        assert len(centromere_sizes) > 1  # the centromere has changed
+
+    def test_centromere_changes_by_several_units(self):
+        # The size of each child's centromere, compared with that of the parent it came from
+        sim, _ = self.simulate_with_centromere()
+        steps = set()
+        for child, loci in sim.loci.items():
+            _, start, unit, num = loci[-1]
+            for ie in sim.tables.iedges:
+                if ie.child == child and ie.child_left <= start < ie.child_right and ie.parent in sim.loci:
+                    steps.add(abs(num - sim.loci[ie.parent][-1][3]))
+        assert max(steps) > 1
+
+    def test_no_crossovers_in_the_centromere(self):
+        sim, _ = self.simulate_with_centromere()
+        for child, loci in sim.loci.items():
+            _, start, unit, num = loci[-1]
+            centromere_parents = {
+                ie.parent
+                for ie in sim.tables.iedges
+                if ie.child == child and ie.child_left < start + unit * num and ie.child_right > start
+            }
+            assert len(centromere_parents) <= 1
+
+    def test_founders_centromere_units_are_all_homologous(self):
+        # Each of the 10 units of one founder's centromere is homologous to each of the 10
+        # of another's (through the grand MRCA), as well as the arms either side
+        sim = DTWF_microsatellite_sim(
+            [(20, 2, 5)], mutation_rate=0, min_chain_length=100, max_gap=20, centromere=(200, 10, 10)
+        )
+        sim.run(num_diploids=2, seq_lens=[400], gens=1, random_seed=1)
+        u, v = [n for n, node in enumerate(sim.tables.nodes) if node.time == 1][:2]  # two founders
+        homology = sim.tables.find_homology(u, v)
+        in_centromere = [h for h in homology if 200 <= h.u.left < 300]
+        assert len(in_centromere) == 10 * 10
+        assert len(homology) == 10 * 10 + 2
+
+    def test_centromere_before_the_microsatellites(self):
+        # The loci are kept in order along the genome, wherever the centromere is
+        sim, gig = self.simulate_with_centromere(centromere=(0, 2, 5))
+        for u in gig.sample_nodes().ids:
+            starts = [start for _, start, _, _ in sim.loci[u + 1]]
+            assert starts == sorted(starts)
+            assert sim.loci[u + 1][0][0] == len(self.loci)  # the centromere's ID is the last
+
+    def test_centromere_overlapping_a_microsatellite(self):
+        with pytest.raises(ValueError, match="must not overlap"):
+            DTWF_microsatellite_sim(self.loci, mutation_rate=0, min_chain_length=1, max_gap=0, centromere=(25, 2, 5))
+
+    @pytest.mark.parametrize("centromere", [(200, 10, 0), (200, 0, 10)])
+    def test_centromere_with_no_units(self, centromere):
+        with pytest.raises(ValueError, match="at least one unit"):
+            DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=1, max_gap=0, centromere=centromere)
+
+    def test_centromere_mean_units(self):
+        with pytest.raises(ValueError, match="at least 1"):
+            DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=1, max_gap=0, centromere_mean_units=0.5)
+
     def test_overlapping_loci(self):
         with pytest.raises(ValueError, match="must not overlap"):
             DTWF_microsatellite_sim([(10, 2, 5), (15, 2, 5)], mutation_rate=0, min_chain_length=1, max_gap=0)

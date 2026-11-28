@@ -28,7 +28,7 @@ Its rules are:
   homology is recorded, as for slippage; a contraction deletes the last repeat.
 - Each meiosis has one crossover, placed in a chain of homology between the parent genomes
   that is at least `min_chain_length` long, with gaps of at most `max_gap` between its blocks,
-  and never inside a microsatellite.
+  and never inside a microsatellite (or the centromere, if there is one).
 
 ```{code-cell}
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
@@ -39,6 +39,34 @@ loci = [(20, 2, 5), (70, 3, 4), (120, 2, 6)]
 simulator = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20)
 gig = simulator.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=1)
 print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_nodes().ids}))
+```
+
+## A centromere
+
+A centromere can also be given: a long array of repeat units, which is excluded from crossovers
+(like the microsatellites), but changes by several units at a time (a tandem duplication or a
+deletion of a run of units), as a stand-in for the unequal exchange and gene conversion by which
+real centromeric arrays evolve. In the founders, every unit is a copy of the same unit of their
+common ancestor, so all the units are homologous to each other, and the homology between two
+centromeres is a grid of records, one for each pair of units: the hardest case for finding
+homology ({issue}`202`). The simulator tracks where the centromere is in each genome, which is
+the same as defining it on the founders and inheriting it (see {ref}`sec_design_annotations`).
+
+```{code-cell}
+# A centromere of 10 units of 10 positions, at positions 200-300 of genomes of 400
+simulator = DTWF_microsatellite_sim(
+    loci,
+    mutation_rate=0.2,
+    min_chain_length=100,
+    max_gap=20,
+    centromere=(200, 10, 10),
+    centromere_rate=0.5,
+    centromere_mean_units=3,
+)
+gig = simulator.run(num_diploids=5, seq_lens=[400], gens=8, random_seed=1)
+# The centromere is the last locus in each genome (node IDs in the simulation's tables are
+# one more than in the output graph, which leaves out the founders' common ancestor)
+print("Centromere sizes (units):", sorted(simulator.loci[u + 1][-1][3] for u in gig.sample_nodes().ids))
 ```
 
 ```{eval-rst}

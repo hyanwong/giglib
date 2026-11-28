@@ -119,6 +119,47 @@ def case_microsatellites_population_size(size):
         yield {"variant": f"find_homology_{mode}_per_pair", "size": size, "value": ms, "records": records}
 
 
+def case_microsatellites_centromere(size):
+    """
+    Milliseconds per generation to simulate 10 diploids for 20 generations, as in
+    microsatellites_population_size, but with a centromere of ``size`` units of 10
+    positions (none if 0), which changes by a mean of 2 units with probability 0.1 per
+    meiosis. All the centromere's units are homologous to each other, so the homology
+    between two parents includes a grid of n * n records for centromeres of n units. Also
+    milliseconds per pair of genomes for find_homology at the end, in the simulation's own
+    tables (which, unlike the output graph, keep the founders' common ancestor, through
+    which the founders' units are homologous)
+    """
+    from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+    loci = [(x, 2, 10) for x in range(500, 10000, 1000)]
+    generations = 20
+    simulators = []
+
+    def simulate():
+        # A fresh simulator each time, with the same seed, so each run is the same
+        sim = DTWF_microsatellite_sim(
+            loci,
+            mutation_rate=0.01,
+            min_chain_length=1000,
+            max_gap=50,
+            centromere=(5050, 10, size) if size > 0 else None,
+            centromere_rate=0.1,
+            centromere_mean_units=2,
+        )
+        sim.run(num_diploids=10, seq_lens=[10000], gens=generations, random_seed=1)
+        simulators.append(sim)
+
+    seconds = common.best_time(simulate)
+    yield {"variant": "simulation_per_generation", "size": size, "value": seconds / generations * 1e3}
+    sim = simulators[-1]
+    sim.tables.validate()  # the last generation
+    samples = [u for u, node in enumerate(sim.tables.nodes) if node.time == 0]
+    pairs = [(samples[2 * i], samples[2 * i + 3]) for i in range(5)]
+    for mode, ms, records in time_find_homology(sim.tables, pairs, ["first_mrca", "closest_homologues"]):
+        yield {"variant": f"find_homology_{mode}_per_pair", "size": size, "value": ms, "records": records}
+
+
 def case_homology_single_origin(size):
     """
     Milliseconds per pair of genomes for find_homology, in a simulation of 20 genomes grown
@@ -218,6 +259,7 @@ CASES = {
     "haplotypes": (case_haplotypes, "ms_per_haplotype", [50], [5]),
     "homology_microsatellites": (case_homology_microsatellites, "ms_per_pair", [20, 40, 80], [10]),
     "microsatellites_population_size": (case_microsatellites_population_size, "ms", [10, 50, 100], [10]),
+    "microsatellites_centromere": (case_microsatellites_centromere, "ms", [0, 10, 20, 40], [5]),
     "homology_single_origin": (case_homology_single_origin, "ms_per_pair", [100, 200, 400], [50]),
     "simplify_microsatellites": (case_simplify_microsatellites, "ms", [20, 40, 80], [10]),
     "simplify_single_origin": (case_simplify_single_origin, "ms", [100, 200, 400], [50]),
