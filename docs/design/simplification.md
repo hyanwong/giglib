@@ -6,7 +6,7 @@
 the position tree, region by region, with the algorithm below, and the ends of lineages. Options
 to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
-Related: {ref}`sec_design_homology_table` (a cache for locating homologous positions, built by
+Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, built by
 the same core), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
 {ref}`sec_design_storage` (cached indexes), {issue}`158` (reference lengths).
 
@@ -24,8 +24,8 @@ This note also records **where the discussion has reached** (see
   give another one, so the iedges through a removed node can be replaced by iedges that skip
   it.
 - **One core, several uses.** The same operation, with different rules for which nodes to keep,
-  gives both simplification, and the more aggressive homology table
-  ({ref}`sec_design_homology_table`), a cache for finding equivalent positions in different
+  gives both simplification, and the more aggressive homology index
+  ({ref}`sec_design_homology_index`), a cache for finding equivalent positions in different
   genomes (e.g. to place recombination breakpoints).
 - **Simplification keeps the branch points of the position tree.** Each position of a genome has
   a single parent position, so the ancestry of the samples' positions is a tree. Simplification
@@ -106,11 +106,12 @@ nodes that a simulator has flagged as duplications.
 | | Keeps | Removes |
 |---|---|---|
 | **Simplification** | samples, and the branch points of the position tree (where lineages split, and where they are copied) | everything else, e.g. unary nodes |
-| **Homology table** ({ref}`sec_design_homology_table`) | samples, the branch points where lineages are copied, and duplication nodes | unary nodes *and* ordinary coalescence nodes |
+| **Homology index** ({ref}`sec_design_homology_index`) | samples, duplication nodes (in their duplicated regions), and the ends of lineages | unary nodes, ordinary coalescence nodes, *and* the branch points where copies merge |
 
-So the homology table is a more aggressive simplification, kept alongside the real iedges. This
-suggests a single core routine that composes iedges, taking a rule for which nodes (or regions of
-nodes) to keep, and building both on top of it.
+So the homology index is a more aggressive simplification, kept alongside the real iedges. Both
+are built by a single core routine that composes iedges, `Tables._simplify(samples, keep=...)`,
+with a rule for which nodes to keep: `"branch_points"` for {meth}`~giglib.Tables.simplify`, and
+`"duplication_nodes"` for the index.
 
 ## Coalescence and duplication
 
@@ -164,9 +165,9 @@ distinction as in gene-tree / species-tree reconciliation.
 
 So simplification keeps the branch points where copies merge (see
 {ref}`sec_design_simplification_branch_points`). Keeping the duplication nodes themselves, which
-record when the duplications happened, is an option for simplification. The homology table needs
+record when the duplications happened, is an option for simplification. The homology index needs
 them instead, to tell the copies apart, and then needn't keep the branch points where copies merge
-(see {ref}`sec_design_homology_table`).
+(see {ref}`sec_design_homology_index`).
 
 ### Finding duplication nodes
 
@@ -187,8 +188,8 @@ Option 3 is cheapest, but only works for GIGs whose creator knows where duplicat
 and the flags don't survive simplification: bypassing a duplication node passes its role to the
 kept node below it, which has no flag, and a node whose copies are no longer both ancestral to the
 samples keeps a flag it shouldn't. So duplication nodes are found from the structure of the graph
-(options 1 and 2), and the homology table finds new ones as children are born (see
-{ref}`sec_design_homology_table`).
+(options 1 and 2), and the homology index finds new ones as children are born (see
+{ref}`sec_design_homology_index`).
 
 ## The algorithm
 
@@ -327,7 +328,7 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 
 **Agreed, or leaned towards:**
 
-- Simplification and the homology table ({ref}`sec_design_homology_table`) are bound together,
+- Simplification and the homology index ({ref}`sec_design_homology_index`) are bound together,
   as both compose iedges, with different rules for which nodes to keep.
 - Coalescence and duplication nodes should be distinguished. The two main reasons are knowing
   which copy of a duplicated region is which, and that only coalescences inform demography
@@ -350,7 +351,7 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
 Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
-{ref}`sec_design_simplification_scaling`). **Next:** the homology table, which measurements show is
+{ref}`sec_design_simplification_scaling`). **Next:** the homology index, which measurements show is
 needed ({pr}`272`), and the options in {issue}`244`.
 
 ## Open questions

@@ -21,7 +21,7 @@ genome with itself), and homology blocks, chains and random homologous positions
 {mod}`giglib.tools.homology`. How simulators can use it to restrict recombination is in the companion note,
 {ref}`sec_design_recombination`. Chains are a *heuristic*: a testable starting point, not a
 definition of which homology is allelic ({issue}`202`). Related: {issue}`111` (levels of homology),
-{ref}`sec_design_homology_table` ({issue}`140`, {issue}`210`), {issue}`102` (homology of a
+{ref}`sec_design_homology_index` ({issue}`140`, {issue}`210`), {issue}`102` (homology of a
 single position), {ref}`sec_design_simplification` (duplication nodes). Testing: {issue}`202`
 (simulations with microsatellites and a centromere) and {issue}`221` (genomes from a single base
 pair).
@@ -40,7 +40,7 @@ pair).
   (where crossovers may happen, thresholds and rates) are choices for each simulator, not part of
   _giglib_'s model. But _giglib_ can provide reference-free *mechanisms* that make the common
   rules easy and fast to implement: finding the homology between two genomes, chaining it, and
-  caches or indexes such as the homology table.
+  caches or indexes such as the homology index.
 
 ## Homology in a GIG
 
@@ -251,9 +251,9 @@ So CNVs need no special representation: they are copies made by iedges, and thei
 up as parallel blocks. What a simulator needs to decide is how to choose among the equally good
 pairings of copies for allelic crossovers, and at what rate to allow unequal ones.
 
-## The homology table, as a cache
+## The homology index, as a cache
 
-Finding homology traces genomes up through the graph. {ref}`sec_design_homology_table`
+Finding homology traces genomes up through the graph. {ref}`sec_design_homology_index`
 would be a cache that maps genomes directly to a few kept
 ancestors, so that blocks of homology, and homologous positions (e.g. to place crossovers), are
 found without tracing. It is optional: it must not change the answers, only how quickly they are
@@ -279,8 +279,8 @@ provided by _giglib_, as long as it stays reference-free:
   the homology between two genomes.
 - **Chaining:** joining blocks into chains, given a maximum gap `g` (a parameter, not a policy), and
   the chain containing a given block. These are generic operations on homology, so belong with it.
-- **Caches and indexes that make these fast:** e.g. the homology table
-  ({ref}`sec_design_homology_table`), which maps genomes directly to a few ancestors, and indexes
+- **Caches and indexes that make these fast:** e.g. the homology index
+  ({ref}`sec_design_homology_index`), which maps genomes directly to a few ancestors, and indexes
   of the iedges above and below each node (some of which already exist). These would be optional,
   and must not change the answers, only how quickly they are found.
 
@@ -301,7 +301,7 @@ change are better maintained by the tables themselves).
   pairs be linked if they are adjacent in one genome?
 - **Speed:** finding all the blocks between two parents at every meiosis needs a full MRCA search.
   Rejection sampling ({issue}`102`) could instead pick a position in one parent, find its
-  homologous positions in the other, and check only the chain around it. The homology table
+  homologous positions in the other, and check only the chain around it. The homology index
   ({issue}`140`) would make each search cheaper.
 - **Flat or grouped homology records:** {meth}`~giglib.Tables.find_homology` returns one record
   for each pair of homologous segments. If a segment of a common ancestor has `n` copies in each

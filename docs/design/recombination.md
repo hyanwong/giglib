@@ -382,13 +382,13 @@ a window needs an older MRCA. Otherwise each rejection would repeat the most exp
 
 **Removing the cost of tracing `v`** needs an index of `v`'s own ancestry: a map from positions of
 its ancestors to its positions, which is what tracing `v` builds. The
-{ref}`homology table <sec_design_homology_table>` is a way to keep such maps, for each genome to a
+{ref}`homology index <sec_design_homology_index>` is a way to keep such maps, for each genome to a
 few kept ancestors, passed down at each birth (a child's map is its parents' maps composed with its
 own iedges), rather than built by tracing. Then the homologues of `b` would be found by looking up
 `b`'s position in its kept ancestor, and finding the positions of `v` with that ancestral position
 by a binary search of `v`'s map: going down through `v`'s map, rather than through the graph. So
-sampling and the homology table do different jobs: sampling avoids finding all the homology
-between `u` and `v`, and the homology table avoids tracing `v`.
+sampling and the homology index do different jobs: sampling avoids finding all the homology
+between `u` and `v`, and the homology index avoids tracing `v`.
 
 **A faster, but approximate, shortcut** would be to trace only a window of `v`, around a guess at
 `b + d` (e.g. the offset at a nearby crossover). This would miss homologues outside the window, so

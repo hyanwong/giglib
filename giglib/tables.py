@@ -1437,6 +1437,35 @@ class MutationTable(BaseExtraTable):
 TableClasses = collections.namedtuple("TableClasses", "nodes iedges individuals mutations")
 
 
+def _duplicated_region(iedges, ids):
+    """
+    The positions of a child, as a set of intervals, that inherit a position of a parent
+    that another position of the child also inherits (through its iedges ``ids``, on one
+    chromosome of the child): where the child holds two copies of a region of the parent,
+    as in a tandem duplication
+    """
+    by_parent = collections.defaultdict(list)
+    for i in ids:
+        ie = iedges[i]
+        by_parent[(ie.parent, ie.parent_chromosome)].append((min(ie.parent_left, ie.parent_right), ie))
+    region = []
+    for edges in by_parent.values():
+        edges.sort(key=lambda edge: edge[0])
+        for n, (left, ie) in enumerate(edges):
+            right = max(ie.parent_left, ie.parent_right)
+            # The later iedges start at or after this one: only those starting before it
+            # ends can overlap it
+            for other_left, other in edges[n + 1 :]:
+                if other_left >= right:
+                    break
+                overlap = (max(left, other_left), min(right, max(other.parent_left, other.parent_right)))
+                if overlap[0] < overlap[1]:
+                    for edge in (ie, other):
+                        ends = PositionMap.from_iedge(edge).inverse().interval(*overlap)
+                        region.append((min(ends), max(ends)))
+    return interval_sets.normalise(region)
+
+
 class Tables:
     """
     A group of tables which can describe a Genetic Inheritance Graph (GIG). This
@@ -2316,6 +2345,28 @@ class Tables:
             ``NULL`` if it was removed
         :rtype: numpy.ndarray
         """
+        return self._simplify(samples, keep="branch_points")
+
+    def _simplify(self, samples, *, keep):
+        """
+        The core of :meth:`simplify`, with a rule for which nodes to keep where the
+        ancestral material of the samples passes through them. Either way, the samples and
+        the ends of lineages are kept, and the other nodes are bypassed, by composing iedges.
+
+        - ``"branch_points"``: keep a node where two or more lineages meet, as
+          :meth:`simplify` does (see :ref:`sec_design_simplification_branch_points`).
+        - ``"duplication_nodes"``: keep a node only in its duplicated region, where two of
+          its own iedges inherit the same positions of a parent (a tandem duplication), and
+          pass lineages that meet elsewhere up separately. This is the rule of the homology
+          table (see :ref:`sec_design_homology_index`): each genome then maps to its
+          nearest duplication node or lineage end. (Duplication nodes made by unequal
+          crossing-over aren't found this way.)
+
+        Takes and returns the same as :meth:`simplify`.
+        """
+        rules = ("branch_points", "duplication_nodes")
+        if keep not in rules:
+            raise ValueError(f"Unknown rule {keep!r}: must be one of {', '.join(rules)}")
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
         if samples is None:
             samples = self.sample_nodes()
@@ -2411,7 +2462,13 @@ class Tables:
                     # the work proportional to the number of intervals: where many
                     # lineages meet, e.g. at a common ancestor of many genomes, there are
                     # many pieces, and each lineage would be cut at all of them.)
-                    branch_points = interval_sets.covered_more_than_once(sets)
+                    if keep == "branch_points":
+                        branch_points = interval_sets.covered_more_than_once(sets)
+                    else:
+                        # The material here that is in u's duplicated region
+                        covered = interval_sets.normalise([i for intervals in sets.values() for i in intervals])
+                        duplicated = _duplicated_region(old_iedges, old_iedges.ids_for_child(u, chromosome=chromosome))
+                        branch_points = interval_sets.intersect(covered, duplicated)
                     if branch_points:
                         out = output_node(u, is_sample=False)
                         here[(out, chromosome, identity)].extend(branch_points)

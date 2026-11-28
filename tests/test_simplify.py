@@ -374,3 +374,138 @@ class TestSimplify:
         gig = tables.graph()
         assert gig.sequence_length(0) == 10
         assert gig.haplotype(0) == haplotype
+
+
+def lineage(tables, u, x):
+    """
+    The lineage of position x of node u: a list of (node, position, the node it came from),
+    from u up to a root
+    """
+    result = [(u, x, None)]
+    while True:
+        node, position, _ = result[-1]
+        iedges = [tables.iedges[i] for i in tables.iedges.ids_for_child(node)]
+        above = [ie for ie in iedges if ie.child_left <= position < ie.child_right]
+        if not above:
+            return result
+        (ie,) = above
+        result.append((ie.parent, gigl.PositionMap.from_iedge(ie).position(position), node))
+
+
+class TestDuplicationNodesRule:
+    """
+    The rule of the homology index (see its design note): keep only the samples, the
+    duplication nodes (in their duplicated regions) and the ends of lineages, bypassing all
+    other branch points, so each genome maps to its nearest duplication node or lineage end
+    """
+
+    @staticmethod
+    def duplication_below_a_split():
+        # R (a root) -> P -> D, which has a tandem duplication of P's 0-10 (its 0-10 and 10-20
+        # both inherit P's 0-10), and two samples A and B inheriting all of D, so D is also a
+        # split
+        tables = gigl.Tables()
+        tables.nodes.add_row(3)  # 0: R
+        tables.nodes.add_row(2)  # 1: P
+        tables.nodes.add_row(1)  # 2: D
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 3: A
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 4: B
+        tables.iedges.add_row(1, 0, child_right=10)
+        tables.iedges.add_row(2, 1, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(2, 1, child_left=10, child_right=20, parent_left=0, parent_right=10)
+        tables.iedges.add_row(3, 2, child_right=20)
+        tables.iedges.add_row(4, 2, child_right=20)
+        tables.sort()
+        tables.validate()
+        return tables
+
+    def test_keeps_the_duplication_node_but_not_where_the_copies_merge(self):
+        # simplify() keeps R (the end of the lineages), P (where the copies merge) and D (a
+        # split); the index's rule bypasses P, and D's copies both map to R's 0-10
+        tables = self.duplication_below_a_split()
+        node_map = tables._simplify([3, 4], keep="duplication_nodes")
+        assert list(node_map) == [3, gigl.NULL, 2, 0, 1]
+        assert [
+            (ie.child, ie.parent, ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
+            for ie in tables.iedges
+        ] == [
+            (2, 3, 0, 10, 0, 10),
+            (2, 3, 10, 20, 0, 10),
+            (0, 2, 0, 20, 0, 20),
+            (1, 2, 0, 20, 0, 20),
+        ]
+
+    def test_bypasses_a_split(self):
+        # Two samples inherit all of S, which inherits all of a root R: S is bypassed
+        tables = gigl.Tables()
+        tables.nodes.add_row(2)  # 0: R
+        tables.nodes.add_row(1)  # 1: S
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 2
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 3
+        tables.iedges.add_row(1, 0, child_right=10)
+        tables.iedges.add_row(2, 1, child_right=10)
+        tables.iedges.add_row(3, 1, child_right=10)
+        tables.sort()
+        tables.validate()
+        node_map = tables._simplify([2, 3], keep="duplication_nodes")
+        assert list(node_map) == [2, gigl.NULL, 0, 1]
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_same_homology(self, seed):
+        # The homologous pairs of positions (ignoring MRCAs) are those of the full tables
+        tables = random_tables(seed, recombination=0.3)
+        samples = [int(u) for u in tables.sample_nodes()][:5]
+        reduced = tables.copy()
+        node_map = reduced._simplify(samples, keep="duplication_nodes")
+        for u, v in itertools.combinations_with_replacement(samples, 2):
+            full = {(x, y) for x, y, _, _ in homologous_positions(tables.find_homology(u, v, mode="all"))}
+            table = reduced.find_homology(int(node_map[u]), int(node_map[v]), mode="all")
+            assert {(x, y) for x, y, _, _ in homologous_positions(table)} == full
+
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_same_copies(self, seed):
+        # Without recombination, two positions are the same copy if their lineages, in the full
+        # tables, meet arriving from different nodes (a split), and different copies if from
+        # the same node (through two of its iedges). With the index's rule, they are the same
+        # copy if they are at the same position of the first node on both their lineages.
+        tables = sim_single_origin(
+            10, 80, duplication_rate=0.1, deletion_rate=0.05, mean_length=3, random_seed=seed
+        ).dump_tables()
+        samples = [int(u) for u in tables.sample_nodes()][:4]
+        reduced = tables.copy()
+        node_map = reduced._simplify(samples, keep="duplication_nodes")
+        for u, v in itertools.combinations(samples, 2):
+            for x in range(tables.iedges.max_pos_as_child(u)):
+                for y in range(tables.iedges.max_pos_as_child(v)):
+                    full_x, full_y = lineage(tables, u, x), lineage(tables, v, y)
+                    met = {(node, position): came_from for node, position, came_from in full_y}
+                    node, position, came_from = next(step for step in full_x if step[:2] in met)
+                    same_copy = came_from != met[(node, position)]
+                    table_x = lineage(reduced, int(node_map[u]), x)
+                    table_y = {node: position for node, position, _ in lineage(reduced, int(node_map[v]), y)}
+                    node, position, _ = next(step for step in table_x if step[0] in table_y)
+                    assert (position == table_y[node]) == same_copy
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_keeps_only_duplication_nodes_and_lineage_ends(self, seed):
+        tables = random_tables(seed, recombination=0.3)
+        samples = [int(u) for u in tables.sample_nodes()]
+        node_map = tables.copy()._simplify(samples, keep="duplication_nodes")
+        for u in np.flatnonzero(node_map != gigl.NULL):
+            u = int(u)
+            iedges = [tables.iedges[i] for i in tables.iedges.ids_for_child(u)]
+            has_duplication = any(
+                a.parent == b.parent
+                and min(a.parent_left, a.parent_right) < max(b.parent_left, b.parent_right)
+                and min(b.parent_left, b.parent_right) < max(a.parent_left, a.parent_right)
+                for a, b in itertools.combinations(iedges, 2)
+            )
+            # A lineage end: a root, or a node with positions that inherit nothing
+            inherited = sum(ie.child_right - ie.child_left for ie in iedges)
+            has_end = not iedges or inherited < tables.iedges.max_pos_as_child(u)
+            assert u in samples or has_duplication or has_end
+
+    def test_unknown_rule(self):
+        tables = self.duplication_below_a_split()
+        with pytest.raises(ValueError, match="Unknown rule"):
+            tables._simplify([3, 4], keep="splits")
