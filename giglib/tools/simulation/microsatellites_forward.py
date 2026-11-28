@@ -39,7 +39,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     simulation), so all the units are homologous. The centromere is recorded with the
     microsatellites in ``self.loci``, as the last locus. Tracking it in each genome is the
     same as defining it on the founders and inheriting it through homology (see
-    :ref:`sec_design_recombination_annotations`).
+    :ref:`sec_design_annotations`).
 
     :param list loci: The microsatellites, as a list of ``(position, unit_length,
         num_units)`` tuples in the coordinates of the founding genomes (on chromosome 0),
