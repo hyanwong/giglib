@@ -44,7 +44,8 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed
-    :return: A list of ``(left, right, offset)`` tuples, sorted by position in ``u``
+    :return: A list of ``(left, right, offset)`` tuples, in the order of the chains
+        returned by :func:`~giglib.tools.homology.chains` (not sorted by position)
     :rtype: list(tuple)
     """
     blocks = homology.homology_blocks(tables, u, v)
