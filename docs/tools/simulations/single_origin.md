@@ -17,7 +17,8 @@ kernelspec:
 
 ```{note}
 Stages 1 to 3 of this simulator are written: neutral and clonal, then selection on genome length,
-then crossovers placed by homology. The working plan, and progress, are in {issue}`221`.
+then crossovers placed by homology. Stage 4, evaluation, is partly done. The working plan, and
+progress, are in {issue}`221`.
 ```
 
 This forward-time simulator starts from a single genome, one base pair long, and grows a
@@ -280,7 +281,7 @@ Each crossover finds the homology between two parents, tracing them back through
 the simulation can simplify the graph every `simplify_interval` generations, with respect to the
 current generation, and at the end. As simplification doesn't change the homology between the
 genomes it keeps, this gives the same genomes as not simplifying (which is tested), but here it
-takes about 7 seconds rather than 25:
+takes about 7 seconds rather than 30:
 
 ```{code-cell}
 recombinant = sim_single_origin(
@@ -310,6 +311,24 @@ for ax, (u, v) in zip(axes, [(0, 1), (2, 3)]):
 plt.show()
 ```
 
+## Recorded events
+
+Each child records its events in its node metadata, as a dict: `"crossover"` (the breaks in its two
+parents), and `"duplication"` or `"deletion"` (the start and length of the stretch, in the
+coordinates of the genome it inherits). A plain copy has `{}`. This is the true history, against
+which what algorithms find from the graph can be checked: e.g. a child with a duplication is the
+duplication node of a tandem duplication (see {ref}`sec_design_homology_table`, whose design was
+checked this way). Node metadata is kept by {meth}`~giglib.Tables.simplify`, so the events of the
+genomes it keeps survive `simplify_interval`. Without `simplify_interval`, the full history is kept.
+
+```{code-cell}
+events = [node.metadata for node in gig.nodes]
+print(sum("duplication" in e for e in events), "duplications and", sum("deletion" in e for e in events), "deletions")
+# The most recent genome with any events (nodes are numbered in the order they were made)
+latest = max(u for u, e in enumerate(events) if e)
+print(f"Genome {latest} (at time {gig.nodes[latest].time:.0f}) has the events {events[latest]}")
+```
+
 ## Stages
 
 1. **Neutral, clonal, with duplications and deletions** (done). The outputs are the
@@ -320,11 +339,15 @@ plt.show()
    placed in a long chain of homology between them, as in the microsatellite simulator, so
    unequal crossing over, between copies that aren't allelic, follows naturally. Other rules
    (see {ref}`sec_design_recombination`), and a separate rate of unequal crossing over
-   ({issue}`83`), could be tried, as could choosing breakpoints by rejection sampling
-   ({issue}`102`), which would be faster.
-4. **Evaluation cases.** The time and memory used per generation, and by the homology tools for
-   each pair of genomes (including the number of homology records), as genomes get longer and the
-   graph deeper.
+   ({issue}`83`), could be tried, as could placing crossovers by sampling ({issue}`102`, see
+   {ref}`sec_design_recombination_sampling`), which would be faster.
+4. **Evaluation cases** (partly done). The cases `homology_single_origin` and
+   `simplify_single_origin` of the evaluation scripts measure the homology tools for each pair of
+   genomes (and the number of records) as the graph deepens, with and without simplifying
+   ({pr}`247`). How the costs of a forward simulation grow with the population size and the depth
+   of the graph were measured on a simpler simulation (see "Target scale" in
+   {ref}`sec_design_storage_target`). Still to do: the time per generation of this simulator with
+   crossovers, as genomes get longer, and memory.
 
 ## What stage 1 has shown
 
@@ -339,14 +362,14 @@ plt.show()
 - **Finding homology needed to be faster.** At first, finding the closest homologues of two
   genomes here took minutes, as every lineage was traced back to the single base at the start,
   and so did finding all the homology. Stopping once every position has found homology
-  ({pr}`230`), and giglib's own operations on intervals ({pr}`234`), brought these down to a
-  fraction of a second, and a second or two.
+  ({pr}`230`), and giglib's own operations on intervals ({pr}`234`), brought these down to
+  seconds (for the first simulation above, without simplifying, about 4 seconds for the closest
+  homologues of two genomes, and 17 seconds for all their homology).
 - **Simplification.** Each generation adds `N` nodes, most of which are not needed to describe
   the ancestry of the samples. {meth}`~giglib.Tables.simplify` removes them (see
   {ref}`sec_design_simplification`), without changing the homology between the samples. Here,
   it takes a fraction of a second to reduce about 100,000 genomes to a few hundred, after which
-  finding all the homology between two genomes takes a second or two, rather than about a
-  minute.
+  finding all the homology between two genomes takes about a second, rather than 17.
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.single_origin
