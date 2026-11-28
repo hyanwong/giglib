@@ -135,7 +135,8 @@ long, the window only needs to cover `L` of its positions in blocks, plus its ga
 
 ### Choosing the crossover
 
-1. Choose a break `b` of `u` uniformly.
+1. Choose a break `b` of `u` uniformly (or in proportion to a recombination rate: see
+   {ref}`sec_design_recombination_maps`).
 2. Find the offsets `D(b)` for which `(b, d)` is allowed, as above.
 3. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
    between `b` in `u` and `b + d` in `v`.
@@ -237,12 +238,97 @@ suppress recombination using masks or rates that depend on the current genotype 
   ancestor to inherit from, so gets a default, or an annotation given by the simulator when it
   creates the insertion.
 - **Finding the annotation** of a position means tracing it up to a root, which is the same
-  tracing as for finding homology, so the same caches (e.g. the homology table) make it fast.
+  tracing as for finding homology, so the same caches (e.g. the homology table) make it fast. In a
+  forward simulation, it is cheaper still to pass annotations down as genomes are born (see below).
 - **Annotations could also be rates** rather than yes or no, e.g. a recombination rate map defined on
-  the founders, and carried by every genome descended from them, however rearranged.
+  the founders, and carried by every genome descended from them, however rearranged (see below).
 
 An annotation like this is a *policy* input, given by the simulator. Tracing a position to its
 ancestors, and looking up what is there, is *mechanism*, which _giglib_ could provide.
+
+(sec_design_recombination_maps)=
+
+### Recombination maps
+
+**Status: Proposed.** A recombination map, without a reference, is a rate along each genome's own
+positions, inherited like any other annotation:
+
+- **Defined on the founders:** each founder genome has a piecewise-constant rate along its
+  positions, e.g. a uniform rate with a centromere at (or near) zero.
+- **Inherited by descent:** each position of a later genome has the rate of the founder position
+  it descends from. Copied material keeps the rate of its source, so a centromere stays cold
+  however much its tandem repeats expand or contract. New material gets a default rate, or one
+  chosen by the simulator when it creates the insertion.
+
+This needs no reference: the founders are part of the graph, and a genome's map moves with its
+sequence through every rearrangement.
+
+**Passing maps down, rather than tracing them up.** Tracing each position to a root goes further
+back than finding homology (which stops at MRCAs), so would cost more than the crossovers
+themselves. But a forward simulator knows the iedges of each child when it creates it, so can find
+the child's map from its parents' maps, interval by interval, through each iedge's
+{class}`~giglib.PositionMap`. This costs about as much as adding the child's iedges. The maps of the
+current generation are then simulator state, like the loci of the microsatellite simulator, and
+tracing up through the graph is only needed for genomes that are no longer current. The mechanism
+that _giglib_ could provide is carrying a list of `(left, right, value)` intervals from parents to a
+child through its iedges, which would serve any inherited annotation, not only rates.
+
+**Storing maps.** Only the founders' maps are input: every other genome's map follows from them
+and the iedges, so needs storing no more than homology does (the maps of the current generation are
+a cache). So no new table is needed to start with:
+
+- **Outside giglib:** the simulator holds the maps (of the founders, and of the current
+  generation), keyed by node ID. These must be kept in step with the tables: after
+  {meth}`~giglib.Tables.simplify`, rekey them with the node map it returns, dropping those of
+  removed nodes (which the node map gives as -1), as the {ref}`single-origin simulator <sec_tools_simulation_single_origin>` does
+  for its population. A kept node's positions don't change, so its map stays valid.
+- **As node metadata,** which moves with the nodes when they are renumbered or removed, so needs no
+  extra bookkeeping. Simplification keeps the ends of lineages, so a founder is only removed if
+  none of its material is inherited, when its map is no longer needed.
+- **If annotations need to be stored in the graph** (e.g. to save a simulation's output, for a map
+  that changes along lineages, or for a backward simulator), the general form is a table like the
+  mutation table, but for intervals: a row `(node, chromosome, left, right, value)`
+  means that, from that node down, these positions have this value, unless a more recent row
+  changes it. A founder's map is then rows at a root, the rate of new material is rows at the node
+  that inserted it, and a hotspot that arises is a row on a lineage. Finding a genome's map is then
+  the same as decoding its alleles, and {meth}`~giglib.Tables.simplify` would move rows down to kept
+  nodes, mapping their positions, as it does mutations. Such a table would serve any annotation
+  (centromeres, TEs, rates), not only recombination maps, so it is worth adding only once a
+  simulator needs it.
+
+**Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
+{func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
+the excluded regions and 1 elsewhere, so a map could replace them, giving one mechanism instead of
+two.
+
+**Using a map to place crossovers.** With sampling ({ref}`sec_design_recombination_sampling`):
+
+1. Choose the break `b` of `u` in proportion to `u`'s rate (by inverting its cumulative map),
+   rather than uniformly. A centromere is then never chosen, so no time is spent testing it.
+2. Test it with the rule of {ref}`sec_design_recombination_sampling`, as before.
+3. Accept it with a probability that takes `v`'s rate at `b + d` into account, according to how
+   the two rates are combined (e.g. with probability `r_v / r_u`, if the combined rate is the
+   lower of the two, and `r_v` is the lower).
+
+The fall-back after `T` unsuccessful choices then weights the allowed crossovers by the combined
+rate.
+
+**Open questions:**
+
+- **Combining the two rates:** the lower of the two, their mean, or one parent's? These agree
+  where `u` and `v` have the same rate at allelic positions (e.g. a centromere in both), and differ
+  only where their maps differ.
+- **Per position, or per region:** with a rate per position, a duplication of a hot region doubles
+  its total map length. Is that wanted, or should the rate of copied material be shared among its
+  copies?
+- **Maps that depend on sequence,** e.g. hotspots set by PRDM9 binding motifs, which change as the
+  motifs mutate. These don't follow descent from the founders, but alleles, which
+  {class}`~giglib.Graph` can decode from mutations. Inheriting rates from founders is a modelling
+  assumption, suited to features that follow the sequence over the timescale simulated.
+- **The evolution of centromeres themselves:** centromeric arrays change mainly by unequal
+  exchange and gene conversion, rather than meiotic crossovers. So a centromere could be cold for
+  crossovers but allow gene conversion, at its own rate, as in the example of transposable elements
+  above.
 
 ## Some cases
 
