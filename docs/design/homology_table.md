@@ -2,8 +2,9 @@
 
 # The homology table
 
-**Status: Proposed.** Not implemented, and only needed if measurements show that tracing through
-the graph limits large simulations. Discussion: {issue}`140` (which also covers {issue}`210`).
+**Status: Proposed.** Not implemented. Measurements show that it is needed for large simulations:
+finding homology by tracing grows with the depth of the graph, and would dominate (see
+{ref}`sec_design_storage_target`). Discussion: {issue}`140` (which also covers {issue}`210`).
 Related: {ref}`sec_design_simplification` (the operation that would build it),
 {ref}`sec_design_homology`, {ref}`sec_design_recombination`, {ref}`sec_design_storage` (cached
 indexes), {ref}`sec_design_mutations` (reference sequences).
@@ -123,7 +124,9 @@ MRCAs), on the graphs used to test {meth}`~giglib.Tables.simplify` (`tests/test_
 
 ## Suggested order
 
-1. Measure, as above.
+1. Measure, as above. Done: in the scaling cases (see {ref}`sec_design_storage_target`), checking a
+   crossover against the parents' homology costs about 300 µs per meiosis, whatever the population
+   size, but grows with the depth of the graph (265 µs at 20 generations deep, 1,220 µs at 180).
 2. Build the table from a set of tables, with the simplify core and the rule above, and check it.
 3. Keep it up to date in a simulator, and use it to place crossovers.
 
