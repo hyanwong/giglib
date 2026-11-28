@@ -153,37 +153,70 @@ def chains(blocks, *, max_gap):
         with the most homology
     :rtype: list(list(Block))
     """
-    # Blocks are ordered by where they end in u: a block can only follow one that ends
-    # before it does, so every possible predecessor of a block comes before it
-    remaining = sorted(blocks, key=_end_order)
+    # Each block (including the parts trimmed from blocks, which are added as chains are
+    # taken) has an ID, its index in ``pool``. Whether a block can follow another, and how
+    # much it is then trimmed, depends only on the two blocks, so is found once for each
+    # pair, not again for each chain
+    pool = list(blocks)
+    remaining = set(range(len(pool)))
+    links = {k: [] for k in remaining}  # block ID: [(ID of a block it can follow, trim), ...]
+    _add_links(pool, links, max_gap)
     result = []
     while remaining:
+        # Blocks are ordered by where they end in u (then by ID): a block can only follow
+        # one that ends before it does, so every possible predecessor of a block comes first
+        order = sorted(remaining, key=lambda k: (_end_order(pool[k]), k))
+        position = {k: n for n, k in enumerate(order)}
         # For each block, the most homology in a chain ending with it, the block before it
         # in that chain, and how much of it was trimmed to follow that block
-        best = [b.length for b in remaining]
-        previous = [None] * len(remaining)
-        trims = [0] * len(remaining)
-        ends = [(b.u_chromosome, b.u_right) for b in remaining]
-        for i, after in enumerate(remaining):
-            # Only a block on the same chromosome of u that ends at most max_gap positions
-            # before this one starts (or within it) can come before it in a chain
-            first = bisect.bisect_left(ends, (after.u_chromosome, after.u_left - max_gap), 0, i)
-            for j in range(first, i):
-                trim = _trim_to_follow(remaining[j], after, max_gap)
-                if trim is not None and best[j] + after.length - trim > best[i]:
-                    best[i], previous[i], trims[i] = best[j] + after.length - trim, j, trim
-        i = max(range(len(remaining)), key=lambda k: best[k])
+        best, previous, trims = {}, {}, {}
+        for i in order:
+            best[i], previous[i], trims[i] = pool[i].length, None, 0
+            candidates = sorted((link for link in links[i] if link[0] in remaining), key=lambda link: position[link[0]])
+            for j, trim in candidates:
+                if best[j] + pool[i].length - trim > best[i]:
+                    best[i], previous[i], trims[i] = best[j] + pool[i].length - trim, j, trim
+        i = max(order, key=lambda k: best[k])
         chain = []
         while i is not None:
             chain.append(i)
             i = previous[i]
         chain.reverse()
-        result.append([_trim_start(remaining[k], trims[k]) for k in chain])
+        result.append([_trim_start(pool[k], trims[k]) for k in chain])
+        remaining -= set(chain)
         # The parts trimmed from the starts of blocks remain, for other chains
-        trimmed = [_start(remaining[k], trims[k]) for k in chain if trims[k] > 0]
-        used = set(chain)
-        remaining = sorted([b for k, b in enumerate(remaining) if k not in used] + trimmed, key=_end_order)
+        for k in chain:
+            if trims[k] > 0:
+                new = len(pool)
+                pool.append(_start(pool[k], trims[k]))
+                links[new] = []
+                for other in remaining:
+                    trim = _trim_to_follow(pool[other], pool[new], max_gap)
+                    if trim is not None:
+                        links[new].append((other, trim))
+                    trim = _trim_to_follow(pool[new], pool[other], max_gap)
+                    if trim is not None:
+                        links[other].append((new, trim))
+                remaining.add(new)
     return result
+
+
+def _add_links(pool, links, max_gap):
+    """
+    Add to ``links`` the blocks of ``pool`` that each block can follow in a chain, with how
+    much it is trimmed to do so. Only a block on the same chromosome of u that ends at most
+    ``max_gap`` positions before another starts (or within it) can come before it, so only
+    those are compared
+    """
+    order = sorted(range(len(pool)), key=lambda k: _end_order(pool[k]))
+    ends = [(pool[k].u_chromosome, pool[k].u_right) for k in order]
+    for n, i in enumerate(order):
+        after = pool[i]
+        first = bisect.bisect_left(ends, (after.u_chromosome, after.u_left - max_gap), 0, n)
+        for j in order[first:n]:
+            trim = _trim_to_follow(pool[j], after, max_gap)
+            if trim is not None:
+                links[i].append((j, trim))
 
 
 def _end_order(block):
