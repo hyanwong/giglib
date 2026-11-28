@@ -195,7 +195,7 @@ reference sequence.
 
 The same mapping table gives a reference frame for genotypes (see
 {ref}`sec_design_mutations_future`). Its rows have the same form as those of the homology table
-({ref}`sec_design_homology_table`), a cache for choosing recombination breakpoints, so the two can
+({ref}`sec_design_homology_table`), a cache for finding homology, so the two can
 share code. But this table is data, which users see and save, while the homology table is derived
 from the iedges, and is internal.
 
@@ -204,7 +204,7 @@ Nothing in the mutations table should prevent reference sequences being added la
 
 ## Looking up alleles
 
-The allele of a genome at a position will be returned by
+The allele of a genome at a position is returned by
 
 ```python
 gig.allele_at(u, position, *, chromosome=0)
@@ -223,8 +223,9 @@ shown as `N`. For a sample in a tree sequence converted from _tskit_, this match
 corresponding output of {meth}`tskit:tskit.TreeSequence.alignments`, with two caveats:
 
 - `right` must be given as the tree sequence's length. By default, `haplotype()` stops at the
-  end of the node's genome as implied by its iedges, which may be shorter (e.g. if a sample's
-  edges end before the end of the tree sequence).
+  end of the node's genome as implied by its iedges and mutations (its
+  {meth}`~giglib.Graph.sequence_length`), which may be shorter (e.g. if a sample's edges end
+  before the end of the tree sequence).
 - The tree sequence must not have a reference sequence. Reference sequences are not converted,
   so where `alignments()` would use reference bases (at positions without sites),
   `haplotype()` returns missing data.
@@ -302,11 +303,14 @@ those converted from _tskit_.
 ### Strand handling only affects decoding
 
 The complement map only affects how alleles are *reported*. It is used when decoding alleles
-(by `allele_at`, and later by haplotype extraction and the equivalent of `variants()`), and for
-the one-off check that generates the warning above. It has no effect on how ancestry or mutations
-are encoded or processed. Storing, sorting and validating the tables, simplification,
-`find_homology`, and calculating mutation parents are all purely structural, and never
-examine allele states. So this machinery adds no cost to the encoding of ancestry.
+(by `allele_at()` and `haplotype()`, and later by the equivalent of `variants()`), and for the
+one-off check that generates the warning above. It has no effect on how ancestry is encoded.
+Storing, sorting and validating the tables, and `find_homology`, are purely structural, and
+never examine allele states. The only table algorithms that use it are those that move or
+record mutations through an inversion, so that the decoded alleles stay the same:
+{meth}`~giglib.Tables.simplify`, when it moves a mutation down through an inversion, and
+{meth}`~giglib.Tables.decapitate`, when it records the allele that a node inherited. So this
+machinery adds no cost to the encoding of ancestry.
 
 Even when decoding, tracking orientation is essentially free: tracing a position through an
 inversion already requires reflecting it, so whether an odd number of inversions has been
@@ -335,16 +339,18 @@ an inversion.
 
 ## Simplification
 
-- A node with a duplication beneath it represents a split in the local genealogy, so
-  simplification should always keep such nodes. (A possible later optimisation is to push
-  duplications up to the next coalescent node.) This also avoids having to turn one mutation
-  above a duplicated node into several mutations, one for each duplicated copy.
-- Mutations in regions that are not inherited by any sample are removed, as in _tskit_.
-  The current {meth}`~giglib.Tables.sample_resolve` does this, and never removes nodes, so
-  other mutations stay above the same nodes. Mutations above sample nodes are always kept.
-  {meth}`~giglib.Tables.simplify`, which removes nodes, moves the mutations above a bypassed
-  region of a node down to the corresponding positions of the kept node below it (complemented
-  through an odd number of inversions). See {ref}`sec_design_simplification`.
+- A node with a duplication beneath it (where the copies of a region merge) is a branch point of
+  the position tree, so {meth}`~giglib.Tables.simplify` keeps it (see
+  {ref}`sec_design_simplification`). So a mutation above it never has to be turned into several
+  mutations, one for each copy.
+- {meth}`~giglib.Tables.simplify` moves the mutations above a bypassed region of a node down to
+  the corresponding positions of the kept node below it (complemented through an odd number of
+  inversions, see {ref}`sec_design_simplification_mutations`), so the haplotypes of the samples
+  are unchanged.
+- Mutations in regions that are not inherited by any sample are removed, as in _tskit_, by both
+  {meth}`~giglib.Tables.simplify` and {meth}`~giglib.Tables.sample_resolve` (which never removes
+  nodes, so other mutations stay above the same nodes). Mutations above sample nodes are always
+  kept.
 
 ## Decapitation
 

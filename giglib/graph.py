@@ -305,7 +305,8 @@ class Graph:
         ``haplotype(u, right=int(ts.sequence_length))`` for a sample ``u`` matches the
         corresponding sequence from :meth:`tskit:tskit.TreeSequence.alignments`. Note
         that ``right`` should be given explicitly, as the default is the length of
-        ``u``'s genome implied by its iedges, which may be shorter.
+        ``u``'s genome implied by its iedges and mutations (see :meth:`sequence_length`),
+        which may be shorter.
 
         If any alleles have more or less than one character (e.g. representing small
         indels), the length of the returned string will differ from ``right - left``.
