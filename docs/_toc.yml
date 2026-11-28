@@ -27,11 +27,11 @@ chapters:
     - file: tools/simulations/single_origin
 - file: design
   sections:
-  - file: design/mutations
   - file: design/storage
-  - file: design/simplification
-  - file: design/homology_table
-  - file: design/insertions
   - file: design/homology
   - file: design/recombination
+  - file: design/simplification
+  - file: design/homology_table
+  - file: design/mutations
+  - file: design/insertions
 #- file: CHANGELOG
