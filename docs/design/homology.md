@@ -272,10 +272,11 @@ provided by _giglib_, as long as it stays reference-free:
   its chromosomes, its {class}`~giglib.PositionMap`, and the MRCA (node and time) of each of its
   sub-intervals. This is largely {meth}`~giglib.Tables.find_homology`, with adjacent regions
   that share a map merged (keeping their MRCAs).
-- **The homologous positions of a single position:** given a position in `u`, its homologous
-  positions in `v` (with their orientations), found by tracing up from both genomes until they
-  meet. This is what rejection sampling of breakpoints ({issue}`102`) needs, and is much cheaper
-  than finding all the homology between two genomes.
+- **The homologous positions of a single position, or of an interval:** given a position (or
+  an interval) of `u`, the closest homologues in `v` of its positions (with their orientations),
+  found by tracing up from both genomes until they meet. This is what placing crossovers by
+  sampling needs ({ref}`sec_design_recombination_sampling`), and is much cheaper than finding all
+  the homology between two genomes.
 - **Chaining:** joining blocks into chains, given a maximum gap `g` (a parameter, not a policy), and
   the chain containing a given block. These are generic operations on homology, so belong with it.
 - **Caches and indexes that make these fast:** e.g. the homology table
