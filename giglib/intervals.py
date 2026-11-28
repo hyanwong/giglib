@@ -36,6 +36,21 @@ def contains(intervals, x):
     return i >= 0 and x < intervals[i][1]
 
 
+def overlapping(intervals, left, right):
+    """
+    The intervals of the set ``intervals`` that overlap ``[left, right)``, found by
+    bisection, so in a time that depends on how many there are, not on the size of the set
+    (e.g. to subtract a large set from many small ones, without scanning it each time)
+    """
+    # The last interval starting at or before left, if it reaches past left
+    i = bisect.bisect_right(intervals, (left, float("inf"))) - 1
+    if i < 0 or intervals[i][1] <= left:
+        i += 1
+    # The intervals that start before right
+    end = bisect.bisect_left(intervals, (right, float("-inf")))
+    return intervals[i:end]
+
+
 def union(a, b):
     """The positions in either of the sets of intervals ``a`` and ``b``"""
     return normalise(a + b)

@@ -114,3 +114,21 @@ class TestCoveredMoreThanOnce:
             count = sum(intervals.contains(s, x) for s in sets.values())
             assert intervals.contains(result, x) == (count > 1)
         assert result == intervals.normalise(result)
+
+
+class TestOverlapping:
+    def test_example(self):
+        a = [(0, 5), (10, 15), (20, 25), (30, 35)]
+        assert intervals.overlapping(a, 12, 22) == [(10, 15), (20, 25)]
+        assert intervals.overlapping(a, 5, 10) == []  # touching isn't overlapping
+        assert intervals.overlapping(a, 4, 11) == [(0, 5), (10, 15)]
+        assert intervals.overlapping([], 0, 10) == []
+
+    @pytest.mark.parametrize("seed", range(100))
+    def test_against_intersect(self, seed):
+        rng = np.random.default_rng(seed)
+        a = intervals.normalise(random_intervals(rng, num=8))
+        left = int(rng.integers(-2, 35))
+        right = left + int(rng.integers(1, 15))
+        result = intervals.overlapping(a, left, right)
+        assert result == [(x, y) for x, y in a if x < right and y > left]

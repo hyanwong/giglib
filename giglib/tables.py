@@ -2414,17 +2414,24 @@ class Tables:
                     branch_points = interval_sets.covered_more_than_once(sets)
                     if branch_points:
                         out = output_node(u, is_sample=False)
-                        for key, intervals in sets.items():
-                            for left, right in interval_sets.intersect(intervals, branch_points):
-                                add_iedge(key, out, chromosome, left, right)
                         here[(out, chromosome, identity)].extend(branch_points)
                     for key, intervals in sets.items():
-                        alone = interval_sets.subtract(intervals, branch_points)
+                        # Only the branch points (and inherited intervals) within the span
+                        # of this lineage's intervals are compared with them, so that each
+                        # lineage doesn't scan all those at u
+                        span = (intervals[0][0], intervals[-1][1])
+                        nearby = interval_sets.overlapping(branch_points, *span)
+                        if nearby:
+                            for left, right in interval_sets.intersect(intervals, nearby):
+                                add_iedge(key, out, chromosome, left, right)
+                        alone = interval_sets.subtract(intervals, nearby)
+                        if not alone:
+                            continue
                         # Where the lineage ends here without merging, keep u (like
                         # tskit's keep_input_roots), as otherwise the positions would
                         # have no iedge, and a sample could lose the end of its genome
                         # (e.g. missing data at the end)
-                        ended = interval_sets.subtract(alone, inherited)
+                        ended = interval_sets.subtract(alone, interval_sets.overlapping(inherited, *span))
                         if ended:
                             out = output_node(u, is_sample=False)
                             for left, right in ended:
@@ -2432,7 +2439,9 @@ class Tables:
                             here[(out, chromosome, identity)].extend(ended)
                         # Elsewhere, not a branch point: bypass u, passing the material
                         # straight up
-                        here[key].extend(interval_sets.subtract(alone, ended))
+                        passed = interval_sets.subtract(alone, ended)
+                        if passed:
+                            here[key].extend(passed)
                     passing_up[chromosome] = {
                         key: interval_sets.normalise(intervals) for key, intervals in here.items()
                     }
