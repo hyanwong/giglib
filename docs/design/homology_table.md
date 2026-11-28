@@ -95,7 +95,8 @@ pairs of copies to be tracked (see the open questions).
 descendants that each inherit both copies, D is also a split. If the table bypassed it there, each
 descendant would become a duplication node of its own, and copy 1 in one and copy 1 in the other
 would only meet at P, as paralogous pairs do. So the table keeps D in the duplicated region, even
-though it bypasses other splits.
+though it bypasses other splits. (This is to be checked once the table is built, against the
+pairs of positions that meet at D.)
 
 ## Several homologous positions
 
@@ -147,8 +148,10 @@ with tandem duplications, deletions and crossovers, keeping the full history, 3 
 above found all 214 to 267 tandem duplication nodes, and 0 to 8 from unequal crossing-over, and
 every genome's map stayed one-to-one; the literal reading found 499 to 1,042, counting most
 crossover children. After simplifying, all but 3 or 4 of the original duplication nodes were
-removed, 1 or 2 of those kept were no longer duplication nodes, and 2 to 7 other nodes had become
-duplication nodes (by the structure of their iedges), as described above.
+removed, and 2 to 7 other nodes had become duplication nodes (by the structure of their iedges),
+each a descendant of a removed duplication node with the same parent, as described above. The
+1 or 2 original duplication nodes that were kept but were no longer duplication nodes no longer
+held both copies: none of their positions met at the parent of their duplication.
 
 **Defragmentation.** Over a long simulation, a genome's map collects the breakpoints of every
 structural variant since its tops, even those now fixed in the population (e.g. once a deletion is
