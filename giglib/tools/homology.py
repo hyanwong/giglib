@@ -20,6 +20,7 @@ homology, and chaining it), not *policy* (e.g. where crossovers are allowed), wh
 to the simulators that use it. Discussion: :issue:`202`.
 """
 
+import bisect
 import collections
 
 from giglib import Position, PositionMap
@@ -74,15 +75,21 @@ def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
     homology = tables.find_homology(u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
     pieces = {(h.u.left, h.u.right, h.v.left, h.v.right) for h in homology}
     blocks = []
+    # The indexes of the blocks (in order) that end at each position of u, with each map,
+    # so that a piece can be merged with the first block that it continues
+    ending = collections.defaultdict(list)
     for u_left, u_right, v_left, v_right in sorted(pieces):
         block = Block(u_left, u_right, u_chromosome, v_left, v_right, v_chromosome)
-        # Merge with a previous block that ends where this one starts, with the same map
-        for i, previous in enumerate(blocks):
-            if previous.u_right == u_left and previous.map == block.map:
-                blocks[i] = previous._replace(u_right=u_right, v_right=v_right)
-                break
+        block_map = block.map
+        continued = ending.get((u_left, block_map))
+        if continued:
+            # Merge with the first block that ends where this one starts, with the same map
+            i = continued.pop(0)
+            blocks[i] = blocks[i]._replace(u_right=u_right, v_right=v_right)
         else:
+            i = len(blocks)
             blocks.append(block)
+        bisect.insort(ending[(u_right, block_map)], i)
     blocks.sort()
     return blocks
 
@@ -156,8 +163,12 @@ def chains(blocks, *, max_gap):
         best = [b.length for b in remaining]
         previous = [None] * len(remaining)
         trims = [0] * len(remaining)
+        ends = [(b.u_chromosome, b.u_right) for b in remaining]
         for i, after in enumerate(remaining):
-            for j in range(i):
+            # Only a block on the same chromosome of u that ends at most max_gap positions
+            # before this one starts (or within it) can come before it in a chain
+            first = bisect.bisect_left(ends, (after.u_chromosome, after.u_left - max_gap), 0, i)
+            for j in range(first, i):
                 trim = _trim_to_follow(remaining[j], after, max_gap)
                 if trim is not None and best[j] + after.length - trim > best[i]:
                     best[i], previous[i], trims[i] = best[j] + after.length - trim, j, trim
