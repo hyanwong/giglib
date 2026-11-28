@@ -317,7 +317,7 @@ Each child records its events in its node metadata, as a dict: `"crossover"` (th
 parents), and `"duplication"` or `"deletion"` (the start and length of the stretch, in the
 coordinates of the genome it inherits). A plain copy has `{}`. This is the true history, against
 which what algorithms find from the graph can be checked: e.g. a child with a duplication is the
-duplication node of a tandem duplication (see {ref}`sec_design_homology_table`, whose design was
+duplication node of a tandem duplication (see {ref}`sec_design_homology_index`, whose design was
 checked this way). Node metadata is kept by {meth}`~giglib.Tables.simplify`, so the events of the
 genomes it keeps survive `simplify_interval`. Without `simplify_interval`, the full history is kept.
 

@@ -1,6 +1,6 @@
-(sec_design_homology_table)=
+(sec_design_homology_index)=
 
-# The homology table
+# The homology index
 
 **Status: Proposed.** Not implemented. Measurements show that it is needed for large simulations:
 finding homology by tracing grows with the depth of the graph, and would dominate (see
@@ -17,7 +17,7 @@ crossover goes, and finding homology blocks ({func}`giglib.tools.homology.homolo
 the microsatellite simulator calls at every meiosis). At the moment they trace both genomes up
 through the graph, at a cost that grows with its depth and with how fragmented it is.
 
-The *homology table* would answer them faster. It is a set of iedges that map each genome
+The *homology index* would answer them faster. It is a set of iedges that map each genome
 directly up to a few kept ancestors, by composing the iedges in between, as
 {meth}`~giglib.Tables.simplify` does (see {ref}`sec_design_simplification`). This **merges changes
 across generations**. For example, a microsatellite that expanded, contracted and expanded again
@@ -29,8 +29,11 @@ difference between them. Chaining blocks is still what decides which homology is
 
 ## An internal cache, not data
 
-The table is derived entirely from the iedges, so it is a **cache**, like the indexes of the
-iedges above and below each node:
+In storage terms, the index is just **another table**: an internal {class}`~giglib.tables.IEdgeTable`,
+maintained by the {class}`~giglib.Tables` alongside the iedges, whose rows map each genome to its
+nearest kept ancestors (with the same columns as the iedges, in the original node IDs, and no node
+rows, metadata or mutations of its own). But it is derived entirely from the iedges, so it is a
+**cache**, like the indexes of the iedges above and below each node:
 
 - it is owned by the tables, never saved, and rebuilt or updated when needed;
 - it is invalidated when the iedges change (e.g. by a version counter, as the node table's version
@@ -38,7 +41,7 @@ iedges above and below each node:
 - it must never change an answer, only how quickly it is found;
 - its public face is the queries that use it (e.g. `homologous_location()`, placing crossovers,
   {func}`~giglib.tools.homology.homology_blocks`, {meth}`~giglib.Graph.ancestral_allele_at`), not
-  the table itself.
+  the index itself.
 
 It stays reference-free: its tops are whichever nodes are kept, not a chosen reference genome.
 That is the difference from the **reference mapping** proposed in the mutations design
@@ -49,7 +52,7 @@ orientation) and the code that composes maps, but not their status.
 
 ## Which nodes to keep
 
-The table is built by the same core as {meth}`~giglib.Tables.simplify` (composing iedges, region
+The index is built by the same core as {meth}`~giglib.Tables.simplify` (composing iedges, region
 by region), with a different rule for which nodes to keep. Simplification keeps every branch point
 of the position tree, of two kinds (see {ref}`sec_design_simplification_branch_points`):
 *splits*, where lineages from different children merge, and *copies*, where two iedges of one child
@@ -99,7 +102,7 @@ To find whether position `x` of `u` and position `y` of `v` are the same copy, w
 
 1. **Each genome maps to its nearest kept ancestor,** region by region, by composing the iedges
    through everything in between (splits, and nodes with a single lineage).
-2. **Kept ancestors map up in turn,** to theirs, so the table is a forest of maps between kept
+2. **Kept ancestors map up in turn,** to theirs, so the index is a forest of maps between kept
    nodes (like a heavily simplified graph), not a single map to the roots.
 3. **Lift `x` and `y` up their chains of kept ancestors, to the first that they share.** If they
    reach the same position of it, they are the same copy; if different positions, they are
@@ -107,7 +110,7 @@ To find whether position `x` of `u` and position `y` of `v` are the same copy, w
    homologous.
 
 This is why **duplication nodes are kept even where they are splits.** If D has two descendants
-that each inherit both copies, D is also a split. If the table bypassed it there, the first kept
+that each inherit both copies, D is also a split. If the index bypassed it there, the first kept
 ancestor shared by copy 1 in one descendant and copy 2 in the other would be above P, where they
 reach the same position, so paralogous pairs would look allelic. As the kept ancestor of its
 duplicated region, D is kept there whether or not lineages also merge at it.
@@ -119,7 +122,7 @@ below).
 **Checked on simulations:** without recombination, there is an exact reference, found by tracing
 both positions up until their lineages meet: they are the same copy if they arrive from different
 children (a split), and different copies if through two iedges of one child (a copy). With
-duplication nodes found as children are born (as below), the table's answer agreed with the
+duplication nodes found as children are born (as below), the index's answer agreed with the
 reference for all 20,081 pairs of positions compared (between and within 8 genomes of each of 4
 simulations from a single base, 20 genomes over 120 generations, with tandem duplications and
 deletions): 1,210 the same copy, 18,871 different copies. With recombination there is no such
@@ -134,7 +137,7 @@ reporting the ambiguity.
 
 ## What it can't answer
 
-With the splits bypassed, the table doesn't give the MRCA or the TMRCA of allelic pairs. So it
+With the splits bypassed, the index doesn't give the MRCA or the TMRCA of allelic pairs. So it
 can't serve {meth}`~giglib.Tables.find_homology`, which reports them. Queries that need times use
 the iedges (after simplifying, which is the right speed-up for them: see the findings in
 `evaluation/README.md`). Mutations are unaffected: they stay above their nodes in the real graph.
@@ -143,7 +146,7 @@ the iedges (after simplifying, which is the right speed-up for them: see the fin
 
 A query traces each lineage through every kept node, in each region (local tree) of the genome.
 After simplifying, the cost for a pair of genomes is roughly (nodes on a lineage in a local tree,
-about 2 ln *n* for *n* samples in a coalescent) × (number of local trees). With the table, a genome
+about 2 ln *n* for *n* samples in a coalescent) × (number of local trees). With the index, a genome
 costs its number of pieces. So the gain is large for **many samples, with recombination, and few
 structural variants**: the human-like case. It is small when nearly every node changes coordinates.
 For example, in the single-origin simulator most kept nodes are copies anyway.
@@ -183,7 +186,7 @@ held both copies: none of their positions met at the parent of their duplication
 **Defragmentation.** Over a long simulation, a genome's map collects the breakpoints of every
 structural variant since its tops, even those now fixed in the population (e.g. once a deletion is
 fixed, the pieces either side could be one). Re-rooting at a more recent node, once all the
-lineages pass through it, merges them. This is equivalent to rebuilding the table with the
+lineages pass through it, merges them. This is equivalent to rebuilding the index with the
 simplify core. It is only needed for speed, not for correctness, so it can be done whenever the
 graph is simplified.
 
@@ -193,9 +196,9 @@ Measure first. The `microsatellites_population_size` case in `evaluation/perform
 per generation of a simulation that finds homology at every meiosis, as the population grows)
 shows whether tracing is the bottleneck. Then measure:
 
-- the time to find homologous locations, and homology blocks, with and without the table, against
+- the time to find homologous locations, and homology blocks, with and without the index, against
   the population size and the depth of the graph;
-- the cost of keeping the table up to date, per generation, and its size compared with the iedges;
+- the cost of keeping the index up to date, per generation, and its size compared with the iedges;
 - the cost and benefit of defragmenting, and how often to do it.
 
 Checks of correctness, which complement each other:
@@ -204,13 +207,13 @@ Checks of correctness, which complement each other:
   table equal those from {meth}`~giglib.Tables.find_homology` with `mode="all"` on the full
   iedges (ignoring the MRCAs), on the graphs used to test {meth}`~giglib.Tables.simplify`
   (`tests/test_simplify.py`). Each position has a single lineage, so two positions either share
-  an ancestral position or don't, and a table built from the same iedges must agree exactly. But
+  an ancestral position or don't, and an index built from the same iedges must agree exactly. But
   where everything descends from one position (e.g. the single-origin simulator), every pair is
   homologous, so this check is trivial there.
 - **The same copies:** without recombination, whether two positions are the same copy agrees
   with the reference found by tracing their lineages until they meet (see "How a query works").
 
-Both were checked with a simple emulation of the table (built as children are born, from the
+Both were checked with a simple emulation of the index (built as children are born, from the
 full iedges): the homologous pairs agreed exactly with `mode="all"` for 10 sets of random tables
 with duplications, crossovers and several roots, and 3 microsatellite simulations (about 9,800
 pairs), and the copies as described above.
@@ -220,16 +223,16 @@ pairs), and the copies as described above.
 1. Measure, as above. Done: in the scaling cases (see {ref}`sec_design_storage_target`), checking a
    crossover against the parents' homology costs about 300 µs per meiosis, whatever the population
    size, but grows with the depth of the graph (265 µs at 20 generations deep, 1,220 µs at 180).
-2. Teach the simplify core the table's rule: bypass splits and copies, but keep the duplication
+2. Teach the simplify core the index's rule: bypass splits and copies, but keep the duplication
    nodes (found from each node's own iedges, as two overlapping in one parent), each in its
    duplicated region, with the output of {meth}`~giglib.Tables.simplify` itself unchanged.
-3. Build the table from a set of tables, with the core and the rule above, and check it.
+3. Build the index from a set of tables, with the core and the rule above, and check it.
 4. Keep it up to date in a simulator (finding new duplication nodes as children are born), and use
    it to place crossovers.
 
 ## Open questions
 
-- **Duplication nodes from unequal crossing-over,** when building the table from an existing
+- **Duplication nodes from unequal crossing-over,** when building the index from an existing
   graph (rather than as children are born): finding the oldest genome with both copies needs pairs
   of copies to be tracked up the graph. Is a first version that only finds tandem duplication
   nodes enough?
