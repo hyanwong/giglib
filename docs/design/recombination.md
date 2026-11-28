@@ -239,8 +239,13 @@ have been refused without widening.
 
 1. Choose a break `b` of `u` uniformly (or in proportion to a recombination rate: see
    {ref}`sec_design_recombination_maps`).
-2. Find the offsets `D(b)` for which `(b, d)` is allowed, as above.
-3. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
+2. If `b` is in a region of `u` excluded from crossovers (e.g. its centromere), choose again (from
+   step 1), *before* any tracing. Otherwise, each such break would cost a trace, and the
+   fraction `p` of allowed breaks would include the excluded regions.
+3. Find the offsets `D(b)` for which `(b, d)` is allowed, as above, which also checks that
+   `b + d` is outside the excluded regions of `v` (this needs the offset, so can only be checked
+   after tracing).
+4. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
    between `b` in `u` and `b + d` in `v`.
 
 **The distribution.** The chance of each crossover `(b, d)` is then proportional to `1 / |D(b)|`,
@@ -456,7 +461,8 @@ them to place crossovers.
 **Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
 {func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
 the excluded regions and 1 elsewhere, so a map could replace them, giving one mechanism instead of
-two.
+two. Choosing breaks in proportion to `u`'s rate (below) then never chooses a break in `u`'s
+excluded regions, as checking them before tracing does now.
 
 **Combining the two parents' rates.** A crossover between `b` in `u` and `b + d` in `v` has a rate
 in each genome. The combined rate could be the lower of the two (so a region that is cold in
