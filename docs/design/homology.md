@@ -253,8 +253,8 @@ pairings of copies for allelic crossovers, and at what rate to allow unequal one
 
 ## The homology table, as a cache
 
-Finding homology traces genomes up through the graph. The homology table
-({ref}`sec_design_homology_table`) would be a cache that maps genomes directly to a few kept
+Finding homology traces genomes up through the graph. The {ref}`sec_design_homology_table`
+would be a cache that maps genomes directly to a few kept
 ancestors, so that blocks of homology, and homologous positions (e.g. to place crossovers), are
 found without tracing. It is optional: it must not change the answers, only how quickly they are
 found, and it doesn't give MRCAs or their times.
