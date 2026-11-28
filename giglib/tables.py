@@ -2404,30 +2404,38 @@ class Tables:
                         ]
                     )
                     here = collections.defaultdict(list)
-                    for left, right, covering in interval_sets.coverage(sets):
-                        if len(covering) == 1:
-                            (key,) = covering
-                            # Where the lineage ends here without merging, keep u (like
-                            # tskit's keep_input_roots), as otherwise the positions would
-                            # have no iedge, and a sample could lose the end of its genome
-                            # (e.g. missing data at the end)
-                            ended = interval_sets.subtract([(left, right)], inherited)
-                            if ended:
-                                out = output_node(u, is_sample=False)
-                                for end_left, end_right in ended:
-                                    add_iedge(key, out, chromosome, end_left, end_right)
-                                    here[(out, chromosome, identity)].append((end_left, end_right))
-                            # Elsewhere, not a branch point: bypass u, passing the material
-                            # straight up
-                            for pass_left, pass_right in interval_sets.subtract([(left, right)], ended):
-                                here[key].append((pass_left, pass_right))
-                        else:
-                            # A branch point: keep u here, inherited by each output node
-                            out = output_node(u, is_sample=False)
-                            for key in covering:
+                    # Where more than one lineage arrives, u is a branch point: keep u
+                    # there, inherited by each of them. (Finding these positions by
+                    # counting, then intersecting each lineage with them, rather than
+                    # cutting u's genome into pieces covered by the same lineages, keeps
+                    # the work proportional to the number of intervals: where many
+                    # lineages meet, e.g. at a common ancestor of many genomes, there are
+                    # many pieces, and each lineage would be cut at all of them.)
+                    branch_points = interval_sets.covered_more_than_once(sets)
+                    if branch_points:
+                        out = output_node(u, is_sample=False)
+                        for key, intervals in sets.items():
+                            for left, right in interval_sets.intersect(intervals, branch_points):
                                 add_iedge(key, out, chromosome, left, right)
-                            here[(out, chromosome, identity)].append((left, right))
-                    passing_up[chromosome] = here
+                        here[(out, chromosome, identity)].extend(branch_points)
+                    for key, intervals in sets.items():
+                        alone = interval_sets.subtract(intervals, branch_points)
+                        # Where the lineage ends here without merging, keep u (like
+                        # tskit's keep_input_roots), as otherwise the positions would
+                        # have no iedge, and a sample could lose the end of its genome
+                        # (e.g. missing data at the end)
+                        ended = interval_sets.subtract(alone, inherited)
+                        if ended:
+                            out = output_node(u, is_sample=False)
+                            for left, right in ended:
+                                add_iedge(key, out, chromosome, left, right)
+                            here[(out, chromosome, identity)].extend(ended)
+                        # Elsewhere, not a branch point: bypass u, passing the material
+                        # straight up
+                        here[key].extend(interval_sets.subtract(alone, ended))
+                    passing_up[chromosome] = {
+                        key: interval_sets.normalise(intervals) for key, intervals in here.items()
+                    }
 
             # Move u's mutations to the output node whose material covers them (u itself,
             # if u is kept there), or remove them if no material covers them. A sample keeps

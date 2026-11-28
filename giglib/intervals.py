@@ -118,6 +118,32 @@ def coverage(sets):
     return result
 
 
+def covered_more_than_once(sets):
+    """
+    The positions covered by the intervals of more than one of the sets of intervals in
+    ``sets`` (a dict mapping keys to sets of intervals). Unlike :func:`coverage`, this only
+    counts the keys covering each position, so its time depends on the number of intervals,
+    not on the number of pieces times the number of keys covering each.
+    """
+    # At equal positions, ends (-1) sort before starts (+1), so that intervals that only
+    # touch don't overlap
+    events = sorted(
+        (x, change)
+        for intervals in sets.values()
+        for left, right in intervals
+        for x, change in ((left, 1), (right, -1))
+    )
+    result = []
+    count = 0
+    for position, change in events:
+        if count < 2 <= count + change:
+            start = position
+        elif count + change < 2 <= count and start < position:
+            result.append((start, position))
+        count += change
+    return normalise(result)
+
+
 def pieces(u_sets, v_sets):
     """
     Cut the positions covered by both some set of intervals in ``u_sets`` and some set in
