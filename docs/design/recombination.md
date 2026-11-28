@@ -1,3 +1,16 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
 (sec_design_recombination)=
 
 # Recombination
@@ -133,6 +146,94 @@ although `v`'s lineages may be traced again each time. To show that a path is at
 long, the window only needs to cover `L` of its positions in blocks, plus its gaps, each at most
 `g`, so the window needed is bounded, and is usually about `L` when gaps are few.
 
+### Illustrations
+
+The figures below are dot plots of the closest homology between two small genomes `u` and `v`
+(drawn with {func}`giglib.tools.homology.plot`), with `L = 30` and `g = 8`. Each line is a block,
+coloured by its TMRCA (dark for recent, yellow for old). The dotted line is the break `b`, and the
+grey band is the window traced. A green circle marks an allowed crossover, at `b` in `u` and
+`b + d` in `v`, and a red cross one that is not allowed. The genomes descend from a recent common
+ancestor `P`, and some of their material from an older ancestor `R` (show the code to see how).
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+from giglib.tools import homology
+
+L, g = 30, 8
+
+
+def two_genomes(u_pieces, v_pieces, p_length=90):
+    # An old ancestor R (with a TE at its positions 100-106), and a recent common ancestor
+    # P of u and v, which inherits R's positions 0 to p_length. Each piece of u and v is
+    # (child_left, child_right, parent, parent_left), with parent "P" or "R"
+    tables = gigl.Tables()
+    R = tables.nodes.add_row(10)
+    P = tables.nodes.add_row(1)
+    u = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+    v = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+    tables.iedges.add_row(P, R, child_right=p_length)
+    for child, pieces in [(u, u_pieces), (v, v_pieces)]:
+        for cl, cr, parent, pl in pieces:
+            tables.iedges.add_row(
+                child,
+                {"P": P, "R": R}[parent],
+                child_left=cl,
+                child_right=cr,
+                parent_left=pl,
+                parent_right=pl + cr - cl,
+            )
+    tables.sort()
+    tables.validate()
+    return tables, u, v
+
+
+def show(ax, tables, u, v, b, windows, allowed=(), rejected=(), title=""):
+    # A dot plot of the closest homology, with the break b, the windows (each a tuple of
+    # half-width, shading and label), and the allowed and rejected crossovers (their
+    # positions in v)
+    homology.plot(tables, u, v, mode="closest_homologues", ax=ax)
+    ax.figure.axes[-1].remove()  # the colour bar
+    for w, alpha, label in windows:
+        ax.axvspan(max(b - w, 0), b + w, color="grey", alpha=alpha, lw=0)
+        ax.text(b + w, ax.get_ylim()[1], label, ha="right", va="bottom", fontsize=9)
+    ax.axvline(b, color="black", ls=":", lw=1)
+    for y in allowed:
+        ax.plot(b, y, "o", color="green", ms=9, mfc="none", mew=2)
+    for y in rejected:
+        ax.plot(b, y, "x", color="red", ms=9, mew=2)
+    ax.set_xlabel("position in u")
+    ax.set_ylabel("position in v")
+    ax.set_title(title, pad=16)
+```
+
+**Widening the window.** Here `u` starts with 30 positions of new material, with no homologue in
+`v`, followed by a chain of blocks of 4 positions, each followed by 3 more positions of new
+material in `u` (e.g. a repeat that has expanded in `u`'s lineage):
+
+```{code-cell}
+:tags: [hide-input]
+
+u_pieces = [(30 + 7 * k, 34 + 7 * k, "P", 4 * k) for k in range(15)]
+tables, u, v = two_genomes(u_pieces, [(0, 60, "P", 0)], p_length=60)
+fig, ax = plt.subplots(figsize=(8, 4.5))
+show(
+    ax, tables, u, v, 32, [(2 * L, 0.1, "w = 2L"), (L, 0.15, "w = L")], allowed=[2],
+    title="b = 32: widened, then allowed",
+)
+plt.show()
+```
+
+For the break `b = 32`, the first window, `[2, 62)`, contains 5 blocks of the chain, 20 positions,
+fewer than `L`. But the path through `b`'s block runs on to the window's right end (the next block
+starts within `g` of it), so the answer is not yet known. Doubling `w` gives the window
+`[-28, 92)`, which contains 9 blocks, 36 positions, so the crossover is allowed. Had the chain
+stopped inside the first window, more than `g` positions from its right end, the crossover would
+have been refused without widening.
+
 ### Choosing the crossover
 
 1. Choose a break `b` of `u` uniformly.
@@ -148,6 +249,31 @@ accept `b` with probability `|D(b)| / M`, for a bound `M` on `|D(b)|`, and then 
 uniformly. Which of these is more realistic is a policy question. Choosing `b` in `u` makes the method
 asymmetric, so a simulator may want to choose which parent's genome plays the part of `u` at
 random.
+
+**Several offsets.** Here, a region of 15 positions was duplicated in `v`'s lineage, since its
+common ancestor with `u`, giving two tandem copies (`v`'s 40-55 and 55-70):
+
+```{code-cell}
+:tags: [hide-input]
+
+tables, u, v = two_genomes(
+    [(0, 90, "P", 0)],
+    [(0, 55, "P", 0), (55, 70, "P", 40), (70, 105, "P", 55)],
+)
+fig, ax = plt.subplots(figsize=(5, 5))
+show(ax, tables, u, v, 48, [(L, 0.15, "w = L")], allowed=[48, 63], title="b = 48: two offsets")
+plt.show()
+```
+
+Each position of `u`'s 40-55 has two closest homologues in `v`, one in each copy (with the same
+MRCA, `P`), so is in two blocks: one with offset 0 (`u`'s 0-55), and one with offset 15 (`u`'s
+40-90). Both are longer than `L`, so for `b = 48`, `D(b) = {0, 15}`. A crossover with offset 0
+gives a child with two copies, like `v`, and with offset 15, a child with one copy, like `u`.
+Neither is ectopic: which copy of `v` is allelic to `u`'s single copy is ambiguous (see
+copy-number variation in the {ref}`homology design note <sec_design_homology>`). Sampling gives
+each of these crossovers half the chance of a crossover at a break with one offset, such as
+`b = 20`, while the current method gives them the same chance, so twice as many crossovers
+happen at `b = 48`.
 
 **When few breaks are allowed.** The expected number of choices is `1 / p`, where `p` is the
 fraction of `u`'s breaks with an allowed crossover. This is close to 1 for mostly colinear genomes,
@@ -182,6 +308,31 @@ and `g` at least as long as a TE (as in {ref}`sec_design_recombination_rules`):
 - **A TE present in both `u` and `v` at the same place** (inserted in a common ancestor) is allelic:
   the closest homologue of each of its positions is the same position of the other copy, so it is
   part of the allelic chain, and crossovers within it are allowed, as they should be.
+
+In the figure, a TE was inserted from `R` into `u` (at `u`'s 40-46) and into `v` (at `v`'s 70-76),
+at different places:
+
+```{code-cell}
+:tags: [hide-input]
+
+tables, u, v = two_genomes(
+    [(0, 40, "P", 0), (40, 46, "R", 100), (46, 96, "P", 40)],
+    [(0, 70, "P", 0), (70, 76, "R", 100), (76, 96, "P", 70)],
+)
+fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+show(axes[0], tables, u, v, 20, [(L, 0.15, "w = L")], allowed=[20], title="b = 20: allowed")
+show(axes[1], tables, u, v, 43, [(L, 0.15, "w = L")], rejected=[73], title="b = 43, in the TE: not allowed")
+plt.show()
+```
+
+- **`b = 20`** is in the allelic block of `u`'s 0-40, which is longer than `L` on its own, so the
+  crossover (with offset 0) is allowed in the first window.
+- **`b = 43`** is in `u`'s TE, whose only block is with `v`'s TE (yellow, offset 30), 6 positions
+  long. It can't link to the allelic blocks: from the block before it, the jump in `v` (30) is
+  more than `g`, and the block after it starts *before* it in `v`. So the only path through it is
+  the block itself, which ends within the window, more than `g` from its ends, so the crossover is
+  not allowed. Meanwhile the allelic blocks either side of the TE link across it (a gap of 6 in
+  `u`, at most `g`), so crossovers just outside the TE are allowed.
 
 **Gene conversion** needs a different rule, not just a weaker one: it can use any block, without
 a chain, but between TE copies it also needs homology that is *not* the closest. A position in a TE
