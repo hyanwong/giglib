@@ -34,4 +34,5 @@ chapters:
   - file: design/homology_table
   - file: design/mutations
   - file: design/insertions
+  - file: design/annotations
 #- file: CHANGELOG

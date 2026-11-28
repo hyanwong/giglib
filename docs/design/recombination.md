@@ -237,7 +237,8 @@ have been refused without widening.
 
 ### Choosing the crossover
 
-1. Choose a break `b` of `u` uniformly.
+1. Choose a break `b` of `u` uniformly (or in proportion to a recombination rate: see
+   {ref}`sec_design_recombination_maps`).
 2. Find the offsets `D(b)` for which `(b, d)` is allowed, as above.
 3. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
    between `b` in `u` and `b + d` in `v`.
@@ -438,37 +439,54 @@ uniform weights also let the roles of `u` and `v` be chosen for speed); whether,
 where a break is in several long chains, the longest should be preferred (which would need the
 window widened until the competing paths are resolved); and good values of `T`.
 
-(sec_design_recombination_annotations)=
+(sec_design_recombination_maps)=
 
-## Annotations inherited from ancestors (e.g. centromeres)
+## Recombination maps (e.g. centromeres)
 
-Some rules apply to *regions*: e.g. crossovers are suppressed within a centromere, but gene
-conversion is allowed there ({issue}`186`). Without a reference, a simulator needs a way to know
-whether a position of a genome is in such a region, even after many generations of insertions,
-deletions and copying have changed its coordinates.
+**Status: Proposed.** Some rules apply to *regions*: e.g. crossovers are suppressed within a
+centromere, though gene conversion is allowed there ({issue}`186`), and crossover rates vary along
+a genome. Without a reference, a recombination map is an {ref}`inherited annotation
+<sec_design_annotations>`: a rate on each break of the founders' genomes (e.g. uniform, with a
+centromere at or near zero), inherited by descent. A centromere then stays cold however much its
+tandem repeats expand or contract, and the answer to the question in {issue}`186`, of whether
+suppression of recombination is inherited, is that it is. How maps are defined, inherited and
+stored is in the {ref}`annotations design note <sec_design_annotations>`; this section is about using
+them to place crossovers.
 
-The answer is to define the region on **ancestors**, and let descendants inherit it through
-homology, as they inherit alleles. In a simulation, the natural ancestors are the founder genomes
-(the roots): e.g. a position is *centromeric* if it traces back to a centromeric position in a
-root. This stays reference-free: the annotation is attached to genomes in the graph, not to an
-external reference, and different founders could even have different annotations. It also answers
-the question in {issue}`186` of whether suppression of recombination is inherited: it is. This is
-a modelling assumption, suited to features that follow the sequence: a simulator could also
-suppress recombination using masks or rates that depend on the current genotype or context
-(e.g. sex, or a centromere that moves).
+**Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
+{func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
+the excluded regions and 1 elsewhere, so a map could replace them, giving one mechanism instead of
+two.
 
-- **Copied material** inherits the annotation of its source (e.g. a new copy of a centromeric repeat
-  unit is centromeric).
-- **New material** (inserted positions with no parent, see {ref}`sec_design_insertions`) has no
-  ancestor to inherit from, so gets a default, or an annotation given by the simulator when it
-  creates the insertion.
-- **Finding the annotation** of a position means tracing it up to a root, which is the same
-  tracing as for finding homology, so the same caches (e.g. the homology table) make it fast.
-- **Annotations could also be rates** rather than yes or no, e.g. a recombination rate map defined on
-  the founders, and carried by every genome descended from them, however rearranged.
+**Combining the two parents' rates.** A crossover between `b` in `u` and `b + d` in `v` has a rate
+in each genome. The combined rate could be the lower of the two (so a region that is cold in
+either parent stays cold), their mean, or one parent's. These agree where `u` and `v` have the same
+rate at allelic breaks (e.g. a centromere in both), and differ only where their maps differ.
 
-An annotation like this is a *policy* input, given by the simulator. Tracing a position to its
-ancestors, and looking up what is there, is *mechanism*, which _giglib_ could provide.
+**Placing crossovers with a map.** With the current method, each allowed stretch is weighted by the
+total of its combined rate, rather than by its number of breaks. With sampling
+({ref}`sec_design_recombination_sampling`):
+
+1. Choose the break `b` of `u` in proportion to `u`'s rate (by inverting its cumulative map),
+   rather than uniformly. A centromere is then never chosen, so no time is spent testing it.
+2. Test it with the rule of {ref}`sec_design_recombination_sampling`, as before.
+3. Accept it with a probability that takes `v`'s rate at `b + d` into account, according to how
+   the two rates are combined (e.g. with probability `r_v / r_u`, if the combined rate is the
+   lower of the two, and `r_v` is the lower).
+
+Each crossover `(b, d)` is then chosen with probability proportional to its combined rate, times
+the weight it would have without a map (`1 / |D(b)|`, or 1). The fall-back after `T` unsuccessful
+choices uses the same weights, so is still exact.
+
+**Open questions:**
+
+- **Which combined rate** is the best default?
+- **Duplicated hot regions:** the breaks within each copy of a duplicated region inherit its rates,
+  so duplicating a hot region doubles its total rate. Is that wanted, or should the rate of copied
+  material be shared among its copies?
+- **The evolution of centromeres themselves:** centromeric arrays change mainly by unequal exchange
+  and gene conversion, rather than meiotic crossovers. So a centromere could be cold for crossovers
+  but allow gene conversion, at its own rate, as in the example of transposable elements above.
 
 ## Some cases
 
