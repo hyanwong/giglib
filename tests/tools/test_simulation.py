@@ -565,6 +565,11 @@ class TestMicrosatelliteSim:
         with pytest.raises(ValueError, match="must not overlap"):
             DTWF_microsatellite_sim(self.loci, mutation_rate=0, min_chain_length=1, max_gap=0, centromere=(25, 2, 5))
 
+    @pytest.mark.parametrize("centromere", [(200, 10, 0), (200, 0, 10)])
+    def test_centromere_with_no_units(self, centromere):
+        with pytest.raises(ValueError, match="at least one unit"):
+            DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=1, max_gap=0, centromere=centromere)
+
     def test_centromere_mean_units(self):
         with pytest.raises(ValueError, match="at least 1"):
             DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=1, max_gap=0, centromere_mean_units=0.5)

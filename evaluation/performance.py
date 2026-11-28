@@ -130,28 +130,29 @@ def case_microsatellites_centromere(size):
     tables (which, unlike the output graph, keep the founders' common ancestor, through
     which the founders' units are homologous)
     """
-    import time
-
     from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
     loci = [(x, 2, 10) for x in range(500, 10000, 1000)]
     generations = 20
-    sim = DTWF_microsatellite_sim(
-        loci,
-        mutation_rate=0.01,
-        min_chain_length=1000,
-        max_gap=50,
-        centromere=(5050, 10, size) if size > 0 else None,
-        centromere_rate=0.1,
-        centromere_mean_units=2,
-    )
-    start = time.perf_counter()
-    sim.run(num_diploids=10, seq_lens=[10000], gens=generations, random_seed=1)
-    yield {
-        "variant": "simulation_per_generation",
-        "size": size,
-        "value": (time.perf_counter() - start) / generations * 1e3,
-    }
+    simulators = []
+
+    def simulate():
+        # A fresh simulator each time, with the same seed, so each run is the same
+        sim = DTWF_microsatellite_sim(
+            loci,
+            mutation_rate=0.01,
+            min_chain_length=1000,
+            max_gap=50,
+            centromere=(5050, 10, size) if size > 0 else None,
+            centromere_rate=0.1,
+            centromere_mean_units=2,
+        )
+        sim.run(num_diploids=10, seq_lens=[10000], gens=generations, random_seed=1)
+        simulators.append(sim)
+
+    seconds = common.best_time(simulate)
+    yield {"variant": "simulation_per_generation", "size": size, "value": seconds / generations * 1e3}
+    sim = simulators[-1]
     sim.tables.validate()  # the last generation
     samples = [u for u, node in enumerate(sim.tables.nodes) if node.time == 0]
     pairs = [(samples[2 * i], samples[2 * i + 3]) for i in range(5)]

@@ -78,6 +78,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         # centromere is the last locus
         self.founder_loci = sorted(loci)
         if centromere is not None:
+            if centromere[1] < 1 or centromere[2] < 1:
+                raise ValueError("A centromere must have at least one unit, of at least one position")
             self.founder_loci.append(tuple(centromere))
         self.has_centromere = centromere is not None
         in_order = sorted(self.founder_loci)
