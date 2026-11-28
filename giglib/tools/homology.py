@@ -20,6 +20,7 @@ homology, and chaining it), not *policy* (e.g. where crossovers are allowed), wh
 to the simulators that use it. Discussion: :issue:`202`.
 """
 
+import bisect
 import collections
 
 from giglib import Position, PositionMap
@@ -74,15 +75,21 @@ def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
     homology = tables.find_homology(u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
     pieces = {(h.u.left, h.u.right, h.v.left, h.v.right) for h in homology}
     blocks = []
+    # The indexes of the blocks (in order) that end at each position of u, with each map,
+    # so that a piece can be merged with the first block that it continues
+    ending = collections.defaultdict(list)
     for u_left, u_right, v_left, v_right in sorted(pieces):
         block = Block(u_left, u_right, u_chromosome, v_left, v_right, v_chromosome)
-        # Merge with a previous block that ends where this one starts, with the same map
-        for i, previous in enumerate(blocks):
-            if previous.u_right == u_left and previous.map == block.map:
-                blocks[i] = previous._replace(u_right=u_right, v_right=v_right)
-                break
+        block_map = block.map
+        continued = ending.get((u_left, block_map))
+        if continued:
+            # Merge with the first block that ends where this one starts, with the same map
+            i = continued.pop(0)
+            blocks[i] = blocks[i]._replace(u_right=u_right, v_right=v_right)
         else:
+            i = len(blocks)
             blocks.append(block)
+        bisect.insort(ending[(u_right, block_map)], i)
     blocks.sort()
     return blocks
 
@@ -146,33 +153,70 @@ def chains(blocks, *, max_gap):
         with the most homology
     :rtype: list(list(Block))
     """
-    # Blocks are ordered by where they end in u: a block can only follow one that ends
-    # before it does, so every possible predecessor of a block comes before it
-    remaining = sorted(blocks, key=_end_order)
+    # Each block (including the parts trimmed from blocks, which are added as chains are
+    # taken) has an ID, its index in ``pool``. Whether a block can follow another, and how
+    # much it is then trimmed, depends only on the two blocks, so is found once for each
+    # pair, not again for each chain
+    pool = list(blocks)
+    remaining = set(range(len(pool)))
+    links = {k: [] for k in remaining}  # block ID: [(ID of a block it can follow, trim), ...]
+    _add_links(pool, links, max_gap)
     result = []
     while remaining:
+        # Blocks are ordered by where they end in u (then by ID): a block can only follow
+        # one that ends before it does, so every possible predecessor of a block comes first
+        order = sorted(remaining, key=lambda k: (_end_order(pool[k]), k))
+        position = {k: n for n, k in enumerate(order)}
         # For each block, the most homology in a chain ending with it, the block before it
         # in that chain, and how much of it was trimmed to follow that block
-        best = [b.length for b in remaining]
-        previous = [None] * len(remaining)
-        trims = [0] * len(remaining)
-        for i, after in enumerate(remaining):
-            for j in range(i):
-                trim = _trim_to_follow(remaining[j], after, max_gap)
-                if trim is not None and best[j] + after.length - trim > best[i]:
-                    best[i], previous[i], trims[i] = best[j] + after.length - trim, j, trim
-        i = max(range(len(remaining)), key=lambda k: best[k])
+        best, previous, trims = {}, {}, {}
+        for i in order:
+            best[i], previous[i], trims[i] = pool[i].length, None, 0
+            candidates = sorted((link for link in links[i] if link[0] in remaining), key=lambda link: position[link[0]])
+            for j, trim in candidates:
+                if best[j] + pool[i].length - trim > best[i]:
+                    best[i], previous[i], trims[i] = best[j] + pool[i].length - trim, j, trim
+        i = max(order, key=lambda k: best[k])
         chain = []
         while i is not None:
             chain.append(i)
             i = previous[i]
         chain.reverse()
-        result.append([_trim_start(remaining[k], trims[k]) for k in chain])
+        result.append([_trim_start(pool[k], trims[k]) for k in chain])
+        remaining -= set(chain)
         # The parts trimmed from the starts of blocks remain, for other chains
-        trimmed = [_start(remaining[k], trims[k]) for k in chain if trims[k] > 0]
-        used = set(chain)
-        remaining = sorted([b for k, b in enumerate(remaining) if k not in used] + trimmed, key=_end_order)
+        for k in chain:
+            if trims[k] > 0:
+                new = len(pool)
+                pool.append(_start(pool[k], trims[k]))
+                links[new] = []
+                for other in remaining:
+                    trim = _trim_to_follow(pool[other], pool[new], max_gap)
+                    if trim is not None:
+                        links[new].append((other, trim))
+                    trim = _trim_to_follow(pool[new], pool[other], max_gap)
+                    if trim is not None:
+                        links[other].append((new, trim))
+                remaining.add(new)
     return result
+
+
+def _add_links(pool, links, max_gap):
+    """
+    Add to ``links`` the blocks of ``pool`` that each block can follow in a chain, with how
+    much it is trimmed to do so. Only a block on the same chromosome of u that ends at most
+    ``max_gap`` positions before another starts (or within it) can come before it, so only
+    those are compared
+    """
+    order = sorted(range(len(pool)), key=lambda k: _end_order(pool[k]))
+    ends = [(pool[k].u_chromosome, pool[k].u_right) for k in order]
+    for n, i in enumerate(order):
+        after = pool[i]
+        first = bisect.bisect_left(ends, (after.u_chromosome, after.u_left - max_gap), 0, n)
+        for j in order[first:n]:
+            trim = _trim_to_follow(pool[j], after, max_gap)
+            if trim is not None:
+                links[i].append((j, trim))
 
 
 def _end_order(block):

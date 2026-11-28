@@ -187,9 +187,20 @@ alignment, the natural choice is the chain with the most homology, found by a sh
 programming over the candidate links (though the alternatives are equally valid *candidate*
 pairings, among which a simulator could also choose at random).
 
-Only blocks within `g` of each other can be linked, so a search limited to those can be close to
-linear in the number of blocks, i.e. in the number of differences in length between the two
-genomes. A simple implementation that compares every pair of blocks is quadratic.
+**Cost.** {func}`~giglib.tools.homology.chains` takes chains greedily (the one with the most
+homology, then the most among the rest, and so on), so its dynamic programming is repeated once
+for each chain. Whether one block can follow another depends only on the two blocks, so the links
+are found once, comparing each block only with those that end within `g` positions before it
+starts in `u`, and each repetition follows only the links. This matters for tandem arrays such as
+centromeres, where every copy is homologous to every other: the homology between two arrays is a
+grid of blocks, which make many chains (about one per diagonal of the grid), each repeating the
+dynamic programming. Comparing every pair of blocks again for each chain made chaining the
+largest cost of a simulation with a centromere of 40 units, more than three times the cost of finding
+the homology itself; following the links instead makes it a small part (see the
+[evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)). The
+repetition remains, so chaining a grid of `n` copies still grows faster than the number of
+blocks. Rules that don't divide blocks greedily, such as the longest path through each block (see
+{ref}`sec_design_recombination_sampling`), need just one pass in each direction.
 
 ## Copy-number variation
 
