@@ -141,8 +141,8 @@ that contains `b - 1` and `b`, for each of its offsets `d`:
   doubling `w`), and look again.
 
 Widening only reveals more of the same answer, never changes it. As the closest homologues of a
-position don't depend on the window, widening only needs to trace the *new* positions of `u`,
-although `v`'s lineages may be traced again each time. To show that a path is at least `L`
+position don't depend on the window, widening only needs to trace the *new* positions of `u`
+(and `v`'s trace can be kept, see {ref}`sec_design_recombination_sampling_cost`). To show that a path is at least `L`
 long, the window only needs to cover `L` of its positions in blocks, plus its gaps, each at most
 `g`, so the window needed is bounded, and is usually about `L` when gaps are few.
 
@@ -151,7 +151,8 @@ long, the window only needs to cover `L` of its positions in blocks, plus its ga
 The figures below are dot plots of the closest homology between two small genomes `u` and `v`
 (drawn with {func}`giglib.tools.homology.plot`), with `L = 30` and `g = 8`. Each line is a block,
 coloured by its TMRCA (dark for recent, yellow for old). The dotted line is the break `b`, and the
-grey band is the window traced. A green circle marks an allowed crossover, at `b` in `u` and
+grey band is the window traced: a window of `u`, but the whole of `v`, as all of `v` has to be
+traced to find the window's homologues (see {ref}`sec_design_recombination_sampling_cost`). A green circle marks an allowed crossover, at `b` in `u` and
 `b + d` in `v`, and a red cross one that is not allowed. The genomes descend from a recent common
 ancestor `P`, and some of their material from an older ancestor `R` (show the code to see how).
 
@@ -236,7 +237,8 @@ have been refused without widening.
 
 ### Choosing the crossover
 
-1. Choose a break `b` of `u` uniformly.
+1. Choose a break `b` of `u` uniformly (or in proportion to a recombination rate: see
+   {ref}`sec_design_recombination_maps`).
 2. Find the offsets `D(b)` for which `(b, d)` is allowed, as above.
 3. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
    between `b` in `u` and `b + d` in `v`.
@@ -246,9 +248,11 @@ where the current method gives every allowed crossover the same chance. The two 
 break has at most one allowed offset, i.e. except where `u`'s region is in more than one long
 chain in `v`, as in copy-number variants and long segmental duplications. To match exactly,
 accept `b` with probability `|D(b)| / M`, for a bound `M` on `|D(b)|`, and then choose `d`
-uniformly. Which of these is more realistic is a policy question. Choosing `b` in `u` makes the method
-asymmetric, so a simulator may want to choose which parent's genome plays the part of `u` at
-random.
+uniformly. Which of these is more realistic is a policy question. With weights `1 / |D(b)|`,
+choosing `b` in `u` makes the method asymmetric, so a simulator may want to choose which
+parent's genome plays the part of `u` at random. With the exact weights, every allowed crossover
+has the same chance whichever genome is `u`, so the roles can be chosen for speed (see
+{ref}`sec_design_recombination_sampling_cost`).
 
 **Several offsets.** Here, a region of 15 positions was duplicated in `v`'s lineage, since its
 common ancestor with `u`, giving two tandem copies (`v`'s 40-55 and 55-70):
@@ -343,12 +347,69 @@ the work), or the TE copies within `u` itself (`u == v`). The same sampling appl
 tract, then find its homology) but without the chain test, and with its own rate, so both kinds of
 event share the mechanism but not the rules ({issue}`186`).
 
+(sec_design_recombination_sampling_cost)=
+
+### What tracing costs
+
+Finding the closest homologues of a window of `u` still means tracing **all of `v`**. Which
+positions of `v` are homologous to the window isn't known in advance: usually they are near
+`b + d`, but the offset `d` is the sum of all the differences in length before `b`, so can be
+anything, and through a duplication or translocation they may be far away. So every lineage of
+`v` is traced up until the window's lineages have met theirs. Going *down* instead, from the
+ancestors of the window to `v`, isn't practical: the tables have no index of iedges by parent,
+and an ancestor's descendants fan out to much of the population. Going up is cheap, as each
+position has a single parent.
+
+So sampling saves:
+
+1. **`u`'s side:** a window, rather than every fragment of `u`'s genome.
+2. **Depth:** tracing stops at the window's own MRCA, rather than going on until every position
+   of both genomes has found homology (in mode `"first_mrca"`, back to the deepest MRCA anywhere
+   along the genomes).
+3. **The work after tracing:** blocks and paths are found for a window, not for the whole
+   genomes.
+
+But `v` is still traced in full, back to the window's MRCA, so the gain is likely to be a few
+times, not orders of magnitude (experiment 4 measures it). To keep it so, `v`'s trace must be
+**kept and reused**: by every window of `u` tested in the same meiosis (after each rejection, or
+widening), and by every crossover between the same `u` and `v`, tracing `v` further back only if
+a window needs an older MRCA. Otherwise each rejection would repeat the most expensive part.
+
+**Removing the cost of tracing `v`** needs an index of `v`'s own ancestry: a map from positions of
+its ancestors to its positions, which is what tracing `v` builds. The
+{ref}`homology table <sec_design_homology_table>` is a way to keep such maps, for each genome to a
+few kept ancestors, passed down at each birth (a child's map is its parents' maps composed with its
+own iedges), rather than built by tracing. Then the homologues of `b` would be found by looking up
+`b`'s position in its kept ancestor, and finding the positions of `v` with that ancestral position
+by a binary search of `v`'s map: going down through `v`'s map, rather than through the graph. So
+sampling and the homology table do different jobs: sampling avoids finding all the homology
+between `u` and `v`, and the homology table avoids tracing `v`.
+
+**A faster, but approximate, shortcut** would be to trace only a window of `v`, around a guess at
+`b + d` (e.g. the offset at a nearby crossover). This would miss homologues outside the window, so
+would change the rule, and could only be an option that says so.
+
+**Choosing which genome is `v`.** As `v` is traced in full and `u` only in windows, the genome
+that is cheaper to trace should be `v`. The cost depends on how many segments its lineages break
+into (its iedges and those of its ancestors) more than on its length, but its length is a free
+proxy, and a genome whose trace is already kept (e.g. from an earlier meiosis) is cheapest of all.
+This is only allowed if it doesn't change the result: with the exact weights (accepting `b` with
+probability `|D(b)| / M`), the roles don't matter, so `v` can be chosen for speed. With weights
+`1 / |D(b)|`, swapping the roles changes the chances of crossovers wherever the two directions
+differ (e.g. in copy-number variants), so choosing the roles by length would tie the
+distribution to the genomes' lengths, and they should be chosen at random instead. Parents in a
+population usually have similar lengths, so the gain may be small, except where one has many more
+rearrangements than the other.
+
 ### What it needs from giglib
 
 - {meth}`~giglib.Tables.find_homology` finding the closest homologues in `v` of an interval of `u`
   only, stopping once each of its positions has found them (or reached a root, or `time_cutoff`).
   This is the interval version of "the homologous positions of a single position" in the
-  {ref}`homology design note <sec_design_homology>`.
+  {ref}`homology design note <sec_design_homology>`. To keep `v`'s trace between windows (see
+  {ref}`sec_design_recombination_sampling_cost`), this would be an object that traces `v` once, and
+  answers queries for windows of `u`, tracing further back only when needed, rather than a single
+  call of {meth}`~giglib.Tables.find_homology`.
 - The rest (the window, the paths, the rejection and the fall-back) belongs with the other
   crossover rules in {mod}`giglib.tools.recombination`. The fall-back, the rule applied to the
   whole genomes, would replace the current rule of
@@ -364,48 +425,68 @@ event share the mechanism but not the rules ({issue}`186`).
    found in mode `"first_mrca"`, and from greedy chains), and where.
 3. **Window sizes:** the final `w` needed, against `L`, `g` and the lengths of duplications.
 4. **Cost:** the time per crossover, and `p`, compared with the current method, as population size,
-   genome length and depth grow, in the microsatellite and single-origin simulations.
+   genome length and depth grow, in the microsatellite and single-origin simulations. This
+   includes the gain from keeping `v`'s trace, and from choosing the cheaper genome as `v` (by
+   length, or by number of iedges) compared with choosing at random.
 5. **Ectopic crossovers:** how often crossovers join paralogous rather than allelic positions,
    against `L`. Neither method can tell a long segmental duplication from allelic homology (both
    are long chains), so this is a question about `L`, not about sampling. It needs a way to label
    a pair of positions as allelic or paralogous in a simulation (e.g. from whether their MRCA is
    where their lineages split, or where a region was copied).
 
-**Open questions:** whether to weight crossovers by `1 / |D(b)|` or uniformly (above); whether,
+**Open questions:** whether to weight crossovers by `1 / |D(b)|` or uniformly (above: the exact,
+uniform weights also let the roles of `u` and `v` be chosen for speed); whether,
 where a break is in several long chains, the longest should be preferred (which would need the
 window widened until the competing paths are resolved); and good values of `T`.
 
-(sec_design_recombination_annotations)=
+(sec_design_recombination_maps)=
 
-## Annotations inherited from ancestors (e.g. centromeres)
+## Recombination maps (e.g. centromeres)
 
-Some rules apply to *regions*: e.g. crossovers are suppressed within a centromere, but gene
-conversion is allowed there ({issue}`186`). Without a reference, a simulator needs a way to know
-whether a position of a genome is in such a region, even after many generations of insertions,
-deletions and copying have changed its coordinates.
+**Status: Proposed.** Some rules apply to *regions*: e.g. crossovers are suppressed within a
+centromere, though gene conversion is allowed there ({issue}`186`), and crossover rates vary along
+a genome. Without a reference, a recombination map is an {ref}`inherited annotation
+<sec_design_annotations>`: a rate on each break of the founders' genomes (e.g. uniform, with a
+centromere at or near zero), inherited by descent. A centromere then stays cold however much its
+tandem repeats expand or contract, and the answer to the question in {issue}`186`, of whether
+suppression of recombination is inherited, is that it is. How maps are defined, inherited and
+stored is in the {ref}`annotations design note <sec_design_annotations>`; this section is about using
+them to place crossovers.
 
-The answer is to define the region on **ancestors**, and let descendants inherit it through
-homology, as they inherit alleles. In a simulation, the natural ancestors are the founder genomes
-(the roots): e.g. a position is *centromeric* if it traces back to a centromeric position in a
-root. This stays reference-free: the annotation is attached to genomes in the graph, not to an
-external reference, and different founders could even have different annotations. It also answers
-the question in {issue}`186` of whether suppression of recombination is inherited: it is. This is
-a modelling assumption, suited to features that follow the sequence: a simulator could also
-suppress recombination using masks or rates that depend on the current genotype or context
-(e.g. sex, or a centromere that moves).
+**Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
+{func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
+the excluded regions and 1 elsewhere, so a map could replace them, giving one mechanism instead of
+two.
 
-- **Copied material** inherits the annotation of its source (e.g. a new copy of a centromeric repeat
-  unit is centromeric).
-- **New material** (inserted positions with no parent, see {ref}`sec_design_insertions`) has no
-  ancestor to inherit from, so gets a default, or an annotation given by the simulator when it
-  creates the insertion.
-- **Finding the annotation** of a position means tracing it up to a root, which is the same
-  tracing as for finding homology, so the same caches (e.g. the homology table) make it fast.
-- **Annotations could also be rates** rather than yes or no, e.g. a recombination rate map defined on
-  the founders, and carried by every genome descended from them, however rearranged.
+**Combining the two parents' rates.** A crossover between `b` in `u` and `b + d` in `v` has a rate
+in each genome. The combined rate could be the lower of the two (so a region that is cold in
+either parent stays cold), their mean, or one parent's. These agree where `u` and `v` have the same
+rate at allelic breaks (e.g. a centromere in both), and differ only where their maps differ.
 
-An annotation like this is a *policy* input, given by the simulator. Tracing a position to its
-ancestors, and looking up what is there, is *mechanism*, which _giglib_ could provide.
+**Placing crossovers with a map.** With the current method, each allowed stretch is weighted by the
+total of its combined rate, rather than by its number of breaks. With sampling
+({ref}`sec_design_recombination_sampling`):
+
+1. Choose the break `b` of `u` in proportion to `u`'s rate (by inverting its cumulative map),
+   rather than uniformly. A centromere is then never chosen, so no time is spent testing it.
+2. Test it with the rule of {ref}`sec_design_recombination_sampling`, as before.
+3. Accept it with a probability that takes `v`'s rate at `b + d` into account, according to how
+   the two rates are combined (e.g. with probability `r_v / r_u`, if the combined rate is the
+   lower of the two, and `r_v` is the lower).
+
+Each crossover `(b, d)` is then chosen with probability proportional to its combined rate, times
+the weight it would have without a map (`1 / |D(b)|`, or 1). The fall-back after `T` unsuccessful
+choices uses the same weights, so is still exact.
+
+**Open questions:**
+
+- **Which combined rate** is the best default?
+- **Duplicated hot regions:** the breaks within each copy of a duplicated region inherit its rates,
+  so duplicating a hot region doubles its total rate. Is that wanted, or should the rate of copied
+  material be shared among its copies?
+- **The evolution of centromeres themselves:** centromeric arrays change mainly by unequal exchange
+  and gene conversion, rather than meiotic crossovers. So a centromere could be cold for crossovers
+  but allow gene conversion, at its own rate, as in the example of transposable elements above.
 
 ## Some cases
 
