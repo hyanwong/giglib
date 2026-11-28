@@ -1,3 +1,16 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
 (sec_design_homology_index)=
 
 # The homology index
@@ -148,8 +161,117 @@ A query traces each lineage through every kept node, in each region (local tree)
 After simplifying, the cost for a pair of genomes is roughly (nodes on a lineage in a local tree,
 about 2 ln *n* for *n* samples in a coalescent) × (number of local trees). With the index, a genome
 costs its number of pieces. So the gain is large for **many samples, with recombination, and few
-structural variants**: the human-like case. It is small when nearly every node changes coordinates.
-For example, in the single-origin simulator most kept nodes are copies anyway.
+structural variants**: the human-like case. But with recombination *and* structural variants, the
+number of pieces can grow so much that the index is slower, as below.
+
+(sec_design_homology_index_fragmentation)=
+
+### Fragmentation: what bypassing coalescences costs
+
+Bypassing a node moves its map into every genome below it. Suppose a coalescence node C has `k`
+descendant genomes, and C's own map to the root is in `b` pieces, e.g. because C is a recombinant,
+joining lineages with different histories of indels, so that its pieces map to the root with
+different shifts. Simplifying keeps C, so the `k` genomes each have one iedge to C, and C has its
+`b` pieces: `k + b` iedges, the fragmentation stored once and shared. The index bypasses C, so
+each of the `k` genomes maps to the root in `b` pieces: `k × b` iedges.
+
+In this example, C joins a lineage with a deletion of the root's positions 20-30 to one without
+it, so its positions map to the root in three pieces (the middle one shifted by the deletion), and
+five samples copy all of C
+(show the code to see how). Each bar is a genome, cut into its iedges, coloured by where they map
+to:
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+
+
+def fragmentation_example(num_samples=5):
+    # A root R (100 positions). A1 inherits R with a deletion of R's 20-30; A2 copies R.
+    # C, a recombinant, inherits A1's 0-50 and A2's 50-90, so C's positions map to R with
+    # different shifts (0-20 to 0-20, 20-50 to 30-60, and 50-90 to 50-90). Then each sample
+    # copies all of C.
+    tables = gigl.Tables()
+    R = tables.nodes.add_row(3)
+    A1 = tables.nodes.add_row(2)
+    A2 = tables.nodes.add_row(2)
+    C = tables.nodes.add_row(1)
+    tables.iedges.add_row(A1, R, child_left=0, child_right=20, parent_left=0, parent_right=20)
+    tables.iedges.add_row(A1, R, child_left=20, child_right=90, parent_left=30, parent_right=100)
+    tables.iedges.add_row(A2, R, child_right=100)
+    tables.iedges.add_row(C, A1, child_left=0, child_right=50, parent_left=0, parent_right=50)
+    tables.iedges.add_row(C, A2, child_left=50, child_right=90, parent_left=50, parent_right=90)
+    samples = []
+    for _ in range(num_samples):
+        sample = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(sample, C, child_right=90)
+        samples.append(sample)
+    tables.sort()
+    tables.validate()
+    return tables, samples
+
+
+def bars(ax, title, pieces, names):
+    # Draw each genome as a bar of its pieces, (child, left, right, parent, parent_left),
+    # coloured by what they map to
+    children = sorted({child for child, *_ in pieces}, key=lambda u: (names[u] != "C", u))
+    for row, child in enumerate(reversed(children)):
+        for c, left, right, parent, parent_left in pieces:
+            if c == child:
+                shift = parent_left - left
+                label = "maps to C" if names[parent] == "C" else f"maps to R, shift {shift:+d}"
+                colour = colours.setdefault(label, f"C{len(colours) - 1}")
+                ax.barh(row, right - left, left=left, color=colour, edgecolor="white")
+    ax.set_yticks(range(len(children)), [names[c] for c in reversed(children)])
+    ax.set_xlabel("position in the genome")
+    ax.set_title(f"{title}: {len(pieces)} iedges")
+
+
+tables, samples = fragmentation_example()
+tables.simplify(samples)  # keeps C, as a coalescence
+names = {u: {3: "R", 1: "C"}.get(node.time, f"sample {u}") for u, node in enumerate(tables.nodes)}
+simplified = [(ie.child, ie.child_left, ie.child_right, ie.parent, ie.parent_left) for ie in tables.iedges]
+# Bypassing C: each sample (which copies all of C) maps straight to R, through C's pieces
+(C,) = [u for u, name in names.items() if name == "C"]
+pieces_of_C = [(left, right, parent, parent_left) for child, left, right, parent, parent_left in simplified if child == C]
+bypassed = [(child, *piece) for child, *_ in simplified if child != C for piece in pieces_of_C]
+
+colours = {"maps to C": "lightgrey"}
+fig, axes = plt.subplots(1, 2, figsize=(12, 3.5))
+bars(axes[0], "simplified (keeping C)", simplified, names)
+bars(axes[1], "bypassing C", bypassed, names)
+handles = [plt.Rectangle((0, 0), 1, 1, color=colour) for colour in colours.values()]
+fig.legend(handles, colours.keys(), loc="center right")
+plt.tight_layout(rect=(0, 0, 0.83, 1))
+plt.show()
+```
+
+The same happens in simulations (measured with an experimental version of the index's rule,
+{pr}`278`, finding homology on the reduced tables as a stand-in for queries through the index). In
+the {ref}`single-origin simulator <sec_tools_simulation_single_origin>`
+with crossovers (60 genomes, selection on length, simplified every 10 generations), finding the
+homology between two whole genomes took 1.7 to 2.0 ms after simplifying, but 7.4 to 9.4 ms through
+the index (after 100 and 300 generations), as each genome's map had about 100 pieces, against 3 or
+4 iedges after simplifying. Without structural variants this doesn't happen: in a Wright-Fisher
+simulation with crossovers (100 genomes), every position maps to the single root at the same
+coordinates, so a genome's pieces merge into one, and finding homology through the index took a
+constant 0.037 ms per pair, whatever the depth (20 to 540 generations), against 0.6 to 3.2 ms after
+simplifying, growing with depth.
+
+So the index trades depth for width: queries no longer grow with the depth of the graph, but a
+genome's map grows with the breakpoints in its ancestry whose two sides map differently. Two ways
+round this:
+
+- **Look up positions, not whole genomes.** Finding the homologues of one position, or of a small
+  window (as placing crossovers by sampling needs, see {ref}`sec_design_recombination_sampling`),
+  is a binary search over a genome's pieces, which stays cheap with hundreds of pieces. It is
+  finding all the homology between two genomes that grows with them.
+- **Keep some coalescences.** Keeping a coalescence node whose bypassing would fragment the maps of
+  many genomes (large `k` and `b`) shares its fragmentation again, at the cost of a little depth.
+  Which nodes to keep, and how much that costs, would need measuring.
 
 ## Keeping it up to date
 
@@ -188,7 +310,9 @@ structural variant since its tops, even those now fixed in the population (e.g. 
 fixed, the pieces either side could be one). Re-rooting at a more recent node, once all the
 lineages pass through it, merges them. This is equivalent to rebuilding the index with the
 simplify core. It is only needed for speed, not for correctness, so it can be done whenever the
-graph is simplified.
+graph is simplified. It doesn't help with the fragmentation from recombination described in
+{ref}`sec_design_homology_index_fragmentation`, whose breakpoints aren't fixed: each genome has its
+own mosaic of ancestry.
 
 ## Evaluation and checks
 
@@ -231,6 +355,10 @@ pairs), and the copies as described above.
    it to place crossovers.
 
 ## Open questions
+
+- **Fragmentation with recombination and structural variants** (see
+  {ref}`sec_design_homology_index_fragmentation`): is looking up positions and windows enough, or
+  should the index keep some coalescences, and which?
 
 - **Duplication nodes from unequal crossing-over,** when building the index from an existing
   graph (rather than as children are born): finding the oldest genome with both copies needs pairs
