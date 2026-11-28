@@ -2533,7 +2533,18 @@ class Tables:
 
         return mapping
 
-    def find_homology(self, u, v, *, mode="first_mrca", u_chromosome=None, v_chromosome=None, time_cutoff=None):
+    def find_homology(
+        self,
+        u,
+        v,
+        *,
+        mode="first_mrca",
+        u_chromosome=None,
+        v_chromosome=None,
+        u_left=0,
+        u_right=None,
+        time_cutoff=None,
+    ):
         """
         Find the homology between genomes ``u`` and ``v``: pairs of segments, one in each,
         that trace back to the same segment of a common ancestor, their most recent common
@@ -2563,6 +2574,13 @@ class Tables:
           much less, as it excludes the *remote* homology through older ancestors. Tracing
           stops once every position still being traced has found homology (and
           ``time_cutoff`` can also limit the work).
+        * ``"closest_homologues_of_u"``: as ``"closest_homologues"``, but only for the
+          positions of ``u``: the homologous positions in ``v`` of each position of ``u``
+          with the most recent MRCA. Tracing stops once every position of ``u`` being
+          traced has found homology, so this is much less work when only some of ``u`` is
+          traced (``u_left`` and ``u_right``). The closest homologues of a position of
+          ``u`` don't depend on which other positions of ``u`` are traced (see
+          :ref:`sec_design_recombination_sampling`).
         * ``"all"``: all the homology, through every common ancestor, each pair of
           positions at its MRCA. This can be much more work, and in the extreme (if every
           position descends from a single ancestral position) covers every pair of
@@ -2581,12 +2599,16 @@ class Tables:
             (default), use all of ``u``'s chromosomes
         :param int v_chromosome: Only find homology on this chromosome of ``v``. If None
             (default), use all of ``v``'s chromosomes
+        :param int u_left: Only find homology for the positions of ``u`` from this one
+            (default 0). If ``u_left`` or ``u_right`` is given, ``u_chromosome`` must be too
+        :param int u_right: Only find homology for the positions of ``u`` before this one
+            (default: None, for the end of the chromosome)
         :param float time_cutoff: If given, only find homology whose MRCA is at most this
             old
         :return: The homologous segments, sorted by their position in ``u``
         :rtype: list(Homology)
         """
-        modes = ("first_mrca", "closest_homologues", "all")
+        modes = ("first_mrca", "closest_homologues", "closest_homologues_of_u", "all")
         if mode not in modes:
             raise ValueError(f"Unknown mode {mode!r}: must be one of {', '.join(modes)}")
         if not isinstance(u, (int, np.integer)) or not isinstance(v, (int, np.integer)):
@@ -2596,6 +2618,12 @@ class Tables:
         # each node's iedges are validated), so the validated rows are enough
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "find_homology()", validated_rows=True)
 
+        if (u_left != 0 or u_right is not None) and u_chromosome is None:
+            raise ValueError("u_chromosome must be given with u_left or u_right")
+        if u_right is None:
+            u_right = math.inf
+        if not 0 <= u_left < u_right:
+            raise ValueError("u_left must be at least 0, and less than u_right")
         u_chromosomes = self.iedges.chromosomes_as_child(u) if u_chromosome is None else [u_chromosome]
         v_chromosomes = self.iedges.chromosomes_as_child(v) if v_chromosome is None else [v_chromosome]
         if time_cutoff is None:
@@ -2616,7 +2644,7 @@ class Tables:
         # MRCA. Intervals are added to a node's lists as they arrive, and the lists are
         # tidied into sets of intervals once, when the node is visited.
         identity = PositionMap(1, 0)
-        stack[u] = ({c: {(identity, c): [(0, math.inf)]} for c in u_chromosomes}, {})
+        stack[u] = ({c: {(identity, c): [(u_left, u_right)]} for c in u_chromosomes}, {})
         if v not in stack:
             stack[v] = ({}, {})
         stack[v][1].update({c: {(identity, c): [(0, math.inf)]} for c in v_chromosomes})
@@ -2648,10 +2676,12 @@ class Tables:
                 # In mode "closest_homologues", a pair is only reported if this is the
                 # most recent MRCA of one of its positions. So once every position still
                 # being traced (in u and in v) has found homology, nothing older can be
-                # reported, and tracing can stop.
-                if mode == "closest_homologues":
+                # reported, and tracing can stop. In mode "closest_homologues_of_u", only
+                # the positions of u count.
+                if mode in ("closest_homologues", "closest_homologues_of_u"):
+                    sides = 2 if mode == "closest_homologues" else 1
                     traced = [(u_dict, v_dict), *stack.values()]
-                    if not any(self._has_unfound(dicts, reported["found"]) for dicts in traced):
+                    if not any(self._has_unfound(dicts[:sides], reported["found"][:sides]) for dicts in traced):
                         break
             # The chromosomes of u (or v) are found from the iedges above it, but it can
             # also have chromosomes without a parent (e.g. if it is a root). These only
@@ -2745,7 +2775,8 @@ class Tables:
         those of u or v. In mode "all", only add the positions of u not already reported
         with the same map to v (as they met at a more recent MRCA). In mode
         "closest_homologues", only add pairs of positions for which this is the most
-        recent homology of the position in u, or of the position in v.
+        recent homology of the position in u, or of the position in v, and in mode
+        "closest_homologues_of_u", of the position in u.
         """
         (to_u, u_chr), (to_v, v_chr) = u_key, v_key
         u_to_mrca = to_u.inverse()
@@ -2758,6 +2789,12 @@ class Tables:
             already = reported["all"].get(key, [])
             new = interval_sets.subtract(here, already)
             reported["all"][key] = interval_sets.union(already, new)
+        elif mode == "closest_homologues_of_u":
+            # The positions of u with no homology at a more recent time
+            (u_found, _), (u_pending, _) = reported["found"], reported["pending"]
+            new = interval_sets.subtract(here, u_found.get(u_chr, []))
+            for left, right in new:
+                u_pending[u_chr] = interval_sets.union(u_pending.get(u_chr, []), [(left, right)])
         elif mode == "closest_homologues":
             (u_found, v_found), (u_pending, v_pending) = reported["found"], reported["pending"]
             # The positions of u, and those (in u's coordinates) whose homologues in v,
