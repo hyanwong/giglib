@@ -141,8 +141,8 @@ that contains `b - 1` and `b`, for each of its offsets `d`:
   doubling `w`), and look again.
 
 Widening only reveals more of the same answer, never changes it. As the closest homologues of a
-position don't depend on the window, widening only needs to trace the *new* positions of `u`,
-although `v`'s lineages may be traced again each time. To show that a path is at least `L`
+position don't depend on the window, widening only needs to trace the *new* positions of `u`
+(and `v`'s trace can be kept, see {ref}`sec_design_recombination_sampling_cost`). To show that a path is at least `L`
 long, the window only needs to cover `L` of its positions in blocks, plus its gaps, each at most
 `g`, so the window needed is bounded, and is usually about `L` when gaps are few.
 
@@ -151,7 +151,8 @@ long, the window only needs to cover `L` of its positions in blocks, plus its ga
 The figures below are dot plots of the closest homology between two small genomes `u` and `v`
 (drawn with {func}`giglib.tools.homology.plot`), with `L = 30` and `g = 8`. Each line is a block,
 coloured by its TMRCA (dark for recent, yellow for old). The dotted line is the break `b`, and the
-grey band is the window traced. A green circle marks an allowed crossover, at `b` in `u` and
+grey band is the window traced: a window of `u`, but the whole of `v`, as all of `v` has to be
+traced to find the window's homologues (see {ref}`sec_design_recombination_sampling_cost`). A green circle marks an allowed crossover, at `b` in `u` and
 `b + d` in `v`, and a red cross one that is not allowed. The genomes descend from a recent common
 ancestor `P`, and some of their material from an older ancestor `R` (show the code to see how).
 
@@ -246,9 +247,11 @@ where the current method gives every allowed crossover the same chance. The two 
 break has at most one allowed offset, i.e. except where `u`'s region is in more than one long
 chain in `v`, as in copy-number variants and long segmental duplications. To match exactly,
 accept `b` with probability `|D(b)| / M`, for a bound `M` on `|D(b)|`, and then choose `d`
-uniformly. Which of these is more realistic is a policy question. Choosing `b` in `u` makes the method
-asymmetric, so a simulator may want to choose which parent's genome plays the part of `u` at
-random.
+uniformly. Which of these is more realistic is a policy question. With weights `1 / |D(b)|`,
+choosing `b` in `u` makes the method asymmetric, so a simulator may want to choose which
+parent's genome plays the part of `u` at random. With the exact weights, every allowed crossover
+has the same chance whichever genome is `u`, so the roles can be chosen for speed (see
+{ref}`sec_design_recombination_sampling_cost`).
 
 **Several offsets.** Here, a region of 15 positions was duplicated in `v`'s lineage, since its
 common ancestor with `u`, giving two tandem copies (`v`'s 40-55 and 55-70):
@@ -343,12 +346,69 @@ the work), or the TE copies within `u` itself (`u == v`). The same sampling appl
 tract, then find its homology) but without the chain test, and with its own rate, so both kinds of
 event share the mechanism but not the rules ({issue}`186`).
 
+(sec_design_recombination_sampling_cost)=
+
+### What tracing costs
+
+Finding the closest homologues of a window of `u` still means tracing **all of `v`**. Which
+positions of `v` are homologous to the window isn't known in advance: usually they are near
+`b + d`, but the offset `d` is the sum of all the differences in length before `b`, so can be
+anything, and through a duplication or translocation they may be far away. So every lineage of
+`v` is traced up until the window's lineages have met theirs. Going *down* instead, from the
+ancestors of the window to `v`, isn't practical: the tables have no index of iedges by parent,
+and an ancestor's descendants fan out to much of the population. Going up is cheap, as each
+position has a single parent.
+
+So sampling saves:
+
+1. **`u`'s side:** a window, rather than every fragment of `u`'s genome.
+2. **Depth:** tracing stops at the window's own MRCA, rather than going on until every position
+   of both genomes has found homology (in mode `"first_mrca"`, back to the deepest MRCA anywhere
+   along the genomes).
+3. **The work after tracing:** blocks and paths are found for a window, not for the whole
+   genomes.
+
+But `v` is still traced in full, back to the window's MRCA, so the gain is likely to be a few
+times, not orders of magnitude (experiment 4 measures it). To keep it so, `v`'s trace must be
+**kept and reused**: by every window of `u` tested in the same meiosis (after each rejection, or
+widening), and by every crossover between the same `u` and `v`, tracing `v` further back only if
+a window needs an older MRCA. Otherwise each rejection would repeat the most expensive part.
+
+**Removing the cost of tracing `v`** needs an index of `v`'s own ancestry: a map from positions of
+its ancestors to its positions, which is what tracing `v` builds. The
+{ref}`homology table <sec_design_homology_table>` is a way to keep such maps, for each genome to a
+few kept ancestors, passed down at each birth (a child's map is its parents' maps composed with its
+own iedges), rather than built by tracing. Then the homologues of `b` would be found by looking up
+`b`'s position in its kept ancestor, and finding the positions of `v` with that ancestral position
+by a binary search of `v`'s map: going down through `v`'s map, rather than through the graph. So
+sampling and the homology table do different jobs: sampling avoids finding all the homology
+between `u` and `v`, and the homology table avoids tracing `v`.
+
+**A faster, but approximate, shortcut** would be to trace only a window of `v`, around a guess at
+`b + d` (e.g. the offset at a nearby crossover). This would miss homologues outside the window, so
+would change the rule, and could only be an option that says so.
+
+**Choosing which genome is `v`.** As `v` is traced in full and `u` only in windows, the genome
+that is cheaper to trace should be `v`. The cost depends on how many segments its lineages break
+into (its iedges and those of its ancestors) more than on its length, but its length is a free
+proxy, and a genome whose trace is already kept (e.g. from an earlier meiosis) is cheapest of all.
+This is only allowed if it doesn't change the result: with the exact weights (accepting `b` with
+probability `|D(b)| / M`), the roles don't matter, so `v` can be chosen for speed. With weights
+`1 / |D(b)|`, swapping the roles changes the chances of crossovers wherever the two directions
+differ (e.g. in copy-number variants), so choosing the roles by length would tie the
+distribution to the genomes' lengths, and they should be chosen at random instead. Parents in a
+population usually have similar lengths, so the gain may be small, except where one has many more
+rearrangements than the other.
+
 ### What it needs from giglib
 
 - {meth}`~giglib.Tables.find_homology` finding the closest homologues in `v` of an interval of `u`
   only, stopping once each of its positions has found them (or reached a root, or `time_cutoff`).
   This is the interval version of "the homologous positions of a single position" in the
-  {ref}`homology design note <sec_design_homology>`.
+  {ref}`homology design note <sec_design_homology>`. To keep `v`'s trace between windows (see
+  {ref}`sec_design_recombination_sampling_cost`), this would be an object that traces `v` once, and
+  answers queries for windows of `u`, tracing further back only when needed, rather than a single
+  call of {meth}`~giglib.Tables.find_homology`.
 - The rest (the window, the paths, the rejection and the fall-back) belongs with the other
   crossover rules in {mod}`giglib.tools.recombination`. The fall-back, the rule applied to the
   whole genomes, would replace the current rule of
@@ -364,14 +424,17 @@ event share the mechanism but not the rules ({issue}`186`).
    found in mode `"first_mrca"`, and from greedy chains), and where.
 3. **Window sizes:** the final `w` needed, against `L`, `g` and the lengths of duplications.
 4. **Cost:** the time per crossover, and `p`, compared with the current method, as population size,
-   genome length and depth grow, in the microsatellite and single-origin simulations.
+   genome length and depth grow, in the microsatellite and single-origin simulations. This
+   includes the gain from keeping `v`'s trace, and from choosing the cheaper genome as `v` (by
+   length, or by number of iedges) compared with choosing at random.
 5. **Ectopic crossovers:** how often crossovers join paralogous rather than allelic positions,
    against `L`. Neither method can tell a long segmental duplication from allelic homology (both
    are long chains), so this is a question about `L`, not about sampling. It needs a way to label
    a pair of positions as allelic or paralogous in a simulation (e.g. from whether their MRCA is
    where their lineages split, or where a region was copied).
 
-**Open questions:** whether to weight crossovers by `1 / |D(b)|` or uniformly (above); whether,
+**Open questions:** whether to weight crossovers by `1 / |D(b)|` or uniformly (above: the exact,
+uniform weights also let the roles of `u` and `v` be chosen for speed); whether,
 where a break is in several long chains, the longest should be preferred (which would need the
 window widened until the competing paths are resolved); and good values of `T`.
 
