@@ -106,9 +106,10 @@ The iedges table has a bitmask of {class}`~giglib.ValidFlags`, each recording a 
 the table (e.g. that iedges for each child are sorted, or that parents are older than children).
 They are checked by {meth}`~giglib.Tables.validate`, which works on whole columns, and only checks
 the rows added since it was last called (the table records how many rows have been checked).
-Each table algorithm checks for
-the guarantees it needs, using `has_all_bitflags()`. Creating a `Graph` requires all of them. See
-{ref}`sec_validation`.
+Guarantees that depend on node times are tied to a version of the node table, which changes
+when its existing rows change, so they are lost if node times are edited. Each table algorithm
+checks for the guarantees it needs (using `Tables._require_iedge_flags()`). Creating a `Graph`
+requires all of them. See {ref}`sec_validation`.
 
 ### Freezing
 
@@ -140,7 +141,7 @@ must preserve:
 | Adding rows | `add_row()` returns the new row's ID, and refuses non-integer iedge values |
 | Queries | Methods on tables return IDs (e.g. `ids_for_child`, `filter_nodes`); methods on a `Graph` return objects |
 | Validity | `ValidFlags`, `has_all_bitflags()`, `set_bitflag()` and `unset_bitflag()` |
-| Immutability | A `Graph`, and the tables it wraps, cannot be changed |
+| Immutability | A `Graph`, and the tables it wraps, cannot be changed; `gig.dump_tables()` returns an editable copy |
 | Copying and comparing | `copy()` returns independent, unfrozen tables; `==` compares contents |
 
 Everything else is internal, including `_datastore`, `_data`, `_extra_data`, preallocation and
@@ -171,10 +172,10 @@ independent of the storage.
   `tests/test_tables.py`) records the intended behaviour.
 - **Row and `Graph` objects are created on every access.**
 - **The parent index only exists on a `Graph`.**
-- **Sequence lengths are not stored**, but derived from the iedges, so a node with no iedges
-  has length 0, even if it has mutations.
-- **No immutable-tables interface** ({issue}`136`): `gig.tables` returns the (frozen) tables
-  themselves.
+- **Sequence lengths are not stored**, but derived: a genome's known length is the furthest
+  position given by the iedges above or below it, or by the mutations above it (see
+  {meth}`~giglib.Graph.sequence_length`). So positions at the end of a genome that nothing
+  records are not part of its known length, and a node with no iedges or mutations has length 0.
 
 (sec_design_storage_core)=
 
