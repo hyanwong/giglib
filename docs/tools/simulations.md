@@ -8,13 +8,14 @@ structural variants (see {ref}`sec_usage_simulations`). Each simulator has a pag
 - {ref}`sec_tools_simulation_no_recombination`: forward in time, with no recombination.
 - {ref}`sec_tools_simulation_one_break`: forward in time, with one crossover per meiosis,
   avoiding inverted regions.
-- {ref}`sec_tools_simulation_microsatellites_forward`: forward in time, with microsatellites,
-  and crossovers placed using chains of homology.
+- {ref}`sec_tools_simulation_microsatellites_forward`: forward in time, with microsatellites
+  (and optionally a centromere), and crossovers placed using chains of homology.
 - {ref}`sec_tools_simulation_microsatellites_backward`: backward in time, laying
   microsatellites on a genealogy simulated with msprime.
 - {ref}`sec_tools_simulation_single_origin`: forward in time, growing genomes from a
   single base pair by tandem duplication and deletion, optionally with selection on genome
-  length, and crossovers placed by homology.
+  length, and crossovers placed by homology. It records each child's events, so is useful for
+  checking algorithms against the true history.
 
 The rules a simulator uses (e.g. where crossovers can happen, between which copies of a
 duplicated region) are its own *policy*, built on the *mechanism* provided by _giglib_ (see
@@ -24,12 +25,14 @@ Code shared by several simulators is described on this page, below.
 
 ## Forward-time simulators
 
-The forward-time simulators are discrete-time Wright-Fisher models of a diploid population,
-based on the _tskit_
+Most of the forward-time simulators are discrete-time Wright-Fisher models of a diploid
+population, based on the _tskit_
 [forward-time simulation tutorial](https://tskit.dev/tutorials/forward_sims.html). Each is a
 subclass of `DTWF_simulator`, which builds the population one generation at a time, and adds
 iedges from each child genome to its parent genomes as it goes. Subclasses decide how a child
-inherits from its parents, by overriding `add_inheritance_paths()`.
+inherits from its parents, by overriding `add_inheritance_paths()`. The
+{ref}`single-origin simulator <sec_tools_simulation_single_origin>` is different: a haploid
+Wright-Fisher model, written as a single function.
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation
