@@ -193,12 +193,15 @@ A generalisation of _tskit_'s simplify algorithm (Kelleher et al. 2018), which p
    material, passed up from its children: an interval of the node's genome, the output node that
    it comes from, and the {class}`~giglib.PositionMap` from the node's coordinates to that output
    node's. A sample starts with a segment covering its whole genome, mapping to itself.
-2. Cut the node's genome into pieces covered by the same segments, with a single sweep (as
-   {meth}`~giglib.Tables.find_homology` does, with `giglib.intervals.pieces`). Where a piece is
-   covered by two or more segments, the node is a branch point: it is kept (as an output node),
-   with an output iedge from each segment's output node to it, and passes up one segment, mapping
-   to itself. Where a piece is covered by one segment, the node is bypassed there, and that
-   segment is passed up, its map composed with each iedge above.
+2. Find where the node's genome is covered by two or more segments, with a single sweep that
+   counts the segments covering each position (`giglib.intervals.covered_more_than_once`). There,
+   the node is a branch point: it is kept (as an output node), with an output iedge from each
+   segment's output node to it, covering that segment's intervals there, and passes up one
+   segment, mapping to itself. Elsewhere, each segment covers the node's genome alone: the node is
+   bypassed there, and the segment is passed up, its map composed with each iedge above. (The
+   first implementation cut the genome into pieces covered by the same segments, as
+   {meth}`~giglib.Tables.find_homology` does, which made the work grow as the number of pieces
+   times the number of segments: see {ref}`sec_design_simplification_scaling`.)
 3. Move each mutation above a bypassed region down to the output node of the segment covering
    it, at the mapped position (complementing its derived state if the map is reversed). Remove the
    mutations above regions with no ancestral material.
@@ -269,6 +272,29 @@ nodes, so that detection methods can be checked against them.
   and using flags set by the simulator.
 - **How often to simplify** in a forward simulation (every generation, or every *k*
   generations), as in _tskit_'s forward simulation tutorial.
+
+(sec_design_simplification_scaling)=
+
+### Scaling with population size
+
+The first implementation cut a node's genome into pieces covered by the same segments, and added
+an output iedge for each segment in each piece where two or more met, merging the pieces of an
+iedge afterwards ({meth}`~giglib.tables.IEdgeTable.squash`). Where many lineages meet, e.g. at the
+common ancestor of the founders of a forward simulation, each with its own crossovers, there are
+many pieces, and each lineage was cut at all of them: in a simulation of 3,000 genomes, two
+simplifications added about 2 million iedges, to give 47,000. The results were right, but the
+work grew as the number of pieces times the number of lineages, so the cost of simplifying per
+meiosis grew with the population size, where _tskit_'s doesn't.
+
+Finding where two or more segments meet by counting them, in one sweep, and then adding each
+segment's iedges there already merged, gives exactly the same results (checked on random tables,
+and on simulations with microsatellites, inversions, and genomes from a single base), with work
+that grows with the number of intervals. In the evaluation case `scaling_population` (a
+Wright-Fisher simulation without structural variants, simplified every 10 generations),
+simplifying took 26, 35, 74 and 158 µs per meiosis for populations of 100, 300, 1,000 and 3,000
+genomes, and now takes 19 to 21 µs, whatever the size. It still grows slowly with the depth of
+the graph (19 to 38 µs as it deepens from 20 to 540 generations, for 100 genomes), and is about
+ten times slower than _tskit_'s (about 2 µs), as it is in Python.
 
 ### Checks of correctness
 
