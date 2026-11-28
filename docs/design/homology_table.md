@@ -72,9 +72,37 @@ node D (the oldest genome with both copies, see
 {ref}`sec_design_simplification_branch_points`) is also kept, the copies are distinct positions
 of D. So copy 1 in `u` and copy 1 in `v` meet at D (allelic), while copy 1 in `u` and copy 2 in
 `v` only meet at P (paralogous). Inversions and deletions need no kept nodes, as they just change
-the map, or remove positions. Detecting duplication nodes is an open question, but a simulator can
-flag them, and pass the flag to the core as the nodes to keep (as proposed in {issue}`244`). This
-is the suggested rule.
+the map, or remove positions. This is the suggested rule.
+
+**Duplication nodes are found from the graph, not from flags.** The duplication node of two copies
+is the oldest node whose genome contains both (see {ref}`sec_design_simplification`). A simulator
+could flag the duplication nodes it creates, but simplification changes which node that is, in both
+directions, so flags would become wrong:
+
+- If the duplication node is not a branch point (it has one descendant lineage), simplification
+  bypasses it, and the kept node below it then has two iedges to the parent of the duplication,
+  composed through it. That node is now the oldest kept genome with both copies, but has no flag.
+- If no sample inherits both copies (e.g. one was later lost in every lineage leading to a sample),
+  the flagged node no longer holds a duplication of anything ancestral to the samples.
+
+So a duplication node is defined, and found, by the structure of the graph, which simplification
+preserves (composing iedges keeps two copies of a position as two copies). For a tandem duplication
+this is easy: a node with two iedges whose parent intervals overlap in the same parent. For unequal
+crossing-over, the copies come from different parents, so finding the duplication node needs
+pairs of copies to be tracked (see the open questions).
+
+**Duplication nodes are kept even where they are splits.** If the duplication node D has two
+descendants that each inherit both copies, D is also a split. If the table bypassed it there, each
+descendant would become a duplication node of its own, and copy 1 in one and copy 1 in the other
+would only meet at P, as paralogous pairs do. So the table keeps D in the duplicated region, even
+though it bypasses other splits.
+
+## Several homologous positions
+
+A position can have more than one homologous position in the other genome (e.g. after a tandem
+duplication), or none (after a deletion). Queries return **all of them**, as the most general
+answer: choosing one (e.g. at random, to place a crossover) can be built on that, and so can
+reporting the ambiguity.
 
 ## What it can't answer
 
@@ -97,8 +125,13 @@ For example, in the single-origin simulator most kept nodes are copies anyway.
 In a forward simulation, a child's map is its parents' maps composed through the child's iedges.
 That is proportional to the number of pieces, with no tracing. Adjacent pieces with the same top
 and a continuous map merge (as {meth}`~giglib.tables.IEdgeTable.squash` does), so without
-structural variants a genome stays at about one piece per region. A newly flagged duplication node
-becomes the top of the duplicated region for its descendants.
+structural variants a genome stays at about one piece per region.
+
+**New duplication nodes are found as children are born,** whichever way the copies arose. If two
+positions of the child map to the same position of a top, but no position of either parent does so
+(for those positions), the child is the oldest genome with both copies: a new duplication node.
+It then becomes the top of the duplicated region for its descendants. This covers unequal
+crossing-over as well as tandem duplications, without tracking pairs of copies.
 
 **Defragmentation.** Over a long simulation, a genome's map collects the breakpoints of every
 structural variant since its tops, even those now fixed in the population (e.g. once a deletion is
@@ -127,16 +160,19 @@ MRCAs), on the graphs used to test {meth}`~giglib.Tables.simplify` (`tests/test_
 1. Measure, as above. Done: in the scaling cases (see {ref}`sec_design_storage_target`), checking a
    crossover against the parents' homology costs about 300 µs per meiosis, whatever the population
    size, but grows with the depth of the graph (265 µs at 20 generations deep, 1,220 µs at 180).
-2. Build the table from a set of tables, with the simplify core and the rule above, and check it.
-3. Keep it up to date in a simulator, and use it to place crossovers.
+2. Teach the simplify core to tell copies from splits (from which child, and through which iedge,
+   each lineage arrives), and to find tandem duplication nodes, with the output of
+   {meth}`~giglib.Tables.simplify` unchanged.
+3. Build the table from a set of tables, with the core and the rule above, and check it.
+4. Keep it up to date in a simulator (finding new duplication nodes as children are born), and use
+   it to place crossovers.
 
 ## Open questions
 
-- **Several equivalent positions.** A position can have more than one equivalent in the target
-  genome (e.g. after a tandem duplication), or none (after a deletion). Should
-  `homologous_location()` return all of them (the most general; the others can be built on it),
-  take a way of choosing one (e.g. at random, to place a crossover), or report the ambiguity?
-- **Duplication nodes.** Flagged by simulators only, or also detected from the graph?
+- **Duplication nodes from unequal crossing-over,** when building the table from an existing
+  graph (rather than as children are born): finding the oldest genome with both copies needs pairs
+  of copies to be tracked up the graph. Is a first version that only finds tandem duplication
+  nodes enough?
 - **Where it lives in memory,** and how it is shared between a {class}`~giglib.Tables` and the
   {class}`~giglib.Graph` views of it (the same question as for the other indexes, see
   {ref}`sec_design_storage`).

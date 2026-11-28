@@ -182,7 +182,12 @@ expensive part. Options:
    need detecting at all. Simplification would then keep flagged nodes, and could check or
    update the flags.
 
-Option 3 is cheapest, but only works for GIGs whose creator knows where duplications happened.
+Option 3 is cheapest, but only works for GIGs whose creator knows where duplications happened,
+and the flags don't survive simplification: bypassing a duplication node passes its role to the
+kept node below it, which has no flag, and a node whose copies are no longer both ancestral to the
+samples keeps a flag it shouldn't. So duplication nodes are found from the structure of the graph
+(options 1 and 2), and the homology table finds new ones as children are born (see
+{ref}`sec_design_homology_table`).
 
 ## The algorithm
 
@@ -340,21 +345,19 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 - The multiple-counting question (duplicated regions sharing coalescences) is theory rather than
   design, and needs a place of its own.
 
-**Not yet discussed in detail:**
-
-- Whether duplication nodes, if kept, should be flagged (e.g. by a simulator), detected, or
-  both.
-
 **Done since:** simplification, with the checks of correctness ({pr}`241`, which also keeps the
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
-**Next:** the options in {issue}`244`, and the homology table, if measurements show it is needed.
+Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
+{ref}`sec_design_simplification_scaling`). **Next:** the homology table, which measurements show is
+needed ({pr}`272`), and the options in {issue}`244`.
 
 ## Open questions
 
 - Should keeping whole nodes (rather than regions) be an option, if measurements favour it?
-- Should keeping duplication nodes be an option, and if so, how are they found (flagged by a
-  simulator, or detected)? {issue}`244` proposes keeping nodes with given flags.
+- Should keeping duplication nodes be an option? They are found from the graph, not from flags
+  (see "Finding duplication nodes" above). {issue}`244` also proposes keeping nodes with given
+  flags, for other uses.
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Should `sample_resolve()` become an option of `simplify()`?
