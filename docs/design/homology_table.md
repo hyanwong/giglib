@@ -198,9 +198,22 @@ shows whether tracing is the bottleneck. Then measure:
 - the cost of keeping the table up to date, per generation, and its size compared with the iedges;
 - the cost and benefit of defragmenting, and how often to do it.
 
-Checks of correctness: the homologous pairs of positions, and their orientations, found with the
-table equal those from {meth}`~giglib.Tables.find_homology` with `mode="all"` (ignoring the
-MRCAs), on the graphs used to test {meth}`~giglib.Tables.simplify` (`tests/test_simplify.py`).
+Checks of correctness, which complement each other:
+
+- **The same homology:** the homologous pairs of positions, and their orientations, found with the
+  table equal those from {meth}`~giglib.Tables.find_homology` with `mode="all"` on the full
+  iedges (ignoring the MRCAs), on the graphs used to test {meth}`~giglib.Tables.simplify`
+  (`tests/test_simplify.py`). Each position has a single lineage, so two positions either share
+  an ancestral position or don't, and a table built from the same iedges must agree exactly. But
+  where everything descends from one position (e.g. the single-origin simulator), every pair is
+  homologous, so this check is trivial there.
+- **The same copies:** without recombination, whether two positions are the same copy agrees
+  with the reference found by tracing their lineages until they meet (see "How a query works").
+
+Both were checked with a simple emulation of the table (built as children are born, from the
+full iedges): the homologous pairs agreed exactly with `mode="all"` for 10 sets of random tables
+with duplications, crossovers and several roots, and 3 microsatellite simulations (about 9,800
+pairs), and the copies as described above.
 
 ## Suggested order
 
