@@ -1371,6 +1371,7 @@ class MutationTable(BaseExtraTable):
         """
         Replace the rows of the table with the rows with the given IDs, in that order
         """
+        self._check_not_frozen()
         ids = np.asarray(ids, dtype=np.int64)
         self._datastore[0 : len(ids)] = self._data[ids]  # indexing makes a copy
         self._data = self._datastore[0 : len(ids)]
@@ -2491,6 +2492,7 @@ class Tables:
         in the iedges table. Mutations above removed nodes are also removed, and the
         node IDs of the remaining mutations are updated.
         """
+        self._check_not_frozen()
         # Requires the child and parent IDs to refer to existing nodes
         self._require_iedge_flags(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD, "remove_non_ancestral_nodes()")
         keep_nodes = np.zeros(len(self.nodes), dtype=bool)

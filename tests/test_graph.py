@@ -1460,6 +1460,7 @@ class TestDumpTables:
             lambda tables: tables.simplify(),
             lambda tables: tables.sample_resolve(),
             lambda tables: tables.decapitate(0.5),
+            lambda tables: tables.remove_non_ancestral_nodes(),
             lambda tables: tables.clear(),
         ],
     )
