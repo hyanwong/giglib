@@ -297,6 +297,24 @@ class TestSimplify:
         assert node_map[1] == gigl.NULL
         assert [(m.node, m.position, m.derived_state) for m in tables.mutations] == [(0, *expected)]
 
+    def test_metadata_kept(self):
+        # A (node 1) is bypassed, so its mutation moves down to the sample X, keeping its
+        # metadata, and the kept nodes R and X keep theirs
+        tables = gigl.Tables()
+        tables.nodes.add_row(2, metadata="R")  # 0: R
+        tables.nodes.add_row(1, metadata="A")  # 1: A
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE, metadata="X")  # 2: X
+        tables.iedges.add_row(1, 0, child_right=10)
+        tables.iedges.add_row(2, 1, child_right=10)
+        tables.mutations.add_row(1, 5, "T", metadata="on A")
+        tables.mutations.add_row(2, 6, "G", metadata="on X")
+        tables.sort()
+        tables.validate()
+        node_map = tables.simplify()
+        assert list(node_map) == [1, gigl.NULL, 0]
+        assert [node.metadata for node in tables.nodes] == ["X", "R"]
+        assert [(m.node, m.position, m.metadata) for m in tables.mutations] == [(0, 5, "on A"), (0, 6, "on X")]
+
     def test_tandem_duplication_keeps_the_parent(self):
         # The copies of a tandem duplication merge in the parent, which is kept, but the
         # duplicated genome (if not a sample) is bypassed
