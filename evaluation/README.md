@@ -14,10 +14,13 @@ timestamp.
 |---|---|
 | `performance.py` | Times core operations, in named cases (`--cases`). Writes one row per case, size and repeat. |
 | `compare.py` | Compares two `performance.py` CSVs case by case (see below). |
+| `extrapolate.py` | Extrapolates the cost per meiosis of a forward simulation to a large population, from the cases `scaling_population` and `scaling_depth` (see below). |
 
 ```
 python evaluation/performance.py
 python evaluation/performance.py --quick   # a fast smoke test, written to performance_quick.csv
+python evaluation/performance.py --large   # also the extra, slow sizes of some cases
+python evaluation/extrapolate.py evaluation/results/performance.csv --population 100000
 ```
 
 ## Comparing performance across commits
