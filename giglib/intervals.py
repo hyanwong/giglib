@@ -36,6 +36,21 @@ def contains(intervals, x):
     return i >= 0 and x < intervals[i][1]
 
 
+def overlapping(intervals, left, right):
+    """
+    The intervals of the set ``intervals`` that overlap ``[left, right)``, found by
+    bisection, so in a time that depends on how many there are, not on the size of the set
+    (e.g. to subtract a large set from many small ones, without scanning it each time)
+    """
+    # The last interval starting at or before left, if it reaches past left
+    i = bisect.bisect_right(intervals, (left, float("inf"))) - 1
+    if i < 0 or intervals[i][1] <= left:
+        i += 1
+    # The intervals that start before right
+    end = bisect.bisect_left(intervals, (right, float("-inf")))
+    return intervals[i:end]
+
+
 def union(a, b):
     """The positions in either of the sets of intervals ``a`` and ``b``"""
     return normalise(a + b)
@@ -116,6 +131,32 @@ def coverage(sets):
         else:
             result.append((position, next_position, keys))
     return result
+
+
+def covered_more_than_once(sets):
+    """
+    The positions covered by the intervals of more than one of the sets of intervals in
+    ``sets`` (a dict mapping keys to sets of intervals). Unlike :func:`coverage`, this only
+    counts the keys covering each position, so its time depends on the number of intervals,
+    not on the number of pieces times the number of keys covering each.
+    """
+    # At equal positions, ends (-1) sort before starts (+1), so that intervals that only
+    # touch don't overlap
+    events = sorted(
+        (x, change)
+        for intervals in sets.values()
+        for left, right in intervals
+        for x, change in ((left, 1), (right, -1))
+    )
+    result = []
+    count = 0
+    for position, change in events:
+        if count < 2 <= count + change:
+            start = position
+        elif count + change < 2 <= count and start < position:
+            result.append((start, position))
+        count += change
+    return normalise(result)
 
 
 def pieces(u_sets, v_sets):
