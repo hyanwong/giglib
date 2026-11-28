@@ -130,8 +130,25 @@ structural variants a genome stays at about one piece per region.
 **New duplication nodes are found as children are born,** whichever way the copies arose. If two
 positions of the child map to the same position of a top, but no position of either parent does so
 (for those positions), the child is the oldest genome with both copies: a new duplication node.
-It then becomes the top of the duplicated region for its descendants. This covers unequal
-crossing-over as well as tandem duplications, without tracking pairs of copies.
+It then becomes the top of the duplicated region for its descendants, so every genome's map to
+its tops stays one-to-one. This covers unequal crossing-over as well as tandem duplications,
+without tracking pairs of copies.
+
+**Copies are counted relative to the duplication nodes already found.** Taken literally, "the
+oldest genome containing both copies" would make any crossover child a duplication node if its
+parents already carry paralogues: a child that inherits copy 1 from one parent and copy 2 from the
+other is the oldest genome containing *those two lineages*, though no copy was gained. Positions
+that map to different positions of a top (copy 1 and copy 2 of a duplication node) are distinct
+copies, so this rule doesn't count them; only a child with two positions mapping to the *same*
+position of a top has gained a copy.
+
+These claims were checked on simulations from a single base (30 genomes over 150 generations,
+with tandem duplications, deletions and crossovers, keeping the full history, 3 seeds). The rule
+above found all 214 to 267 tandem duplication nodes, and 0 to 8 from unequal crossing-over, and
+every genome's map stayed one-to-one; the literal reading found 499 to 1,042, counting most
+crossover children. After simplifying, all but 3 or 4 of the original duplication nodes were
+removed, 1 or 2 of those kept were no longer duplication nodes, and 2 to 7 other nodes had become
+duplication nodes (by the structure of their iedges), as described above.
 
 **Defragmentation.** Over a long simulation, a genome's map collects the breakpoints of every
 structural variant since its tops, even those now fixed in the population (e.g. once a deletion is
