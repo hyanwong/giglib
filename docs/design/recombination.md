@@ -154,8 +154,18 @@ fraction of `u`'s breaks with an allowed crossover. This is close to 1 for mostl
 but large for genomes with little long homology (e.g. the short genomes early in the
 {ref}`single-origin simulation <sec_tools_simulation_single_origin>`), and if `p = 0` the
 sampling never ends. So after `T` unsuccessful choices, fall back to finding every allowed
-crossover, as now. This is still exact: either way, the crossover is drawn from the same
-distribution over the allowed crossovers, and there is no crossover only if none is allowed.
+crossover, by the same rule (closest homology, and every path through a block) applied to the
+whole genomes, and choose one with the same weights as the sampling: in proportion to
+`1 / |D(b)|`, or uniformly if `b` is accepted with probability `|D(b)| / M`. This is still exact:
+either way, the crossover is drawn from the same distribution over the allowed crossovers, and
+there is no crossover only if none is allowed.
+
+The fall-back can't be the current {func}`~giglib.tools.recombination.allowed_crossovers`, as its
+greedy chains allow fewer crossovers than the rule above: a block that a long path passes through
+may have been put in a short chain by the greedy choice. Applying the rule to the whole genomes
+means finding, for each block, the longest path through it: the longest path ending at it, plus
+the longest that continues after it. Each can be found in one pass along the links (forwards and
+backwards in `u`), as the links never go backwards in `u`.
 
 ### Example: transposable elements
 
@@ -189,8 +199,10 @@ event share the mechanism but not the rules ({issue}`186`).
   This is the interval version of "the homologous positions of a single position" in the
   {ref}`homology design note <sec_design_homology>`.
 - The rest (the window, the paths, the rejection and the fall-back) belongs with the other
-  crossover rules in {mod}`giglib.tools.recombination`, keeping
-  {func}`~giglib.tools.recombination.allowed_crossovers` as the method to fall back on.
+  crossover rules in {mod}`giglib.tools.recombination`. The fall-back, the rule applied to the
+  whole genomes, would replace the current rule of
+  {func}`~giglib.tools.recombination.allowed_crossovers`, so that simulators use one rule
+  whether they sample or not.
 
 ### Experiments
 
