@@ -65,8 +65,9 @@ orientation) and the code that composes maps, but not their status.
 
 ## Which nodes to keep
 
-The index is built by the same core as {meth}`~giglib.Tables.simplify` (composing iedges, region
-by region), with a different rule for which nodes to keep. Simplification keeps every branch point
+The index composes iedges, as {meth}`~giglib.Tables.simplify` does, but with a different rule for
+which nodes to keep, and is built from the oldest node down (see
+{ref}`sec_design_homology_index_building`). Simplification keeps every branch point
 of the position tree, of two kinds (see {ref}`sec_design_simplification_branch_points`):
 *splits*, where lineages from different children merge, and *copies*, where two iedges of one child
 inherit the same position (the parent of a duplication). There is a range of options:
@@ -104,10 +105,13 @@ directions, so flags would become wrong:
   the flagged node no longer holds a duplication of anything ancestral to the samples.
 
 So a duplication node is defined, and found, by the structure of the graph, which simplification
-preserves (composing iedges keeps two copies of a position as two copies). For a tandem duplication
-this is easy: a node with two iedges whose parent intervals overlap in the same parent. For unequal
-crossing-over, the copies come from different parents, so finding the duplication node needs
-pairs of copies to be tracked (see the open questions).
+preserves (composing iedges keeps two copies of a position as two copies): it is a node whose map to
+its kept ancestors isn't one-to-one, i.e. with two positions that map to the same position of a kept
+ancestor. A tandem duplication shows in the node's own iedges, as two whose parent intervals
+overlap in the same parent. A duplication by unequal crossing-over doesn't, as the copies come from
+different parents, and only show as the same ancestral position once the maps of the parents are
+known: so duplication nodes are found while building the index from the oldest node down (see
+{ref}`sec_design_homology_index_building`).
 
 ### How a query works, and what it needs
 
@@ -127,6 +131,49 @@ that each inherit both copies, D is also a split. If the index bypassed it there
 ancestor shared by copy 1 in one descendant and copy 2 in the other would be above P, where they
 reach the same position, so paralogous pairs would look allelic. As the kept ancestor of its
 duplicated region, D is kept there whether or not lineages also merge at it.
+
+(sec_design_homology_index_building)=
+
+### Building the index: from the oldest node down
+
+The index is built by visiting the nodes from the oldest to the youngest (for example, of tables
+that have already been simplified):
+
+1. A root, or a sample, is kept. Its map is to itself (a root) or to its kept ancestors.
+2. Any other node's map to the kept ancestors is its iedges composed with its parents' maps, which
+   are already known, as its parents are older.
+3. If that map isn't one-to-one, the node is a duplication node: it is kept, as the kept ancestor
+   of the positions with the same ancestral position (and the rest of its map stays as it is).
+4. Otherwise the node is bypassed, and its children use its map.
+
+**Both directions.** This gives each genome's forward map: its own positions to positions of its
+kept ancestors, which is what lifting a position needs. Finding the homologues of a position also
+needs the reverse: which positions of the other genome reach a given position of a kept ancestor.
+That needs no more pieces, only the same pieces in a second order, by their position in the
+ancestor (as an index of iedges by parent does): a binary search of `v`'s pieces by ancestral
+position, or, where `v` reaches the ancestor through other kept nodes, one such search for each
+step down `v`'s chain. Both orders are built, and kept up to date, together.
+
+**Lookups take one search per step, so chains are kept, not flattened.** A lookup walks up each
+genome's chain of kept ancestors to the first they share, with a binary search at each step, so it
+costs about (steps) × log(pieces), not a single search. Flattening each genome's map to every
+kept ancestor on its chain would make any shared ancestor a single search away, but at a large cost
+in storage, as composing through every level brings back the fragmentation that kept nodes share:
+in the single-origin simulation with crossovers below (60 genomes), the samples alone would need
+about 800 to 960 pieces each, against about 10 per kept node with chains, 50 to 90 times as many.
+
+**Intervals are looked up whole.** The homologues of a window (e.g. around a candidate crossover)
+are found by lifting the window piece by piece, splitting it only at the boundaries of the pieces it
+crosses, rather than position by position, and likewise down the other genome's chain.
+
+This is the same as keeping the index up to date in a forward simulation, where each child's map
+is composed from its parents' as it is born (see below), so one routine can do both. It can't be
+done by the simplify core, which visits nodes from the samples up: a node's map to its kept
+ancestors isn't known when the node is visited, so the core can only see duplications in a node's
+own iedges (tandem ones), not those made by unequal crossing-over. An attempt that way ({pr}`278`)
+missed 13 of the 34 duplication nodes in a single-origin simulation with crossovers, whose
+bypassing pushed their maps into every genome below them (see
+{ref}`sec_design_homology_index_fragmentation`).
 
 Where `u` has more copies of a region than `v` (e.g. a duplication in `u`'s lineage only), each of
 `u`'s copies lifts to the same position as `v`'s, so all are reported as homologous to it (see
@@ -154,6 +201,12 @@ With the splits bypassed, the index doesn't give the MRCA or the TMRCA of alleli
 can't serve {meth}`~giglib.Tables.find_homology`, which reports them. Queries that need times use
 the iedges (after simplifying, which is the right speed-up for them: see the findings in
 `evaluation/README.md`). Mutations are unaffected: they stay above their nodes in the real graph.
+
+**Two levels.** Queries that need times can still use the index first: it finds the candidate
+homologous regions (e.g. the copies of a window in the other genome), and the graph is consulted
+only for those, to find their MRCAs, or to rank them by how recent their common ancestor is. That
+would suit rules that depend on divergence, such as crossover rates that depend on the TMRCA, or
+gene conversion between the closest copies (see {ref}`sec_design_recombination`).
 
 ## When it helps
 
@@ -249,29 +302,39 @@ plt.tight_layout(rect=(0, 0, 0.83, 1))
 plt.show()
 ```
 
-The same happens in simulations (measured with an experimental version of the index's rule,
-{pr}`278`, finding homology on the reduced tables as a stand-in for queries through the index). In
-the {ref}`single-origin simulator <sec_tools_simulation_single_origin>`
-with crossovers (60 genomes, selection on length, simplified every 10 generations), finding the
-homology between two whole genomes took 1.7 to 2.0 ms after simplifying, but 7.4 to 9.4 ms through
-the index (after 100 and 300 generations), as each genome's map had about 100 pieces, against 3 or
-4 iedges after simplifying. Without structural variants this doesn't happen: in a Wright-Fisher
-simulation with crossovers (100 genomes), every position maps to the single root at the same
-coordinates, so a genome's pieces merge into one, and finding homology through the index took a
-constant 0.037 ms per pair, whatever the depth (20 to 540 generations), against 0.6 to 3.2 ms after
-simplifying, growing with depth.
+In simulations, the effect is real but modest, once duplication nodes are all found. These were
+measured by building the index from the oldest node down, as above, on simplified tables, with
+direct lookups of windows (each position lifted through its genome's pieces by bisection, and
+matched against the other genome's positions arranged by their ancestral positions, prepared once
+per genome), and the homologous pairs were checked against `mode="all"`:
 
-So the index trades depth for width: queries no longer grow with the depth of the graph, but a
-genome's map grows with the breakpoints in its ancestry whose two sides map differently. Two ways
-round this:
+| Single-origin simulator with crossovers (60 genomes, 300 generations) | Pieces in all | Steps per lookup | Per window of 50 |
+|---|---|---|---|
+| Simplified (every coalescence kept) | 996 | 16.4 | 0.19 ms |
+| Homology index (no coalescences kept) | 1,035 | 9.0 | 0.11 ms |
+| Shared maps (coalescences kept where they save pieces, see below) | 651 | 10.6 | 0.13 ms |
+
+After 100 generations the numbers were similar (825, 837 and 526 pieces). Without structural
+variants there is no fragmentation: in a Wright-Fisher simulation with crossovers (100 genomes,
+180 generations), every position maps to the single root at the same coordinates, so each genome is
+a single piece, and a lookup a single step (0.08 ms per window of 200, against 0.51 ms through the
+simplified graph, which grows with depth).
+
+(An earlier measurement with {pr}`278`, which found only tandem duplication nodes, gave about 100
+pieces per genome, and whole-genome queries 4 to 5 times slower than after simplifying: most of
+that fragmentation came from the duplication nodes it missed.)
+
+So the index trades depth for width, but in these simulations at little cost. Two things help:
 
 - **Look up positions, not whole genomes.** Finding the homologues of one position, or of a small
   window (as placing crossovers by sampling needs, see {ref}`sec_design_recombination_sampling`),
-  is a binary search over a genome's pieces, which stays cheap with hundreds of pieces. It is
-  finding all the homology between two genomes that grows with them.
-- **Keep some coalescences.** Keeping a coalescence node whose bypassing would fragment the maps of
-  many genomes (large `k` and `b`) shares its fragmentation again, at the cost of a little depth.
-  Which nodes to keep, and how much that costs, would need measuring.
+  is a binary search over a genome's pieces at each step. Tracing through the index instead (as
+  {meth}`~giglib.Tables.find_homology` would) traces the whole of the other genome.
+- **Share maps.** As node times don't matter, a node can be kept purely to share its map: keeping C
+  costs `k + b` pieces instead of `k × b`. So, when building the index from the oldest node down, a
+  node that is bypassed by the rule above can instead be kept if bypassing it would give more
+  pieces in all than keeping it. In the simulation above, this cut the pieces by about a third, for
+  about one more step per lookup, and kept nothing extra without structural variants.
 
 ## Keeping it up to date
 
@@ -279,6 +342,12 @@ In a forward simulation, a child's map is its parents' maps composed through the
 That is proportional to the number of pieces, with no tracing. Adjacent pieces with the same top
 and a continuous map merge (as {meth}`~giglib.tables.IEdgeTable.squash` does), so without
 structural variants a genome stays at about one piece per region.
+
+**Sharing at birth.** If copying a parent's pieces into each child turns out to be expensive, a child
+can instead refer to its parent, keeping the parent as a node whose map it shares: the sharing of
+maps above, applied as genomes are born. (This gives the benefit of persistent interval maps, which
+share structure between versions, without a separate structure: in the index, a kept node *is* the
+shared part.)
 
 **New duplication nodes are found as children are born,** whichever way the copies arose. If two
 positions of the child map to the same position of a top, but no position of either parent does so
@@ -308,8 +377,8 @@ held both copies: none of their positions met at the parent of their duplication
 **Defragmentation.** Over a long simulation, a genome's map collects the breakpoints of every
 structural variant since its tops, even those now fixed in the population (e.g. once a deletion is
 fixed, the pieces either side could be one). Re-rooting at a more recent node, once all the
-lineages pass through it, merges them. This is equivalent to rebuilding the index with the
-simplify core. It is only needed for speed, not for correctness, so it can be done whenever the
+lineages pass through it, merges them. This is equivalent to rebuilding the index from the oldest
+node down. It is only needed for speed, not for correctness, so it can be done whenever the
 graph is simplified. It doesn't help with the fragmentation from recombination described in
 {ref}`sec_design_homology_index_fragmentation`, whose breakpoints aren't fixed: each genome has its
 own mosaic of ancestry.
@@ -347,23 +416,25 @@ pairs), and the copies as described above.
 1. Measure, as above. Done: in the scaling cases (see {ref}`sec_design_storage_target`), checking a
    crossover against the parents' homology costs about 300 µs per meiosis, whatever the population
    size, but grows with the depth of the graph (265 µs at 20 generations deep, 1,220 µs at 180).
-2. Teach the simplify core the index's rule: bypass splits and copies, but keep the duplication
-   nodes (found from each node's own iedges, as two overlapping in one parent), each in its
-   duplicated region, with the output of {meth}`~giglib.Tables.simplify` itself unchanged.
-3. Build the index from a set of tables, with the core and the rule above, and check it.
-4. Keep it up to date in a simulator (finding new duplication nodes as children are born), and use
-   it to place crossovers.
+2. Build the index from a set of tables, from the oldest node down (see
+   {ref}`sec_design_homology_index_building`), optionally sharing maps, and check it with the two
+   checks above. (Tried as an experiment, in Python, outside the library: see
+   {ref}`sec_design_homology_index_fragmentation`.)
+3. Look up the homologues of positions and windows directly (lifting intervals piece by piece
+   through the forward pieces, and searching the other genome's pieces in the reverse order), and
+   measure against tracing. Then, if needed, two-level queries, consulting the graph for the MRCAs
+   of the candidates.
+4. Keep it up to date in a simulator (finding new duplication nodes as children are born, with the
+   same routine as step 2), and use it to place crossovers by sampling.
 
 ## Open questions
 
-- **Fragmentation with recombination and structural variants** (see
-  {ref}`sec_design_homology_index_fragmentation`): is looking up positions and windows enough, or
-  should the index keep some coalescences, and which?
+- **Sharing maps:** is the extra step per lookup worth the smaller index, and should a node be kept
+  only if it saves more than a few pieces?
+- **A global reverse index,** from each ancestral position to the positions of *all* genomes that
+  reach it: only needed for questions such as "which genomes have a homologue of this position?",
+  as queries between two given genomes only need each genome's pieces in both orders.
 
-- **Duplication nodes from unequal crossing-over,** when building the index from an existing
-  graph (rather than as children are born): finding the oldest genome with both copies needs pairs
-  of copies to be tracked up the graph. Is a first version that only finds tandem duplication
-  nodes enough?
 - **Where it lives in memory,** and how it is shared between a {class}`~giglib.Tables` and the
   {class}`~giglib.Graph` views of it (the same question as for the other indexes, see
   {ref}`sec_design_storage`).

@@ -6,8 +6,8 @@
 the position tree, region by region, with the algorithm below, and the ends of lineages. Options
 to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
-Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, built by
-the same core), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
+Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, which
+composes iedges in the same way), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
 {ref}`sec_design_storage` (cached indexes), {issue}`158` (reference lengths).
 
 This note also records **where the discussion has reached** (see
@@ -23,8 +23,8 @@ This note also records **where the discussion has reached** (see
   an interval of its parent's genome, by a shift, optionally reversed. Two such maps in a row
   give another one, so the iedges through a removed node can be replaced by iedges that skip
   it.
-- **One core, several uses.** The same operation, with different rules for which nodes to keep,
-  gives both simplification, and the more aggressive homology index
+- **One operation, several uses.** The same operation, composing iedges, with different rules for
+  which nodes to keep, gives both simplification, and the more aggressive homology index
   ({ref}`sec_design_homology_index`), a cache for finding equivalent positions in different
   genomes (e.g. to place recombination breakpoints).
 - **Simplification keeps the branch points of the position tree.** Each position of a genome has
@@ -101,16 +101,19 @@ which asks for "a node with a duplication beneath it" to be kept ({ref}`sec_desi
 So keeping duplication nodes is an option, for when the timing of duplications matters, e.g. for
 nodes that a simulator has flagged as duplications.
 
-## One core, different rules for which nodes to keep
+## One operation, different rules for which nodes to keep
 
 | | Keeps | Removes |
 |---|---|---|
 | **Simplification** | samples, and the branch points of the position tree (where lineages split, and where they are copied) | everything else, e.g. unary nodes |
-| **Homology index** ({ref}`sec_design_homology_index`) | samples, the branch points where lineages are copied, and duplication nodes | unary nodes *and* ordinary coalescence nodes |
+| **Homology index** ({ref}`sec_design_homology_index`) | samples, duplication nodes (in their duplicated regions), and the ends of lineages (and optionally coalescences that save pieces) | unary nodes, ordinary coalescence nodes, *and* the branch points where copies merge |
 
-So the homology index is a more aggressive simplification, kept alongside the real iedges. This
-suggests a single core routine that composes iedges, taking a rule for which nodes (or regions of
-nodes) to keep, and building both on top of it.
+So the homology index is a more aggressive simplification, kept alongside the real iedges. Both
+compose iedges, but in opposite directions: simplification works from the samples up, and the
+index from the oldest node down, as whether a node is a duplication node depends on its map to its
+kept ancestors, which is only known once they have been dealt with (see
+{ref}`sec_design_homology_index_building`). So they share the operation of composing iedges, but
+not a single routine.
 
 ## Coalescence and duplication
 
@@ -171,9 +174,9 @@ them instead, to tell the copies apart, and then needn't keep the branch points 
 ### Finding duplication nodes
 
 For a tandem duplication, the duplication node is easy to find: it is a child with two iedges
-whose parent intervals overlap in the same parent. For unequal crossing-over, it can only be
-found by tracking pairs of copies up the graph, to the oldest genome that contains both: the
-expensive part. Options:
+whose parent intervals overlap in the same parent. For unequal crossing-over, working from the
+samples up, it can only be found by tracking pairs of copies up the graph, to the oldest genome
+that contains both: the expensive part. Options:
 
 1. **Only detect the easy case** (overlapping iedges from one parent) in a first version.
 2. **Track pairs of copies** during simplification, when ancestral material is passed up the
@@ -186,9 +189,11 @@ expensive part. Options:
 Option 3 is cheapest, but only works for GIGs whose creator knows where duplications happened,
 and the flags don't survive simplification: bypassing a duplication node passes its role to the
 kept node below it, which has no flag, and a node whose copies are no longer both ancestral to the
-samples keeps a flag it shouldn't. So duplication nodes are found from the structure of the graph
-(options 1 and 2), and the homology index finds new ones as children are born (see
-{ref}`sec_design_homology_index`).
+samples keeps a flag it shouldn't. So duplication nodes are found from the structure of the graph.
+Working from the oldest node down instead, as the homology index does (whether built from a set
+of tables, or kept up to date as children are born in a forward simulation), finds them all,
+including those from unequal crossing-over, without tracking pairs: a node is a duplication node if
+its map to its kept ancestors isn't one-to-one (see {ref}`sec_design_homology_index_building`).
 
 ## The algorithm
 
