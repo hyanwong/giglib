@@ -1,3 +1,5 @@
+import collections
+
 import numpy as np
 import pytest
 import tskit
@@ -675,6 +677,76 @@ CROSSOVER_PARAMS = {
 
 
 class TestSingleOrigin:
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_events_match_the_graph(self, seed):
+        # Each child's recorded events agree with its iedges: a duplication gives two iedges
+        # overlapping in one parent, a crossover two parents, and a deletion (or
+        # duplication) changes the length by the length of the stretch
+        gig = sim_single_origin(
+            20,
+            60,
+            duplication_rate=0.1,
+            deletion_rate=0.05,
+            mean_length=3,
+            recombination_rate=0.5,
+            min_chain_length=5,
+            max_gap=3,
+            random_seed=seed,
+        )
+        counts = collections.Counter()
+        for node in gig.nodes:
+            iedges = list(gig.iedges_for_child(node))
+            if not iedges:
+                assert node.metadata == {}  # the founder
+                continue
+            events = node.metadata
+            counts.update(events.keys())
+            parents = {ie.parent for ie in iedges}
+            if "crossover" in events and len(parents) == 1:
+                # A deletion removed all that came from one of the parents
+                assert "deletion" in events
+                continue
+            assert len(parents) == (2 if "crossover" in events else 1)
+            overlapping = any(
+                a.parent == b.parent
+                and min(a.parent_left, a.parent_right) < max(b.parent_left, b.parent_right)
+                and min(b.parent_left, b.parent_right) < max(a.parent_left, a.parent_right)
+                for i, a in enumerate(iedges)
+                for b in iedges[i + 1 :]
+            )
+            assert overlapping == ("duplication" in events)
+            # The length of the genome the child inherits, before any duplication or deletion:
+            # the first parent's before its break, then the second's from its break
+            first = iedges[0].parent
+            if "crossover" in events:
+                first_break, second_break = events["crossover"]
+                (second,) = parents - {first}
+                inherited = first_break + gig.sequence_length(second) - second_break
+            else:
+                inherited = gig.sequence_length(first)
+            change = events["duplication"][1] if "duplication" in events else 0
+            change -= events["deletion"][1] if "deletion" in events else 0
+            assert gig.sequence_length(node) == inherited + change
+        assert counts["duplication"] > 0
+        assert counts["deletion"] > 0
+        assert counts["crossover"] > 0
+
+    def test_events_kept_by_simplifying(self):
+        gig = sim_single_origin(
+            20,
+            60,
+            duplication_rate=0.1,
+            deletion_rate=0.05,
+            mean_length=3,
+            recombination_rate=0.5,
+            min_chain_length=5,
+            max_gap=3,
+            simplify_interval=10,
+            random_seed=1,
+        )
+        assert all(isinstance(node.metadata, dict) for node in gig.nodes)
+        assert any(node.metadata for node in gig.nodes)
+
     def test_population_grows_then_stays_the_same_size(self):
         gig = sim_single_origin(10, 8, duplication_rate=0.1, deletion_rate=0.1, random_seed=1)
         times, counts = np.unique(gig.tables.nodes.time, return_counts=True)

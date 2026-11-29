@@ -194,9 +194,9 @@ found by tracing rootwards until reaching either a mutation, or a node with a ma
 reference sequence.
 
 The same mapping table gives a reference frame for genotypes (see
-{ref}`sec_design_mutations_future`). Its rows have the same form as those of the homology table
-({ref}`sec_design_homology_table`), a cache for finding homology, so the two can
-share code. But this table is data, which users see and save, while the homology table is derived
+{ref}`sec_design_mutations_future`). Its rows have the same form as those of the homology index
+({ref}`sec_design_homology_index`), a cache for finding homology, so the two can
+share code. But this table is data, which users see and save, while the homology index is derived
 from the iedges, and is internal.
 
 The first implementation will only support ancestral states given by mutations above roots.

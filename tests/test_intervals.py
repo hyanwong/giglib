@@ -91,3 +91,44 @@ class TestPieces:
                 assert x not in found
                 found[x] = (u_keys, v_keys)
         assert found == expected
+
+
+class TestCoveredMoreThanOnce:
+    def test_example(self):
+        sets = {"a": [(0, 10), (20, 30)], "b": [(5, 25)], "c": [(28, 40)]}
+        # a and b overlap at 5-10 and 20-25, and a and c at 28-30
+        assert intervals.covered_more_than_once(sets) == [(5, 10), (20, 25), (28, 30)]
+
+    def test_touching_intervals_dont_overlap(self):
+        assert intervals.covered_more_than_once({"a": [(0, 5)], "b": [(5, 10)]}) == []
+
+    def test_infinite(self):
+        assert intervals.covered_more_than_once({"a": [(0, math.inf)], "b": [(3, math.inf)]}) == [(3, math.inf)]
+
+    @pytest.mark.parametrize("seed", range(100))
+    def test_against_each_position(self, seed):
+        rng = np.random.default_rng(seed)
+        sets = {key: intervals.normalise(random_intervals(rng)) for key in "abcd"}
+        result = intervals.covered_more_than_once(sets)
+        for x in range(-1, 42):
+            count = sum(intervals.contains(s, x) for s in sets.values())
+            assert intervals.contains(result, x) == (count > 1)
+        assert result == intervals.normalise(result)
+
+
+class TestOverlapping:
+    def test_example(self):
+        a = [(0, 5), (10, 15), (20, 25), (30, 35)]
+        assert intervals.overlapping(a, 12, 22) == [(10, 15), (20, 25)]
+        assert intervals.overlapping(a, 5, 10) == []  # touching isn't overlapping
+        assert intervals.overlapping(a, 4, 11) == [(0, 5), (10, 15)]
+        assert intervals.overlapping([], 0, 10) == []
+
+    @pytest.mark.parametrize("seed", range(100))
+    def test_against_intersect(self, seed):
+        rng = np.random.default_rng(seed)
+        a = intervals.normalise(random_intervals(rng, num=8))
+        left = int(rng.integers(-2, 35))
+        right = left + int(rng.integers(1, 15))
+        result = intervals.overlapping(a, left, right)
+        assert result == [(x, y) for x, y in a if x < right and y > left]

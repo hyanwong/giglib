@@ -371,7 +371,7 @@ class Graph:
         iedges = self.tables.iedges
         inverted = False  # whether the position has passed through an odd number of inversions
         # This traces through every intermediate node, so takes time proportional to the
-        # depth of the graph. A "homology table" (see the simplification design note),
+        # depth of the graph. A "homology index" (see the simplification design note),
         # which skips unary and coalescent nodes, could make this much faster.
         while (ie_id := self._iedge_id_above(u, chromosome, position)) is not None:
             ie = iedges[ie_id]

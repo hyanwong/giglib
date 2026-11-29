@@ -20,7 +20,8 @@ kernelspec:
 using {meth}`~giglib.Tables.find_homology` to find positions in the two parent genomes
 that are homologous. If those positions are in opposite orientations (i.e. in an inversion
 relative to each other), the simulator picks another position, so it never recombines across
-an inversion.
+an inversion. After 20 tries without finding positions in the same orientation, it raises an
+error.
 
 To give the first generation a common ancestor, the simulator adds a temporary root at an
 infinite time, which it removes at the end.

@@ -195,6 +195,49 @@ be able to:
 - **Save and load,** in a documented file format.
 - **Freeze tables,** to give an immutable `Graph`.
 
+(sec_design_storage_target)=
+
+### Target scale
+
+The aim is forward simulations of tens to hundreds of thousands of individuals, with structural
+variants, for long enough to reach equilibrium (of the order of the population size, in
+generations). With 100,000 diploids, there are 200,000 meioses per generation, so running
+100,000 generations in about a day leaves **a few microseconds per meiosis**, for everything:
+adding rows, placing crossovers, and simplifying. That is about what _tskit_'s tables and
+simplification take now (about 7 µs per meiosis in the case below), so it is the budget against
+which to judge each optimisation.
+
+The cases `scaling_population` and `scaling_depth` of the
+[evaluation scripts](https://github.com/hyanwong/giglib/tree/main/evaluation) measure the cost
+per meiosis of the simplest forward simulation (no structural variants, a crossover in half the
+children, simplified every 10 generations) as the population grows, and as the graph deepens,
+and `extrapolate.py` combines them. On a laptop, with 100 to 3,000 genomes:
+
+- **Adding rows** takes 3.5 to 7 µs per meiosis, whatever the size: already close to the budget.
+- **Simplifying** takes about 20 µs per meiosis, whatever the population size, and grows slowly
+  with the depth of the graph (to about 38 µs at 540 generations deep). It used to grow with the
+  population size, which {pr}`273` fixed (see {ref}`sec_design_simplification_scaling`). It is
+  about 15 times _tskit_'s (under 2 µs), being in Python.
+- **Checking each crossover against the parents' homology** takes about 300 µs per meiosis,
+  whatever the population size, but grows with the depth of the graph (from 265 to 1,220 µs as
+  it deepens from 20 to 180 generations), until simplification stops it deepening, at about the
+  time to the most recent common ancestor (about 2N generations for N haploid genomes). So in a
+  large population it is the largest cost by far.
+
+Extrapolated to 100,000 genomes, at equilibrium, finding homology would take of the order of
+0.1 s per meiosis, or hours per generation: about four orders of magnitude over the budget. The
+rest is about 200 µs per meiosis, mostly simplifying. So, in order:
+
+1. **Finding homology must not grow with the depth of the graph:** the homology index
+   ({ref}`sec_design_homology_index`) makes it a lookup. Placing crossovers by sampling
+   ({ref}`sec_design_recombination_sampling`) cuts the work per crossover, but on its own leaves
+   it growing with depth, as all of the other genome is traced.
+2. **Then a compiled core,** to bring the remaining constant costs (tens of microseconds per
+   meiosis in Python, mostly simplifying) down to a few.
+
+The extrapolation is only a rough guide: it fits a small range of sizes, and assumes that the
+effects of population size and depth multiply.
+
 (sec_design_storage_language)=
 
 ### Language

@@ -6,8 +6,8 @@
 the position tree, region by region, with the algorithm below, and the ends of lineages. Options
 to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
-Related: {ref}`sec_design_homology_table` (a cache for locating homologous positions, built by
-the same core), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
+Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, which
+composes iedges in the same way), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
 {ref}`sec_design_storage` (cached indexes), {issue}`158` (reference lengths).
 
 This note also records **where the discussion has reached** (see
@@ -23,9 +23,9 @@ This note also records **where the discussion has reached** (see
   an interval of its parent's genome, by a shift, optionally reversed. Two such maps in a row
   give another one, so the iedges through a removed node can be replaced by iedges that skip
   it.
-- **One core, several uses.** The same operation, with different rules for which nodes to keep,
-  gives both simplification, and the more aggressive homology table
-  ({ref}`sec_design_homology_table`), a cache for finding equivalent positions in different
+- **One operation, several uses.** The same operation, composing iedges, with different rules for
+  which nodes to keep, gives both simplification, and the more aggressive homology index
+  ({ref}`sec_design_homology_index`), a cache for finding equivalent positions in different
   genomes (e.g. to place recombination breakpoints).
 - **Simplification keeps the branch points of the position tree.** Each position of a genome has
   a single parent position, so the ancestry of the samples' positions is a tree. Simplification
@@ -101,16 +101,19 @@ which asks for "a node with a duplication beneath it" to be kept ({ref}`sec_desi
 So keeping duplication nodes is an option, for when the timing of duplications matters, e.g. for
 nodes that a simulator has flagged as duplications.
 
-## One core, different rules for which nodes to keep
+## One operation, different rules for which nodes to keep
 
 | | Keeps | Removes |
 |---|---|---|
 | **Simplification** | samples, and the branch points of the position tree (where lineages split, and where they are copied) | everything else, e.g. unary nodes |
-| **Homology table** ({ref}`sec_design_homology_table`) | samples, the branch points where lineages are copied, and duplication nodes | unary nodes *and* ordinary coalescence nodes |
+| **Homology index** ({ref}`sec_design_homology_index`) | samples, duplication nodes (in their duplicated regions), and the ends of lineages (and optionally coalescences that save pieces) | unary nodes, ordinary coalescence nodes, *and* the branch points where copies merge |
 
-So the homology table is a more aggressive simplification, kept alongside the real iedges. This
-suggests a single core routine that composes iedges, taking a rule for which nodes (or regions of
-nodes) to keep, and building both on top of it.
+So the homology index is a more aggressive simplification, kept alongside the real iedges. Both
+compose iedges, but in opposite directions: simplification works from the samples up, and the
+index from the oldest node down, as whether a node is a duplication node depends on its map to its
+kept ancestors, which is only known once they have been dealt with (see
+{ref}`sec_design_homology_index_building`). So they share the operation of composing iedges, but
+not a single routine.
 
 ## Coalescence and duplication
 
@@ -162,17 +165,18 @@ distinction as in gene-tree / species-tree reconciliation.
   duplication node is unary, removing it just leaves a descendant with two iedges that overlap
   in one ancestor. But that loses when (and in which genome) the duplication happened.
 
-So both simplification and the homology table keep the branch points where copies merge (see
+So simplification keeps the branch points where copies merge (see
 {ref}`sec_design_simplification_branch_points`). Keeping the duplication nodes themselves, which
-record when the duplications happened, is an option for simplification, but the homology table
-needs them, to tell the copies apart (see {ref}`sec_design_homology_table`).
+record when the duplications happened, is an option for simplification. The homology index needs
+them instead, to tell the copies apart, and then needn't keep the branch points where copies merge
+(see {ref}`sec_design_homology_index`).
 
 ### Finding duplication nodes
 
 For a tandem duplication, the duplication node is easy to find: it is a child with two iedges
-whose parent intervals overlap in the same parent. For unequal crossing-over, it can only be
-found by tracking pairs of copies up the graph, to the oldest genome that contains both: the
-expensive part. Options:
+whose parent intervals overlap in the same parent. For unequal crossing-over, working from the
+samples up, it can only be found by tracking pairs of copies up the graph, to the oldest genome
+that contains both: the expensive part. Options:
 
 1. **Only detect the easy case** (overlapping iedges from one parent) in a first version.
 2. **Track pairs of copies** during simplification, when ancestral material is passed up the
@@ -182,7 +186,14 @@ expensive part. Options:
    need detecting at all. Simplification would then keep flagged nodes, and could check or
    update the flags.
 
-Option 3 is cheapest, but only works for GIGs whose creator knows where duplications happened.
+Option 3 is cheapest, but only works for GIGs whose creator knows where duplications happened,
+and the flags don't survive simplification: bypassing a duplication node passes its role to the
+kept node below it, which has no flag, and a node whose copies are no longer both ancestral to the
+samples keeps a flag it shouldn't. So duplication nodes are found from the structure of the graph.
+Working from the oldest node down instead, as the homology index does (whether built from a set
+of tables, or kept up to date as children are born in a forward simulation), finds them all,
+including those from unequal crossing-over, without tracking pairs: a node is a duplication node if
+its map to its kept ancestors isn't one-to-one (see {ref}`sec_design_homology_index_building`).
 
 ## The algorithm
 
@@ -193,12 +204,15 @@ A generalisation of _tskit_'s simplify algorithm (Kelleher et al. 2018), which p
    material, passed up from its children: an interval of the node's genome, the output node that
    it comes from, and the {class}`~giglib.PositionMap` from the node's coordinates to that output
    node's. A sample starts with a segment covering its whole genome, mapping to itself.
-2. Cut the node's genome into pieces covered by the same segments, with a single sweep (as
-   {meth}`~giglib.Tables.find_homology` does, with `giglib.intervals.pieces`). Where a piece is
-   covered by two or more segments, the node is a branch point: it is kept (as an output node),
-   with an output iedge from each segment's output node to it, and passes up one segment, mapping
-   to itself. Where a piece is covered by one segment, the node is bypassed there, and that
-   segment is passed up, its map composed with each iedge above.
+2. Find where the node's genome is covered by two or more segments, with a single sweep that
+   counts the segments covering each position (`giglib.intervals.covered_more_than_once`). There,
+   the node is a branch point: it is kept (as an output node), with an output iedge from each
+   segment's output node to it, covering that segment's intervals there, and passes up one
+   segment, mapping to itself. Elsewhere, each segment covers the node's genome alone: the node is
+   bypassed there, and the segment is passed up, its map composed with each iedge above. (The
+   first implementation cut the genome into pieces covered by the same segments, as
+   {meth}`~giglib.Tables.find_homology` does, which made the work grow as the number of pieces
+   times the number of segments: see {ref}`sec_design_simplification_scaling`.)
 3. Move each mutation above a bypassed region down to the output node of the segment covering
    it, at the mapped position (complementing its derived state if the map is reversed). Remove the
    mutations above regions with no ancestral material.
@@ -270,6 +284,29 @@ nodes, so that detection methods can be checked against them.
 - **How often to simplify** in a forward simulation (every generation, or every *k*
   generations), as in _tskit_'s forward simulation tutorial.
 
+(sec_design_simplification_scaling)=
+
+### Scaling with population size
+
+The first implementation cut a node's genome into pieces covered by the same segments, and added
+an output iedge for each segment in each piece where two or more met, merging the pieces of an
+iedge afterwards ({meth}`~giglib.tables.IEdgeTable.squash`). Where many lineages meet, e.g. at the
+common ancestor of the founders of a forward simulation, each with its own crossovers, there are
+many pieces, and each lineage was cut at all of them: in a simulation of 3,000 genomes, two
+simplifications added about 2 million iedges, to give 47,000. The results were right, but the
+work grew as the number of pieces times the number of lineages, so the cost of simplifying per
+meiosis grew with the population size, where _tskit_'s doesn't.
+
+Finding where two or more segments meet by counting them, in one sweep, and then adding each
+segment's iedges there already merged, gives exactly the same results (checked on random tables,
+and on simulations with microsatellites, inversions, and genomes from a single base), with work
+that grows with the number of intervals. In the evaluation case `scaling_population` (a
+Wright-Fisher simulation without structural variants, simplified every 10 generations),
+simplifying took 26, 35, 74 and 158 µs per meiosis for populations of 100, 300, 1,000 and 3,000
+genomes, and now takes 19 to 21 µs, whatever the size. It still grows slowly with the depth of
+the graph (19 to 38 µs as it deepens from 20 to 540 generations, for 100 genomes), and is about
+ten times slower than _tskit_'s (about 2 µs), as it is in Python.
+
 ### Checks of correctness
 
 These belong in the unit tests (or slower validation scripts), not in the performance scripts:
@@ -295,7 +332,7 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 
 **Agreed, or leaned towards:**
 
-- Simplification and the homology table ({ref}`sec_design_homology_table`) are bound together,
+- Simplification and the homology index ({ref}`sec_design_homology_index`) are bound together,
   as both compose iedges, with different rules for which nodes to keep.
 - Coalescence and duplication nodes should be distinguished. The two main reasons are knowing
   which copy of a duplicated region is which, and that only coalescences inform demography
@@ -314,21 +351,19 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 - The multiple-counting question (duplicated regions sharing coalescences) is theory rather than
   design, and needs a place of its own.
 
-**Not yet discussed in detail:**
-
-- Whether duplication nodes, if kept, should be flagged (e.g. by a simulator), detected, or
-  both.
-
 **Done since:** simplification, with the checks of correctness ({pr}`241`, which also keeps the
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
-**Next:** the options in {issue}`244`, and the homology table, if measurements show it is needed.
+Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
+{ref}`sec_design_simplification_scaling`). **Next:** the homology index, which measurements show is
+needed ({pr}`272`), and the options in {issue}`244`.
 
 ## Open questions
 
 - Should keeping whole nodes (rather than regions) be an option, if measurements favour it?
-- Should keeping duplication nodes be an option, and if so, how are they found (flagged by a
-  simulator, or detected)? {issue}`244` proposes keeping nodes with given flags.
+- Should keeping duplication nodes be an option? They are found from the graph, not from flags
+  (see "Finding duplication nodes" above). {issue}`244` also proposes keeping nodes with given
+  flags, for other uses.
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Should `sample_resolve()` become an option of `simplify()`?

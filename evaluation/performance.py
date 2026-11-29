@@ -253,6 +253,56 @@ def case_tskit_comparison(size):
     yield from rows
 
 
+def scaling_rows(size, population_size, generations):
+    """
+    Microseconds per meiosis (one per child) for the Wright-Fisher simulation of
+    tskit_comparison (genomes of 10 kb, a crossover in half the children, simplified every
+    10 generations), in each variant, with the microseconds per meiosis spent on the
+    tables, on crossovers and on simplifying
+    """
+    meioses = population_size * generations
+    for variant in wright_fisher.VARIANTS:
+        start = time.perf_counter()
+        _, seconds = wright_fisher.simulate(
+            variant,
+            population_size,
+            10_000,
+            generations,
+            recombination_rate=0.5,
+            simplify_interval=10,
+            random_seed=1,
+        )
+        total = time.perf_counter() - start
+        yield {
+            "variant": variant,
+            "size": size,
+            "value": total / meioses * 1e6,
+            **{f"{part}_us": value / meioses * 1e6 for part, value in seconds.items()},
+        }
+
+
+def case_scaling_population(size):
+    """
+    How the cost per meiosis grows with the population size (``size`` haploid genomes),
+    over 20 generations (see scaling_rows). Together with scaling_depth, this is for
+    extrapolating to large populations (see extrapolate.py), which would take too long to
+    simulate here. (Each simulation is timed once per repeat, as it is slow.)
+    """
+    yield from scaling_rows(size, size, 20)
+
+
+def case_scaling_depth(size):
+    """
+    How the cost per meiosis grows with the depth of the graph: 100 haploid genomes over
+    ``size`` generations (see scaling_rows). With periodic simplification, the depth stops
+    growing at about the time to the most recent common ancestor of the population (about
+    2N generations for N haploid genomes), so in a large population at equilibrium the
+    graph is much deeper than in scaling_population. (Each simulation is timed once per
+    repeat, as it is slow.)
+    """
+    yield from scaling_rows(size, 100, size)
+
+
 CASES = {
     # name: (function, unit, sizes, quick sizes)
     "add_iedges": (case_add_iedges, "us_per_iedge", [2000], [100]),
@@ -264,7 +314,12 @@ CASES = {
     "simplify_microsatellites": (case_simplify_microsatellites, "ms", [20, 40, 80], [10]),
     "simplify_single_origin": (case_simplify_single_origin, "ms", [100, 200, 400], [50]),
     "tskit_comparison": (case_tskit_comparison, "ms_per_generation", [20, 50, 100], [10]),
+    "scaling_population": (case_scaling_population, "us_per_meiosis", [100, 300, 1000], [30]),
+    "scaling_depth": (case_scaling_depth, "us_per_meiosis", [20, 60, 180], [10]),
 }
+
+# Extra sizes, run with --large, for cases that are too slow to run at these sizes by default
+LARGE_SIZES = {"scaling_population": [3000], "scaling_depth": [540]}
 
 
 def main():
@@ -273,6 +328,7 @@ def main():
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--output", help="Output CSV name in results/ (default performance.csv)")
     p.add_argument("--quick", action="store_true", help="Tiny smoke-test sizes, written to performance_quick.csv")
+    p.add_argument("--large", action="store_true", help="Also run the extra sizes in LARGE_SIZES (slow)")
     args = p.parse_args()
     if args.repeats < 1:
         p.error("--repeats must be at least 1")
@@ -284,7 +340,11 @@ def main():
     rows = []
     for name in args.cases:
         func, unit, sizes, quick_sizes = CASES[name]
-        for size in quick_sizes if args.quick else sizes:
+        if args.quick:
+            sizes = quick_sizes
+        elif args.large:
+            sizes = sizes + LARGE_SIZES.get(name, [])
+        for size in sizes:
             for repeat in range(args.repeats):
                 for row in func(size):
                     rows.append({"case": name, **row, "unit": unit, "repeat": repeat, **prov})
