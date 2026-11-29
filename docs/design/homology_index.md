@@ -154,6 +154,18 @@ ancestor (as an index of iedges by parent does): a binary search of `v`'s pieces
 position, or, where `v` reaches the ancestor through other kept nodes, one such search for each
 step down `v`'s chain. Both orders are built, and kept up to date, together.
 
+**Lookups take one search per step, so chains are kept, not flattened.** A lookup walks up each
+genome's chain of kept ancestors to the first they share, with a binary search at each step, so it
+costs about (steps) × log(pieces), not a single search. Flattening each genome's map to every
+kept ancestor on its chain would make any shared ancestor a single search away, but at a large cost
+in storage, as composing through every level brings back the fragmentation that kept nodes share:
+in the single-origin simulation with crossovers below (60 genomes), the samples alone would need
+about 800 to 960 pieces each, against about 10 per kept node with chains, 50 to 90 times as many.
+
+**Intervals are looked up whole.** The homologues of a window (e.g. around a candidate crossover)
+are found by lifting the window piece by piece, splitting it only at the boundaries of the pieces it
+crosses, rather than position by position, and likewise down the other genome's chain.
+
 This is the same as keeping the index up to date in a forward simulation, where each child's map
 is composed from its parents' as it is born (see below), so one routine can do both. It can't be
 done by the simplify core, which visits nodes from the samples up: a node's map to its kept
@@ -189,6 +201,12 @@ With the splits bypassed, the index doesn't give the MRCA or the TMRCA of alleli
 can't serve {meth}`~giglib.Tables.find_homology`, which reports them. Queries that need times use
 the iedges (after simplifying, which is the right speed-up for them: see the findings in
 `evaluation/README.md`). Mutations are unaffected: they stay above their nodes in the real graph.
+
+**Two levels.** Queries that need times can still use the index first: it finds the candidate
+homologous regions (e.g. the copies of a window in the other genome), and the graph is consulted
+only for those, to find their MRCAs, or to rank them by how recent their common ancestor is. That
+would suit rules that depend on divergence, such as crossover rates that depend on the TMRCA, or
+gene conversion between the closest copies (see {ref}`sec_design_recombination`).
 
 ## When it helps
 
@@ -325,6 +343,12 @@ That is proportional to the number of pieces, with no tracing. Adjacent pieces w
 and a continuous map merge (as {meth}`~giglib.tables.IEdgeTable.squash` does), so without
 structural variants a genome stays at about one piece per region.
 
+**Sharing at birth.** If copying a parent's pieces into each child turns out to be expensive, a child
+can instead refer to its parent, keeping the parent as a node whose map it shares: the sharing of
+maps above, applied as genomes are born. (This gives the benefit of persistent interval maps, which
+share structure between versions, without a separate structure: in the index, a kept node *is* the
+shared part.)
+
 **New duplication nodes are found as children are born,** whichever way the copies arose. If two
 positions of the child map to the same position of a top, but no position of either parent does so
 (for those positions), the child is the oldest genome with both copies: a new duplication node.
@@ -396,8 +420,10 @@ pairs), and the copies as described above.
    {ref}`sec_design_homology_index_building`), optionally sharing maps, and check it with the two
    checks above. (Tried as an experiment, in Python, outside the library: see
    {ref}`sec_design_homology_index_fragmentation`.)
-3. Look up the homologues of positions and windows directly (lifting through the forward pieces,
-   and searching the other genome's pieces in the reverse order), and measure against tracing.
+3. Look up the homologues of positions and windows directly (lifting intervals piece by piece
+   through the forward pieces, and searching the other genome's pieces in the reverse order), and
+   measure against tracing. Then, if needed, two-level queries, consulting the graph for the MRCAs
+   of the candidates.
 4. Keep it up to date in a simulator (finding new duplication nodes as children are born, with the
    same routine as step 2), and use it to place crossovers by sampling.
 
@@ -405,6 +431,9 @@ pairs), and the copies as described above.
 
 - **Sharing maps:** is the extra step per lookup worth the smaller index, and should a node be kept
   only if it saves more than a few pieces?
+- **A global reverse index,** from each ancestral position to the positions of *all* genomes that
+  reach it: only needed for questions such as "which genomes have a homologue of this position?",
+  as queries between two given genomes only need each genome's pieces in both orders.
 
 - **Where it lives in memory,** and how it is shared between a {class}`~giglib.Tables` and the
   {class}`~giglib.Graph` views of it (the same question as for the other indexes, see
