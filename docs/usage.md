@@ -102,6 +102,10 @@ descend from. Its `mode` says which homology to find:
   homologous positions in the other genome with the most recent MRCA. Unlike `"first_mrca"`,
   every position with any homology gets some, but the remote homology through older ancestors
   is left out.
+- `"closest_homologues_of_u"` finds the closest homologues of the positions of `u` only. With
+  `u_left` and `u_right`, only an interval of `u` is traced, and tracing stops once every
+  position in it has found its closest homologues, so this is a cheap way to find the homology of
+  a small region (e.g. near a candidate crossover).
 - `"all"` finds all the homology, through every common ancestor. This can be much more work
   (and much more homology), which the `time_cutoff` parameter can limit.
 

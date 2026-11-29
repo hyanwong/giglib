@@ -866,7 +866,18 @@ class Graph:
         new_tables.simplify(None if samples is None else [as_id(u) for u in samples])
         return new_tables.graph()
 
-    def find_homology(self, u, v, *, mode="first_mrca", u_chromosome=None, v_chromosome=None, time_cutoff=None):
+    def find_homology(
+        self,
+        u,
+        v,
+        *,
+        mode="first_mrca",
+        u_chromosome=None,
+        v_chromosome=None,
+        u_left=0,
+        u_right=None,
+        time_cutoff=None,
+    ):
         """
         Find the homology between genomes ``u`` and ``v``: a wrapper around
         :meth:`Tables.find_homology`, which describes the parameters. Unlike the tables
@@ -881,6 +892,8 @@ class Graph:
             mode=mode,
             u_chromosome=u_chromosome,
             v_chromosome=v_chromosome,
+            u_left=u_left,
+            u_right=u_right,
             time_cutoff=time_cutoff,
         )
 

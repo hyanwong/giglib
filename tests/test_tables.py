@@ -1538,6 +1538,58 @@ class TestFindClosestHomologues:
         assert closest == expected
 
     @pytest.mark.parametrize("seed", range(10))
+    @pytest.mark.parametrize("same_genome", [False, True])
+    def test_closest_of_u_part_of_all_homology(self, seed, same_genome):
+        # As above, but only the pairs whose MRCA is the most recent one for the position
+        # in u
+        tables = random_tables(seed, recombination=0.3)
+        samples = tables.sample_nodes()
+        u, v = samples[0], samples[0] if same_genome else samples[1]
+        closest = homologous_positions(tables.find_homology(u, v, mode="closest_homologues_of_u"))
+        everything = homologous_positions(tables.find_homology(u, v, mode="all"))
+        time = tables.nodes.time
+        closest_in_u = {}
+        for x, _, mrca, _ in everything:
+            closest_in_u[x] = min(time[mrca], closest_in_u.get(x, np.inf))
+        assert closest == {(x, y, mrca, z) for x, y, mrca, z in everything if time[mrca] == closest_in_u[x]}
+
+    @pytest.mark.parametrize("seed", range(10))
+    @pytest.mark.parametrize("mode", ["closest_homologues_of_u", "all"])
+    def test_interval_of_u(self, seed, mode):
+        # In these modes, the homology of a position of u doesn't depend on which other
+        # positions of u are traced, so tracing an interval of u gives the homology of the
+        # whole of u, restricted to the interval
+        tables = random_tables(seed, recombination=0.3)
+        u, v = tables.sample_nodes()[:2]
+        everything = homologous_positions(tables.find_homology(u, v, mode=mode))
+        for left, right in [(0, 1), (3, 9), (10, 40), (25, 1000)]:
+            window = tables.find_homology(u, v, mode=mode, u_chromosome=0, u_left=left, u_right=right)
+            assert homologous_positions(window) == {h for h in everything if left <= h[0][0] < right}
+
+    def test_closest_of_u_when_u_is_a_root(self):
+        # u's chromosomes (with no parent) are only found when u is visited, so tracing mustn't
+        # stop before then
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)  # 0: u, a root
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 1: v
+        tables.iedges.add_row(1, 0, child_right=10)
+        tables.sort()
+        tables.validate()
+        expected = [((0, 10, 0), (0, 10, 0), 0, (0, 10, 0))]
+        assert same_homology(tables.find_homology(0, 1, mode="closest_homologues_of_u"), expected)
+
+    def test_interval_needs_a_chromosome(self):
+        tables = copy_lost_tables()
+        with pytest.raises(ValueError, match="u_chromosome must be given"):
+            tables.find_homology(2, 3, u_left=5)
+
+    @pytest.mark.parametrize(("left", "right"), [(-1, 5), (5, 5), (6, 5)])
+    def test_bad_interval(self, left, right):
+        tables = copy_lost_tables()
+        with pytest.raises(ValueError, match="u_left must be"):
+            tables.find_homology(2, 3, u_chromosome=0, u_left=left, u_right=right)
+
+    @pytest.mark.parametrize("seed", range(10))
     def test_same_genome_symmetric(self, seed):
         tables = random_tables(seed, recombination=0.3)
         u = tables.sample_nodes()[0]
@@ -1587,7 +1639,7 @@ class TestHomologyRecords:
         tables = copy_lost_tables()
         yield tables, 2, 3
 
-    @pytest.mark.parametrize("mode", ["first_mrca", "closest_homologues", "all"])
+    @pytest.mark.parametrize("mode", ["first_mrca", "closest_homologues", "closest_homologues_of_u", "all"])
     def test_records(self, mode):
         for tables, u, v in self.examples():
             homology = tables.find_homology(u, v, mode=mode)
