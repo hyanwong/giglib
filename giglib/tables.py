@@ -2676,6 +2676,7 @@ class Tables:
         # once all the nodes at that time have been visited, so that ties are kept).
         reported = {"all": {}, "found": ({}, {}), "pending": ({}, {}), "time": -np.inf}
 
+        u_visited = False
         while len(stack) > 0:
             node, (u_dict, v_dict) = stack.popitem()
             if node_times[node] > time_cutoff:
@@ -2694,8 +2695,11 @@ class Tables:
                 # most recent MRCA of one of its positions. So once every position still
                 # being traced (in u and in v) has found homology, nothing older can be
                 # reported, and tracing can stop. In mode "closest_homologues_of_u", only
-                # the positions of u count.
-                if mode in ("closest_homologues", "closest_homologues_of_u"):
+                # the positions of u count, but if u's chromosomes weren't given, some may
+                # only be added when u is visited (see below), so it can't stop before then.
+                if mode == "closest_homologues" or (
+                    mode == "closest_homologues_of_u" and (u_chromosome is not None or u_visited)
+                ):
                     sides = 2 if mode == "closest_homologues" else 1
                     traced = [(u_dict, v_dict), *stack.values()]
                     if not any(self._has_unfound(dicts[:sides], reported["found"][:sides]) for dicts in traced):
@@ -2711,6 +2715,8 @@ class Tables:
                 if node == genome and chromosome is None:
                     for c in other.keys() - own.keys():
                         own[c] = {(identity, c): [(0, math.inf)]}
+            if node == u:
+                u_visited = True
             for chrom in u_dict.keys() & v_dict.keys():
                 # Cut the node's chromosome into pieces that each have the same material of
                 # u and of v (there can be several of each, e.g. copies of a duplicated

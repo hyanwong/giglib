@@ -1566,6 +1566,18 @@ class TestFindClosestHomologues:
             window = tables.find_homology(u, v, mode=mode, u_chromosome=0, u_left=left, u_right=right)
             assert homologous_positions(window) == {h for h in everything if left <= h[0][0] < right}
 
+    def test_closest_of_u_when_u_is_a_root(self):
+        # u's chromosomes (with no parent) are only found when u is visited, so tracing mustn't
+        # stop before then
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)  # 0: u, a root
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 1: v
+        tables.iedges.add_row(1, 0, child_right=10)
+        tables.sort()
+        tables.validate()
+        expected = [((0, 10, 0), (0, 10, 0), 0, (0, 10, 0))]
+        assert same_homology(tables.find_homology(0, 1, mode="closest_homologues_of_u"), expected)
+
     def test_interval_needs_a_chromosome(self):
         tables = copy_lost_tables()
         with pytest.raises(ValueError, match="u_chromosome must be given"):
