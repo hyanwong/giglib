@@ -20,8 +20,20 @@ timestamp.
 python evaluation/performance.py
 python evaluation/performance.py --quick   # a fast smoke test, written to performance_quick.csv
 python evaluation/performance.py --large   # also the extra, slow sizes of some cases
+python evaluation/performance.py --memory  # also the peak memory of each row (slow: timings not comparable)
 python evaluation/extrapolate.py evaluation/results/performance.csv --population 100000
 ```
+
+## Memory
+
+Memory is checked as a secondary, lightweight measure: not optimised, but checked so that, for
+example, an index doesn't multiply the memory needed by orders of magnitude. With `--memory`,
+each row also has a `peak_memory_mb` column: the peak memory traced by Python's `tracemalloc`
+(which includes numpy arrays) while that row was computed, including what the case already held
+(e.g. the simulated graph). Tracing memory slows Python down several times, so a memory run's
+times aren't comparable with other runs: it runs each case once, and writes to
+`performance_memory.csv` by default. To compare the memory of two approaches, run their cases in
+the same memory run.
 
 ## Comparing performance across commits
 
