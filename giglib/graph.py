@@ -672,7 +672,7 @@ class Graph:
         u = as_id(u)
         return sum(self.sequence_length(u, chromosome=c) for c in self.chromosomes(u))
 
-    def to_tree_sequence(self, sequence_length=None):
+    def to_tree_sequence(self, sequence_length=None, *, infinite_time=None):
         """
         Convert this GIG to a tree sequence. This can only be done if
         each iedge has the same child_left as parent_left and the same
@@ -687,8 +687,17 @@ class Graph:
         become mutations in the tree sequence, and the mutations at a site must
         either all have known times, or all have unknown times.
 
+        Nodes may have infinite times in a GIG (e.g. a common ancestor of unknown age), but
+        not in a tree sequence, so ``infinite_time`` is needed to convert them. Any finite
+        time is arbitrary, and _tskit_'s branch-length statistics depend on it (its site
+        statistics and the topology don't), so it must be chosen by the user.
+
         :param int sequence_length: The sequence length in the resulting
             tree sequence (if ``None``, take the maximum position of any edge).
+        :param float infinite_time: The time given in the tree sequence to nodes whose time
+            is infinite, which must be greater than the time of every other node and of
+            every mutation with a known time (default: ``None``, raising an error if there
+            are any such nodes)
         :return: A tree sequence
         :rtype: tskit.TreeSequence
         :raises ValueError: If the GIG cannot be represented as a tree sequence
@@ -708,7 +717,7 @@ class Graph:
             raise ValueError("Cannot convert to tree sequence: iedges and mutations must all be on one chromosome")
         if sequence_length is None:
             sequence_length = self.tables.iedges.child_right.max()
-        tables = self._tskit_tables(sequence_length)
+        tables = self._tskit_tables(sequence_length, infinite_time)
         for ie in self.iedges:
             tables.edges.add_row(
                 left=ie.child_left,
@@ -722,11 +731,40 @@ class Graph:
             self._add_tskit_mutations(tables)
         return tables.tree_sequence()
 
-    def _tskit_tables(self, sequence_length):
+    def _tskit_tables(self, sequence_length, infinite_time=None):
         """
         Return a tskit TableCollection with the given sequence length, containing the
-        nodes and individuals of this GIG (with the same IDs), and its time units
+        nodes and individuals of this GIG (with the same IDs), and its time units.
+
+        Nodes at time +inf (e.g. a common ancestor of unknown age) are given the time
+        ``infinite_time``, as _tskit_ requires finite times. Any choice is arbitrary, and
+        _tskit_'s branch-length statistics depend on it (site statistics and the topology
+        don't), so it must be given by the user.
         """
+        time = self.tables.nodes.time
+        infinite = np.isposinf(time)
+        if np.any(infinite):
+            # The oldest finite time of any node or mutation (mutations below an infinite
+            # node must also be younger than its new time). Times may be negative.
+            mutation_time = self.tables.mutations.time
+            largest = max(
+                time[~infinite].max(initial=-np.inf),
+                mutation_time[~is_unknown_time(mutation_time)].max(initial=-np.inf),
+            )
+            if infinite_time is None:
+                example = largest + 1 if np.isfinite(largest) else 0
+                raise ValueError(
+                    f"Nodes {np.flatnonzero(infinite).tolist()} have infinite times, which a tree "
+                    "sequence can't have: give them a finite time with infinite_time (greater than "
+                    f"every other node's and mutation's, e.g. {example}), or remove them first (e.g. "
+                    "with decapitate())"
+                )
+            if not (np.isfinite(infinite_time) and infinite_time > largest):
+                raise ValueError(
+                    "infinite_time must be finite, and greater than the time of every other node and "
+                    f"every mutation with a known time ({largest})"
+                )
+            time = np.where(infinite, infinite_time, time)
         tables = tskit.TableCollection(sequence_length)
         tables.time_units = self.time_units
         int32_info = np.iinfo(np.int32)
@@ -736,7 +774,7 @@ class Graph:
             if node.individual < int32_min or node.individual > int32_max:
                 raise ValueError(f"Cannot store individual IDs > {int32_max} in tskit")
             tables.nodes.add_row(
-                time=node.time,
+                time=time[node.id],
                 flags=node.flags,
                 individual=np.int32(node.individual),  # can safely cast
             )

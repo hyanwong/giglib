@@ -1125,7 +1125,12 @@ class NodeTable(BaseExtraTable):
         """
         The canonical way to add data to a NodeTable
 
-        :param float time: The time of the node
+        :param float time: The time of the node. This can be ``math.inf`` (or ``np.inf``),
+            for a root of unknown age, older than every other node (e.g. a common ancestor
+            of a simulation's founders, through which they are homologous). Such a node can
+            only be a root, and the times of any mutations above it are unknown. A tree
+            sequence can't have infinite times, so they must be replaced when converting to
+            one (see :meth:`~giglib.Graph.to_tree_sequence`)
         :param int flags: The flags for this node, e.g. ``giglib.NODE_IS_SAMPLE``
             (default: ``None``, treated as 0). This and the other arguments must be
             given by keyword, e.g. ``nodes.add_row(0, flags=NODE_IS_SAMPLE)``, partly
@@ -1154,6 +1159,29 @@ class NodeTable(BaseExtraTable):
 
     def append(self, obj) -> int:
         return self.add_row(**{k: v for k, v in self.to_dict(obj).items() if k in self._RowClass._fields})
+
+    def __setitem__(self, index, row):
+        """
+        Replace an existing row, e.g. to change a node's flags:
+        ``nodes[u] = nodes[u]._replace(flags=NODE_IS_SAMPLE)``. As for _tskit_'s tables.
+        If the node's time changes, the requirements that depend on node times are
+        checked again by the next :meth:`~giglib.Tables.validate` (see
+        :ref:`sec_validation`).
+
+        :param int index: The ID of the row to replace
+        :param NodeTableRow row: The new row
+        """
+        self._check_not_frozen()
+        if not 0 <= index < len(self):
+            raise IndexError(f"Node {index} is not in the table")
+        # Converted in full before anything is changed, so that if any field can't be
+        # stored (e.g. an individual ID too large for the column), the row is unchanged
+        new = np.array((row.time, row.flags, row.individual), dtype=self._data.dtype)
+        time_changed = new["time"] != self._data[index]["time"]
+        self._data[index] = new
+        self._extra_data[index] = [row.metadata]
+        if time_changed:
+            self._changed()
 
     def filter(self, flags=None, time=None, *, candidates=None):
         """

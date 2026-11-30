@@ -205,7 +205,8 @@ flags that they guarantee for all the rows.
 
 **Adding nodes** doesn't break any requirement either: it doesn't change the times of existing
 nodes, or which node an existing ID refers to, and the node table has no order of its own. But
-the node table *can* be changed in other ways, e.g. by being cleared and refilled, or by
+the node table *can* be changed in other ways, e.g. by being cleared and refilled, by replacing
+a row whose time changes (`tables.nodes[u] = tables.nodes[u]._replace(time=...)`), or by
 {meth}`~giglib.Tables.change_times`. So the node table records whenever its existing rows
 change, and the requirements that depend on node times are then checked again for all the iedges.
 Algorithms that rely on these flags (e.g. {meth}`~giglib.Tables.find_homology`) check them

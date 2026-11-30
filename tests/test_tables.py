@@ -1090,6 +1090,130 @@ class TestNodeTable:
         assert np.all(nodes.time == [1, 2, 3])
         assert np.all(nodes.flags == 0)
 
+    def test_replace_row(self):
+        nodes = gigl.tables.NodeTable()
+        nodes.add_row(time=1, metadata={"name": "a"})
+        nodes.add_row(time=0)
+        nodes[0] = nodes[0]._replace(flags=gigl.NODE_IS_SAMPLE)
+        assert nodes[0] == (1, gigl.NODE_IS_SAMPLE, gigl.NULL, {"name": "a"})
+        assert nodes[1] == (0, 0, gigl.NULL, None)
+
+    def test_replace_row_not_in_table(self):
+        nodes = gigl.tables.NodeTable()
+        nodes.add_row(time=0)
+        with pytest.raises(IndexError, match="not in the table"):
+            nodes[1] = nodes[0]
+
+    def test_changed_time_is_checked_again(self):
+        # Making a parent younger than its child, after validation, is caught by the next
+        tables = gigl.Tables()
+        parent = tables.nodes.add_row(time=1)
+        child = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(child, parent, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.validate()
+        tables.nodes[parent] = tables.nodes[parent]._replace(time=-1)
+        with pytest.raises(ValueError, match="older"):
+            tables.validate()
+
+    def test_replace_row_that_cant_be_stored(self):
+        # The row is unchanged, including its time
+        nodes = gigl.tables.NodeTable()
+        nodes.add_row(time=1)
+        with pytest.raises(OverflowError):
+            nodes[0] = nodes[0]._replace(time=-1, individual=2**100)
+        assert nodes[0] == (1, 0, gigl.NULL, None)
+
+    def test_replace_row_in_a_graph(self):
+        gig = gigl.Tables().graph()
+        tables = gig.dump_tables()
+        tables.nodes.add_row(time=0)
+        gig = tables.graph()
+        with pytest.raises(ValueError, match="can't be changed"):
+            gig.tables.nodes[0] = gig.tables.nodes[0]._replace(flags=gigl.NODE_IS_SAMPLE)
+
+
+class TestInfiniteTimes:
+    """
+    A node can be at time +inf: a common ancestor of unknown age, older than every other
+    node (e.g. the founders' common ancestor in the forward simulators)
+    """
+
+    def tables(self):
+        # Two samples, which inherit positions 0-10 from a root at time +inf
+        tables = gigl.Tables()
+        root = tables.nodes.add_row(time=np.inf)
+        for _ in range(2):
+            u = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+            tables.iedges.add_row(u, root, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.mutations.add_row(root, 3, "A")  # an ancestral state, with an unknown time
+        tables.sort()
+        return tables
+
+    def test_valid(self):
+        gig = self.tables().graph()
+        assert gig.nodes[0].time == np.inf
+        assert gig.haplotype(1) == gig.haplotype(2) == "NNNANNNNNN"
+
+    def test_homologous_through_it(self):
+        gig = self.tables().graph()
+        homology = gig.find_homology(1, 2)
+        assert [(h.u.left, h.u.right, h.mrca) for h in homology] == [(0, 10, 0)]
+
+    def test_kept_by_simplify(self):
+        # It is the root of the samples' lineages, so is kept
+        tables = self.tables()
+        tables.validate()
+        node_map = tables.simplify()
+        assert tables.nodes.time[node_map[0]] == np.inf
+        assert len(tables.find_homology(node_map[1], node_map[2])) == 1
+
+    def test_change_times(self):
+        tables = self.tables()
+        tables.change_times(5)
+        assert list(tables.nodes.time) == [np.inf, 5, 5]
+        tables.graph()
+
+    def test_mutation_with_a_known_time(self):
+        # A mutation above it can't have a known time, which would be younger than it
+        tables = self.tables()
+        tables.mutations.add_row(0, 5, "C", time=100)
+        tables.sort()
+        with pytest.raises(ValueError, match="younger than"):
+            tables.graph()
+
+    def test_to_tree_sequence(self):
+        gig = self.tables().graph()
+        with pytest.raises(ValueError, match=r"Nodes \[0\] have infinite times.*infinite_time"):
+            gig.to_tree_sequence()
+        ts = gig.to_tree_sequence(infinite_time=2)
+        assert list(ts.nodes_time) == [2, 0, 0]
+        assert ts.num_trees == 1
+        assert ts.site(position=3).ancestral_state == "A"
+
+    @pytest.mark.parametrize("infinite_time", [0, -1, np.inf])
+    def test_to_tree_sequence_needs_a_larger_time(self, infinite_time):
+        gig = self.tables().graph()
+        with pytest.raises(ValueError, match="must be finite, and greater than the time of every other node"):
+            gig.to_tree_sequence(infinite_time=infinite_time)
+
+    def test_to_tree_sequence_with_negative_times(self):
+        tables = self.tables()
+        tables.change_times(-3)
+        ts = tables.graph().to_tree_sequence(infinite_time=-2)
+        assert list(ts.nodes_time) == [-2, -3, -3]
+
+    def test_to_tree_sequence_older_than_mutations(self):
+        # infinite_time must also be older than any mutation with a known time
+        tables = self.tables()
+        tables.mutations.add_row(0, 5, "A")  # the ancestral state
+        tables.mutations.add_row(1, 5, "C", time=10)
+        tables.sort()
+        gig = tables.graph()
+        with pytest.raises(ValueError, match="every mutation with a known time"):
+            gig.to_tree_sequence(infinite_time=1)
+        ts = gig.to_tree_sequence(infinite_time=11)
+        assert ts.nodes_time[0] == 11
+
 
 class TestStringRepresentations:
     # Test string and html representations of tables

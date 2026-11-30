@@ -417,7 +417,7 @@ def _has_gap(node_gaps, coordinate):
     return i < len(node_gaps) and node_gaps[i] == coordinate
 
 
-def to_tree_sequence(gig):
+def to_tree_sequence(gig, *, infinite_time=None):
     """
     Convert a GIG with insertions and deletions to a tree sequence whose coordinates are
     those of an alignment (the reference coordinates), with gaps represented by ``-``
@@ -464,6 +464,9 @@ def to_tree_sequence(gig):
     reference coordinates times the number of nodes.
 
     :param giglib.Graph gig: The GIG
+    :param float infinite_time: The time given in the tree sequence to nodes whose time
+        is infinite, as for :meth:`giglib.Graph.to_tree_sequence` (default: ``None``,
+        raising an error if there are any such nodes)
     :return: A tree sequence
     :rtype: tskit.TreeSequence
     :raises ValueError: If the GIG cannot be converted
@@ -486,7 +489,7 @@ def to_tree_sequence(gig):
     coordinates = [[coordinate_of_key[key] for key in node_keys] for node_keys in keys]
     reference_length = len(all_keys)
 
-    tables = gig._tskit_tables(reference_length)
+    tables = gig._tskit_tables(reference_length, infinite_time)
     _add_alignment_edges(gig, tables, coordinates, reference_length)
     tables.sort()
     tables.build_index()

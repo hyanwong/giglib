@@ -38,8 +38,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     inserted after the run) or deleted (never all of the array), with equal probability,
     where ``k`` is drawn from a geometric distribution with mean ``centromere_mean_units``
     (and drawn again if it is too long). In the founders, every unit of the centromere is a
-    copy of the same unit of their common ancestor (the grand MRCA used during the
-    simulation), so all the units are homologous. The centromere is recorded with the
+    copy of the same unit of their common ancestor (the grand MRCA, at time +inf, which is
+    kept in the output), so all the units are homologous. The centromere is recorded with the
     microsatellites in ``self.loci``, as the last locus. Tracking it in each genome is the
     same as defining it on the founders and inheriting it through homology (see
     :ref:`sec_design_annotations`).
