@@ -169,6 +169,82 @@ def case_microsatellites_centromere(size):
         yield {"variant": f"find_homology_{mode}_per_pair", "size": size, "value": ms, "records": records}
 
 
+def case_genome_length(size):
+    """
+    Seconds for each stage of a forward simulation of a chromosome of ``size`` kb, with a
+    microsatellite every 2 kb (about the density in the human genome, with repeat units of
+    1 to 4 positions), starting from 10 diploid founders simulated backward with msprime
+    (#290): simulating the founders with msprime, converting them to a GIG (with
+    ``indels.from_tree_sequence``), and each generation of the forward simulation (2
+    generations of 10 diploids, with ``run_from``, whose crossover placement finds the
+    homology between the two parents of each meiosis); then seconds per pair of genomes for
+    find_homology, and to simplify, at the end. This is step 1 of #294: what grows with the
+    genome length. (Each stage is timed once per repeat, as the largest sizes are slow.)
+    """
+    from giglib.tools import indels
+    from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
+    from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+    length = size * 1000
+    microsatellites = {x: 1 + i % 4 for i, x in enumerate(range(1000, length, 2000))}  # position: unit length
+    generations = 2
+
+    start = time.perf_counter()
+    ts = microsatellites_tree_sequence(
+        10,
+        length,
+        [(x, "N" * unit) for x, unit in microsatellites.items()],
+        max_units=20,
+        population_size=1e4,
+        recombination_rate=1e-8,
+        mutation_rate=1e-4,
+        random_seed=1,
+    )
+    counts = {"microsatellites": len(microsatellites), "trees": ts.num_trees}
+    yield {"variant": "msprime", "size": size, "value": time.perf_counter() - start, **counts}
+
+    start = time.perf_counter()
+    founders = indels.from_tree_sequence(ts, microsatellites=microsatellites)
+    seconds = time.perf_counter() - start
+    yield {"variant": "conversion", "size": size, "value": seconds, "iedges": len(founders.iedges), **counts}
+    del founders
+
+    # run_from() converts the founders again, so its time for the generations is the rest
+    sim = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
+    start = time.perf_counter()
+    gig = sim.run_from(ts, microsatellites, generations, random_seed=1)
+    yield {
+        "variant": "simulation_per_generation",
+        "size": size,
+        "value": (time.perf_counter() - start - seconds) / generations,
+        **counts,
+    }
+
+    pairs = sample_pairs(gig)
+    for mode in ["first_mrca", "closest_homologues"]:
+        start = time.perf_counter()
+        records = sum(len(gig.find_homology(u, v, mode=mode)) for u, v in pairs)
+        yield {
+            "variant": f"find_homology_{mode}_per_pair",
+            "size": size,
+            "value": (time.perf_counter() - start) / len(pairs),
+            "records": records / len(pairs),
+            **counts,
+        }
+
+    samples = gig.sample_nodes(time=0).ids
+    start = time.perf_counter()
+    simplified = gig.simplify(samples)
+    yield {
+        "variant": "simplify",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "nodes_before": len(gig.nodes),
+        "nodes_after": len(simplified.nodes),
+        **counts,
+    }
+
+
 def case_homology_single_origin(size):
     """
     Milliseconds per pair of genomes for find_homology, in a simulation of 20 genomes grown
@@ -317,6 +393,7 @@ CASES = {
     "homology_microsatellites": (case_homology_microsatellites, "ms_per_pair", [20, 40, 80], [10]),
     "microsatellites_population_size": (case_microsatellites_population_size, "ms", [10, 50, 100], [10]),
     "microsatellites_centromere": (case_microsatellites_centromere, "ms", [0, 10, 20, 40], [5]),
+    "genome_length": (case_genome_length, "s", [1000, 5000], [100]),
     "homology_single_origin": (case_homology_single_origin, "ms_per_pair", [100, 200, 400], [50]),
     "simplify_microsatellites": (case_simplify_microsatellites, "ms", [20, 40, 80], [10]),
     "simplify_single_origin": (case_simplify_single_origin, "ms", [100, 200, 400], [50]),
@@ -326,7 +403,7 @@ CASES = {
 }
 
 # Extra sizes, run with --large, for cases that are too slow to run at these sizes by default
-LARGE_SIZES = {"scaling_population": [3000], "scaling_depth": [540]}
+LARGE_SIZES = {"scaling_population": [3000], "scaling_depth": [540], "genome_length": [50000]}
 
 
 def main():
