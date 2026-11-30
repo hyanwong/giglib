@@ -695,10 +695,24 @@ class TestMicrosatellitesBackward:
         for u in result.sample_nodes().ids:
             expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[u])
             assert result.sequence_length(u) == expected
+            # The descendants have the founders' repeat bases at their microsatellites
+            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+                assert result.haplotype(u)[start : start + unit * n] == motif * n
         # Every child of the forward simulation inherits from both genomes of its parent
         times = result.tables.nodes.time
         children = [u for u in range(len(result.nodes)) if times[u] < 5]
         assert all(len({ie.parent for ie in result.iedges_for_child(u)}) == 2 for u in children)
+
+    def test_continued_forward_for_no_generations(self):
+        # The result is the converted tree sequence, with the same haplotypes
+        ts = self.tree_sequence()
+        gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        result = sim.run_from(ts, dict(self.loci), 0, random_seed=1)
+        assert len(result.nodes) == len(gig.nodes)
+        assert len(result.mutations) == len(gig.mutations) > 0
+        for u in gig.sample_nodes().ids:
+            assert result.haplotype(u) == gig.haplotype(u)
 
     def test_continued_forward_with_an_indel(self):
         # Founder 0 also has a deletion of 3 positions at 300, between the first and second
