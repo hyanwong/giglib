@@ -504,7 +504,7 @@ all genomes share, so a single shared coordinate (e.g. the founding reference's)
 describe where it happened, and **the genealogy doesn't depend on the structural variants**. So it
 can be simulated *backward* in time, e.g. with msprime, in the shared coordinate, and the structural
 variants laid on its branches afterwards. This is what
-[MSpangepop](https://github.com/inrae/MSpangepop) does: a tskit genealogy, plus deviations from it.
+[MSpangenome](https://github.com/inrae/MSpangepop) does: a tskit genealogy, plus deviations from it.
 
 This is wider than the case of indels that fit in an alignment (see
 {ref}`backward-time simulators <sec_tools_simulation>`): inversions, duplications and copies of TEs
