@@ -132,3 +132,26 @@ class TestOverlapping:
         right = left + int(rng.integers(1, 15))
         result = intervals.overlapping(a, left, right)
         assert result == [(x, y) for x, y in a if x < right and y > left]
+
+
+class TestAdd:
+    def test_example(self):
+        a = [(0, 5), (10, 15), (20, 25)]
+        intervals.add(a, 15, 18)  # touching the interval before
+        assert a == [(0, 5), (10, 18), (20, 25)]
+        intervals.add(a, 3, 21)  # overlapping three
+        assert a == [(0, 25)]
+        intervals.add(a, 30, math.inf)
+        assert a == [(0, 25), (30, math.inf)]
+        intervals.add(a, 26, 26)  # empty
+        assert a == [(0, 25), (30, math.inf)]
+
+    @pytest.mark.parametrize("seed", range(100))
+    def test_against_portion(self, seed):
+        rng = np.random.default_rng(seed)
+        a = intervals.normalise(random_intervals(rng, num=8))
+        expected = as_portion(a)
+        for left, right in random_intervals(rng):
+            intervals.add(a, left, right)
+            expected |= P.closedopen(left, right)
+        assert a == as_list(expected)

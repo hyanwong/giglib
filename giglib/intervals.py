@@ -56,6 +56,32 @@ def union(a, b):
     return normalise(a + b)
 
 
+def add(intervals, left, right):
+    """
+    Add the positions ``[left, right)`` to the set ``intervals``, in place, merging the
+    intervals they overlap or touch. The intervals affected are found by bisection, so
+    adding one interval to a large set doesn't take time proportional to its size (as
+    :func:`union` would, by sorting it again)
+    """
+    if left >= right:
+        return
+    # The first interval that ends at or after left, and the first that starts after right:
+    # those in between overlap or touch [left, right)
+    i = bisect.bisect_left(intervals, left, key=_right_end)
+    j = bisect.bisect_right(intervals, right, key=_left_end)
+    if i < j:
+        left, right = min(left, intervals[i][0]), max(right, intervals[j - 1][1])
+    intervals[i:j] = [(left, right)]
+
+
+def _left_end(interval):
+    return interval[0]
+
+
+def _right_end(interval):
+    return interval[1]
+
+
 def intersect(a, b):
     """The positions in both of the sets of intervals ``a`` and ``b``"""
     result = []
@@ -78,9 +104,9 @@ def subtract(a, b):
     result = []
     j = 0
     for left, right in a:
-        # Skip the intervals of b that end before this interval starts
-        while j < len(b) and b[j][1] <= left:
-            j += 1
+        # Skip the intervals of b that end before this interval starts (by bisection, so
+        # that subtracting a large set from a small one doesn't scan the large one)
+        j = bisect.bisect_right(b, left, lo=j, key=_right_end)
         k = j
         while k < len(b) and b[k][0] < right:
             if b[k][0] > left:
