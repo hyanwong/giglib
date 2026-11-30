@@ -224,9 +224,10 @@ class TestRandomHomologousPositions:
 
 
 class TestPlot:
-    def test_segments_coloured_by_tmrca(self):
-        # u has a copy of a segment from an older ancestor (node 0), and otherwise
-        # inherits from a recent one (node 1), as does v
+    @staticmethod
+    def recent_and_old_tables():
+        # u (node 2) has a copy of a segment from an older ancestor (node 0), and otherwise
+        # inherits from a recent one (node 1), as does v (node 3)
         tables = gigl.Tables()
         tables.nodes.add_row(10)
         tables.nodes.add_row(1)
@@ -239,10 +240,31 @@ class TestPlot:
         tables.iedges.add_row(3, 0, child_left=20, child_right=25, parent_left=30, parent_right=35)
         tables.sort()
         tables.validate()
-        ax = homology.plot(tables, 2, 3)
+        return tables
+
+    def test_segments_coloured_by_tmrca(self):
+        ax = homology.plot(self.recent_and_old_tables(), 2, 3)
         (collection,) = ax.collections
         lines = sorted((tuple(map(tuple, seg)), t) for seg, t in zip(collection.get_segments(), collection.get_array()))
         assert lines == [(((0, 0), (20, 20)), 1), (((20, 20), (25, 25)), 10)]
+
+    def test_matrix_coloured_by_tmrca(self):
+        # As above: positions 0-20 are homologous through node 1 (time 1), and 20-25 through
+        # node 0 (time 10), each with the same position of the other genome; no other pairs
+        tables = self.recent_and_old_tables()
+        ax = homology.plot_matrix(tables, 2, 3)
+        matrix = ax.images[0].get_array().filled(np.nan)
+        assert matrix.shape == (25, 25)
+        assert [matrix[x, x] for x in (0, 19, 20, 24)] == [1, 1, 10, 10]
+        assert np.isnan(matrix).sum() == 25 * 25 - 25
+
+    def test_matrix_genome_against_itself(self):
+        # Each position's homology with itself (at the genome's time) on the diagonal, and
+        # the homology between copies symmetric about it
+        ax = homology.plot_matrix(cnv_tables(), 2, 2)
+        matrix = ax.images[0].get_array().filled(np.nan)
+        assert (np.diag(matrix) == 0).all()
+        assert np.array_equal(matrix, matrix.T, equal_nan=True)
 
     @staticmethod
     def root_with_a_child():

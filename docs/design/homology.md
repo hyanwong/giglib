@@ -262,6 +262,32 @@ So CNVs need no special representation: they are copies made by iedges, and thei
 up as parallel blocks. What a simulator needs to decide is how to choose among the equally good
 pairings of copies for allelic crossovers, and at what rate to allow unequal ones.
 
+**All the homology, as a matrix.** A dot plot draws a line for each homologous segment. The same
+homology can also be drawn as a matrix, with a cell for each pair of positions, coloured by the time
+of their most recent common ancestor ({func}`giglib.tools.homology.plot_matrix`), so it shows the
+*degree* of homology of every position with every other. Where few pairs of positions are
+homologous, as in the example above, this looks just like the dot plot. It comes into its own where
+most pairs are homologous at some level, when a dot plot is cluttered with overlapping lines. In
+the extreme, every position descends from a single ancestral position, as in
+{ref}`genomes grown from a single base pair <sec_tools_simulation_single_origin>`. Here are two such
+genomes, as a matrix (left) and as a dot plot (right): the matrix shows the recent homology as a few
+dark diagonals, and the older homology as nested blocks, like the clades of a tree.
+
+```{code-cell}
+:tags: [hide-input]
+
+from giglib.tools.simulation.single_origin import sim_single_origin
+
+grown = sim_single_origin(10, 300, duplication_rate=0.05, deletion_rate=0.02, mean_length=6, random_seed=3)
+grown = grown.simplify()  # the samples (the last generation) are nodes 0 to 9
+fig, axes = plt.subplots(1, 2, figsize=(11, 5))
+homology.plot_matrix(grown.tables, 0, 1, ax=axes[0])
+homology.plot(grown.tables, 0, 1, mode="all", ax=axes[1])
+axes[0].set_title("as a matrix")
+axes[1].set_title("as a dot plot")
+plt.show()
+```
+
 ## The homology index, as a cache
 
 Finding homology traces genomes up through the graph. {ref}`sec_design_homology_index`
