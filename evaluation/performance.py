@@ -6,10 +6,17 @@ given by ``--output``). Use compare.py to compare two runs.
 Example:
   python evaluation/performance.py
   python evaluation/performance.py --cases haplotypes --repeats 5 --output new.csv
+  python evaluation/performance.py --memory --cases simplify_microsatellites
+
+With --memory, each row also records the peak memory (in MB, of the memory traced by Python's
+tracemalloc, which includes numpy arrays) while computing it, including what the case already
+holds (e.g. the simulated graph). Tracing memory slows everything down, so the times of such a run
+aren't comparable with others: it runs each case once, to results/performance_memory.csv.
 """
 
 import argparse
 import time
+import tracemalloc
 
 import common  # (also puts this checkout of giglib on the path)
 import msprime
@@ -134,10 +141,12 @@ def case_microsatellites_centromere(size):
 
     loci = [(x, 2, 10) for x in range(500, 10000, 1000)]
     generations = 20
-    simulators = []
+    latest = {}  # only the latest simulator, kept for the measurements of homology below
 
     def simulate():
-        # A fresh simulator each time, with the same seed, so each run is the same
+        # A fresh simulator each time, with the same seed, so each run is the same (the
+        # previous one is dropped first, so that --memory measures one simulation)
+        latest.clear()
         sim = DTWF_microsatellite_sim(
             loci,
             mutation_rate=0.01,
@@ -148,11 +157,11 @@ def case_microsatellites_centromere(size):
             centromere_mean_units=2,
         )
         sim.run(num_diploids=10, seq_lens=[10000], gens=generations, random_seed=1)
-        simulators.append(sim)
+        latest["simulator"] = sim
 
     seconds = common.best_time(simulate)
     yield {"variant": "simulation_per_generation", "size": size, "value": seconds / generations * 1e3}
-    sim = simulators[-1]
+    sim = latest["simulator"]
     sim.tables.validate()  # the last generation
     samples = [u for u, node in enumerate(sim.tables.nodes) if node.time == 0]
     pairs = [(samples[2 * i], samples[2 * i + 3]) for i in range(5)]
@@ -231,7 +240,7 @@ def case_tskit_comparison(size):
     (Each simulation is timed once per repeat, as it is slow.)
     """
     generations = 100
-    rows, results = [], {}
+    results = {}
     for variant in wright_fisher.VARIANTS:
         start = time.perf_counter()
         ts, seconds = wright_fisher.simulate(
@@ -239,18 +248,16 @@ def case_tskit_comparison(size):
         )
         total = time.perf_counter() - start
         results[variant] = ts
-        rows.append(
-            {
-                "variant": variant,
-                "size": size,
-                "value": total / generations * 1e3,
-                **{f"{part}_ms": value / generations * 1e3 for part, value in seconds.items()},
-            }
-        )
+        # Each row straight after its simulation, so that --memory measures that simulation
+        yield {
+            "variant": variant,
+            "size": size,
+            "value": total / generations * 1e3,
+            **{f"{part}_ms": value / generations * 1e3 for part, value in seconds.items()},
+        }
     for variant in wright_fisher.VARIANTS[1:]:
         if not wright_fisher.same_genealogy(results["tskit"], results[variant]):
             raise AssertionError(f"{variant} gives a different genealogy from tskit")
-    yield from rows
 
 
 def scaling_rows(size, population_size, generations):
@@ -329,12 +336,21 @@ def main():
     p.add_argument("--output", help="Output CSV name in results/ (default performance.csv)")
     p.add_argument("--quick", action="store_true", help="Tiny smoke-test sizes, written to performance_quick.csv")
     p.add_argument("--large", action="store_true", help="Also run the extra sizes in LARGE_SIZES (slow)")
+    p.add_argument(
+        "--memory",
+        action="store_true",
+        help="Also record the peak memory of each row, with tracemalloc, which slows everything down, so the "
+        "times aren't comparable with other runs: run once, written to performance_memory.csv",
+    )
     args = p.parse_args()
     if args.repeats < 1:
         p.error("--repeats must be at least 1")
-    if args.quick:
+    if args.quick or args.memory:
         args.repeats = 1
-    output = args.output or ("performance_quick.csv" if args.quick else "performance.csv")
+    default = "performance_quick.csv" if args.quick else "performance_memory.csv" if args.memory else "performance.csv"
+    output = args.output or default
+    if args.memory:
+        tracemalloc.start()
 
     prov = common.provenance()
     rows = []
@@ -346,9 +362,21 @@ def main():
             sizes = sizes + LARGE_SIZES.get(name, [])
         for size in sizes:
             for repeat in range(args.repeats):
-                for row in func(size):
+                case_rows = func(size)
+                while True:
+                    if args.memory:
+                        # The peak while computing this row, including what the case already holds
+                        tracemalloc.reset_peak()
+                    try:
+                        row = next(case_rows)
+                    except StopIteration:
+                        break
+                    memory = ""
+                    if args.memory:
+                        row["peak_memory_mb"] = tracemalloc.get_traced_memory()[1] / 1e6
+                        memory = f", peak memory {row['peak_memory_mb']:.3g} MB"
                     rows.append({"case": name, **row, "unit": unit, "repeat": repeat, **prov})
-                    print(f"{name} {row['variant']} (size {size}): {row['value']:.3g} {unit}")
+                    print(f"{name} {row['variant']} (size {size}): {row['value']:.3g} {unit}{memory}")
     print("Written to", common.write_csv(rows, output))
 
 
