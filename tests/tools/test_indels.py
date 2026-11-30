@@ -258,6 +258,27 @@ class TestEdgeCases:
         gig = indels.from_tree_sequence(ts)
         assert gig.haplotype(2, right=6) == "NCNNNN"
 
+    def test_node_not_in_a_tree_has_the_ancestral_gaps(self):
+        # Node 3 is only in the second tree, so at the site in the first tree, whose
+        # ancestral state has a gap (filled by an insertion in sample 0), it has the gap:
+        # its positions in the second tree are one less than the reference coordinates
+        tables = tskit.TableCollection(sequence_length=10)
+        for time in (0, 0, 1, 2):
+            tables.nodes.add_row(time=time, flags=tskit.NODE_IS_SAMPLE if time == 0 else 0)
+        for child in (0, 1):
+            tables.edges.add_row(left=0, right=5, parent=2, child=child)
+            tables.edges.add_row(left=5, right=10, parent=3, child=child)
+        site = tables.sites.add_row(position=1, ancestral_state="A-")
+        tables.mutations.add_row(site=site, node=0, derived_state="AC")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence())
+        iedges = {(ie.child, ie.parent): ie for ie in gig.iedges}
+        assert (iedges[0, 3].child_left, iedges[0, 3].parent_left) == (5, 4)
+        assert (iedges[1, 3].child_left, iedges[1, 3].parent_left) == (4, 4)
+        assert gig.haplotype(0, right=3) == "NAC"
+        assert gig.sequence_length(0) == 10
+        assert gig.sequence_length(1) == 9
+
     def test_reference_sequence_ignored(self):
         tables = isolated_sample_ts([]).dump_tables()
         tables.reference_sequence.data = "ACGTAC"

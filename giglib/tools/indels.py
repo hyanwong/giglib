@@ -230,20 +230,20 @@ def _is_isolated(tree, u):
     return tree.parent(u) == tskit.NULL and tree.num_children(u) == 0
 
 
-def _node_states(tree, site, num_nodes):
+def _node_states(tree, site):
     """
-    Return a list of the allele of every node at a site. As in tskit, the state of an
-    isolated node (with no parent or children in the tree) with no mutation is unknown,
-    so is all ``N`` (which does not change its coordinates), rather than the ancestral
-    state. A node that is not in the tree has unknown bases, but the gaps of the ancestral
-    state, so that its coordinates stay the same as those of the roots (its material is
-    unrecorded there, so only the numbering of its positions is affected).
+    Return a dict of the allele at a site of each node in the tree. As in tskit, the state
+    of an isolated node (with no parent or children in the tree) with no mutation is
+    unknown, so is all ``N`` (which does not change its coordinates), rather than the
+    ancestral state. A node that is not in the tree (so is not in the dict) has unknown
+    bases, but the gaps of the ancestral state, so that its coordinates stay the same as
+    those of the roots (its material is unrecorded there, so only the numbering of its
+    positions is affected).
     """
     mutation_state = {}
     for mutation in site.mutations:  # mutations are ordered so that later ones are more recent
         mutation_state[mutation.node] = mutation.derived_state
-    absent = "".join(GAP if char == GAP else UNKNOWN for char in site.ancestral_state)
-    states = [absent] * num_nodes
+    states = {}
     for u in tree.nodes(order="preorder"):
         parent = tree.parent(u)
         if parent != tskit.NULL:
@@ -317,21 +317,54 @@ def _from_alignment_tree_sequence(ts):
     bare.sites.clear()
     tables = giglib.Tables.from_tree_sequence(bare.tree_sequence())
 
-    # The reference coordinates of each node's gaps, in increasing order
-    gaps = [[] for _ in range(ts.num_nodes)]
+    # The gaps of each node, in reference coordinates. Most nodes have the gaps of the
+    # ancestral states, which nodes that are not in a tree also take, so these are recorded
+    # once, and for each node only the coordinates at which it differs from them: its
+    # extra gaps, and the ancestral gaps it doesn't have. (Recording every node's gaps
+    # would take time proportional to the number of sites times the number of nodes.)
+    ancestral_gaps = []
+    extra_gaps = [[] for _ in range(ts.num_nodes)]
+    filled_gaps = [[] for _ in range(ts.num_nodes)]
     for tree in ts.trees():
         for site in tree.sites():
             alleles = [site.ancestral_state, *(m.derived_state for m in site.mutations)]
             if not any(GAP in allele for allele in alleles):
                 continue
             position = int(site.position)
-            for u, state in enumerate(_node_states(tree, site, ts.num_nodes)):
-                gaps[u].extend(position + j for j, char in enumerate(state) if char == GAP)
+            ancestral = site.ancestral_state
+            ancestral_gaps.extend(position + j for j, char in enumerate(ancestral) if char == GAP)
+            for u, state in _node_states(tree, site).items():
+                for j, (char, ancestral_char) in enumerate(zip(state, ancestral)):
+                    if char == GAP and ancestral_char != GAP:
+                        extra_gaps[u].append(position + j)
+                    elif char != GAP and ancestral_char == GAP:
+                        filled_gaps[u].append(position + j)
+
+    def num_gaps_before(u, coordinate):
+        return (
+            bisect.bisect_left(ancestral_gaps, coordinate)
+            + bisect.bisect_left(extra_gaps[u], coordinate)
+            - bisect.bisect_left(filled_gaps[u], coordinate)
+        )
+
+    def has_gap(u, coordinate):
+        if _in_sorted(extra_gaps[u], coordinate):
+            return True
+        return _in_sorted(ancestral_gaps, coordinate) and not _in_sorted(filled_gaps[u], coordinate)
+
+    def gaps_differing_from_ancestral(u, left, right):
+        # The coordinates in [left, right) at which node u's gaps differ from the ancestral
+        # gaps (its extra gaps, and the ancestral gaps it doesn't have)
+        differences = set()
+        for coordinates in (extra_gaps[u], filled_gaps[u]):
+            start, end = bisect.bisect_left(coordinates, left), bisect.bisect_left(coordinates, right)
+            differences.update(coordinates[start:end])
+        return differences
 
     def node_position(u, coordinate):
         # The position in the genome of node u of a reference coordinate (at which it
         # must not have a gap)
-        return coordinate - bisect.bisect_left(gaps[u], coordinate)
+        return coordinate - num_gaps_before(u, coordinate)
 
     # Edges become iedges. An iedge must break where exactly one of the child and parent
     # has a gap (an insertion or deletion between them). Reference coordinates where both
@@ -341,11 +374,12 @@ def _from_alignment_tree_sequence(ts):
         if left != edge.left or right != edge.right:
             raise ValueError("Edge coordinates must be integers")
         child, parent = edge.child, edge.parent
-        child_gaps, parent_gaps = (
-            set(g[bisect.bisect_left(g, left) : bisect.bisect_left(g, right)]) for g in (gaps[child], gaps[parent])
+        # Where exactly one of them has a gap (the ancestral gaps cancel out)
+        differences = gaps_differing_from_ancestral(child, left, right) ^ gaps_differing_from_ancestral(
+            parent, left, right
         )
         start = left
-        for coordinate in [*sorted(child_gaps ^ parent_gaps), right]:
+        for coordinate in [*sorted(differences), right]:
             child_left, child_right = node_position(child, start), node_position(child, coordinate)
             parent_left, parent_right = node_position(parent, start), node_position(parent, coordinate)
             assert child_right - child_left == parent_right - parent_left
@@ -376,7 +410,7 @@ def _from_alignment_tree_sequence(ts):
             for root in roots:
                 for j, char in enumerate(ancestral):
                     coordinate = position + j
-                    if char in (GAP, UNKNOWN) or _has_gap(gaps[root], coordinate):
+                    if char in (GAP, UNKNOWN) or has_gap(root, coordinate):
                         continue
                     tables.mutations.add_row(int(root), node_position(root, coordinate), char)
             for mutation in site.mutations:
@@ -389,7 +423,7 @@ def _from_alignment_tree_sequence(ts):
                     coordinate = position + j
                     if char == GAP or (char == previous_char and not isolated):
                         continue
-                    if _has_gap(gaps[mutation.node], coordinate):
+                    if has_gap(mutation.node, coordinate):
                         continue  # deleted by a later mutation above the same node
                     tables.mutations.add_row(
                         mutation.node,
@@ -412,9 +446,9 @@ def _from_alignment_tree_sequence(ts):
     return tables.graph()
 
 
-def _has_gap(node_gaps, coordinate):
-    i = bisect.bisect_left(node_gaps, coordinate)
-    return i < len(node_gaps) and node_gaps[i] == coordinate
+def _in_sorted(values, value):
+    i = bisect.bisect_left(values, value)
+    return i < len(values) and values[i] == value
 
 
 def to_tree_sequence(gig, *, infinite_time=None):
