@@ -1174,8 +1174,11 @@ class NodeTable(BaseExtraTable):
         self._check_not_frozen()
         if not 0 <= index < len(self):
             raise IndexError(f"Node {index} is not in the table")
-        time_changed = row.time != self._data[index]["time"]
-        self._data[index] = (row.time, row.flags, row.individual)
+        # Converted in full before anything is changed, so that if any field can't be
+        # stored (e.g. an individual ID too large for the column), the row is unchanged
+        new = np.array((row.time, row.flags, row.individual), dtype=self._data.dtype)
+        time_changed = new["time"] != self._data[index]["time"]
+        self._data[index] = new
         self._extra_data[index] = [row.metadata]
         if time_changed:
             self._changed()

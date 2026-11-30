@@ -1115,6 +1115,14 @@ class TestNodeTable:
         with pytest.raises(ValueError, match="older"):
             tables.validate()
 
+    def test_replace_row_that_cant_be_stored(self):
+        # The row is unchanged, including its time
+        nodes = gigl.tables.NodeTable()
+        nodes.add_row(time=1)
+        with pytest.raises(OverflowError):
+            nodes[0] = nodes[0]._replace(time=-1, individual=2**100)
+        assert nodes[0] == (1, 0, gigl.NULL, None)
+
     def test_replace_row_in_a_graph(self):
         gig = gigl.Tables().graph()
         tables = gig.dump_tables()
@@ -1187,6 +1195,24 @@ class TestInfiniteTimes:
         gig = self.tables().graph()
         with pytest.raises(ValueError, match="must be finite, and greater than the time of every other node"):
             gig.to_tree_sequence(infinite_time=infinite_time)
+
+    def test_to_tree_sequence_with_negative_times(self):
+        tables = self.tables()
+        tables.change_times(-3)
+        ts = tables.graph().to_tree_sequence(infinite_time=-2)
+        assert list(ts.nodes_time) == [-2, -3, -3]
+
+    def test_to_tree_sequence_older_than_mutations(self):
+        # infinite_time must also be older than any mutation with a known time
+        tables = self.tables()
+        tables.mutations.add_row(0, 5, "A")  # the ancestral state
+        tables.mutations.add_row(1, 5, "C", time=10)
+        tables.sort()
+        gig = tables.graph()
+        with pytest.raises(ValueError, match="every mutation with a known time"):
+            gig.to_tree_sequence(infinite_time=1)
+        ts = gig.to_tree_sequence(infinite_time=11)
+        assert ts.nodes_time[0] == 11
 
 
 class TestStringRepresentations:
