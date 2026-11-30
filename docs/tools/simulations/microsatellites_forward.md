@@ -69,6 +69,12 @@ gig = simulator.run(num_diploids=5, seq_lens=[400], gens=8, random_seed=1)
 print("Centromere sizes (units):", sorted(simulator.loci[u + 1][-1][3] for u in gig.sample_nodes().ids))
 ```
 
+A population with realistic variation at its microsatellites, simulated backward in time with
+msprime, can be continued with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`, rather
+than starting from identical founders (see
+{ref}`continuing forward in time <sec_tools_simulation_microsatellites_backward>`).
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.microsatellites_forward
   :members:

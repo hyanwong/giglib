@@ -3,6 +3,9 @@ A forward-time simulator with microsatellites (and optionally a centromere), whi
 crossovers using chains of homology (see :mod:`giglib.tools.homology`).
 """
 
+import numpy as np
+
+import giglib as gigl
 from giglib.tools import recombination
 
 from .one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
@@ -107,6 +110,57 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 # In order along the genome
                 self.loci[u] = sorted([[i, *locus] for i, locus in enumerate(self.founder_loci)], key=lambda x: x[1])
         return pop
+
+    def run_from(self, ts, microsatellites, gens, *, num_diploids=None, random_seed=None):
+        """
+        Continue a population given as a tree sequence forward in time, for ``gens``
+        generations, rather than starting from identical founders (as ``run()`` does). For
+        example, the tree sequence can come from msprime, with microsatellites from one of
+        its microsatellite mutation models (e.g. from
+        :func:`~giglib.tools.simulation.microsatellites_backward.microsatellites_tree_sequence`),
+        and also other indels (as alleles with gaps), to start with realistic variation and
+        the ancestry it implies. It is converted with
+        :func:`giglib.tools.indels.from_tree_sequence`, and each founder's microsatellites
+        are worked out from it. Only microsatellites with a site (with its number of repeats)
+        are tracked, so can mutate: one with no site doesn't vary in the founders, and is
+        left as ordinary sequence. The tree sequence's individuals, each with two sample
+        nodes (as msprime makes for diploids), are the founders, and their ancestry (and
+        mutations) are kept, so homology between the
+        founders is found through it. The microsatellite loci given to the constructor are
+        ignored. A centromere isn't supported yet.
+
+        :param tskit.TreeSequence ts: The population to start from
+        :param dict microsatellites: For each position of a site of ``ts`` that is a
+            microsatellite, its motif or the length of its repeat unit (as for
+            :func:`giglib.tools.indels.from_tree_sequence`)
+        :param int gens: The number of generations to simulate
+        :param int num_diploids: The number of diploids in each generation (default: the
+            number of founders)
+        :param int random_seed: The random seed
+        :return: A GIG, of the founders' ancestry and the simulated generations
+        :rtype: giglib.Graph
+        """
+        from giglib.tools import indels
+
+        if self.has_centromere:
+            raise ValueError("Starting from a tree sequence doesn't support a centromere yet")
+        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, microsatellites)
+        founders = [int(u) for u in gig.sample_nodes().ids]
+        self.tables = gig.dump_tables()
+        self.tables.time_units = "generations"
+        self.rng = np.random.default_rng(random_seed)
+        self.grand_mrca = None  # the founders' ancestry is in the GIG
+        genomes = {}  # each founder's sample nodes
+        for u in founders:
+            genomes.setdefault(int(self.tables.nodes.individual[u]), []).append(u)
+        if gigl.NULL in genomes or any(len(nodes) != 2 for nodes in genomes.values()):
+            raise ValueError("Each sample must belong to an individual with two sample nodes (a diploid)")
+        self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
+        self.loci = {u: [[i, *locus] for i, locus in enumerate(loci[u])] for u in founders}
+        self.founder_loci = [tuple(locus) for locus in loci[founders[0]]]
+        if num_diploids is None:
+            num_diploids = len(self.pop)
+        return self.run_more(num_diploids, gens)
 
     def add_founder_iedges(self, u, chromosome, length):
         """

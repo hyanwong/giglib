@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 import tskit
 
-from giglib.tools import homology
-from giglib.tools.simulation.microsatellites_backward import sim_microsatellites_backward
+from giglib.tools import homology, indels
+from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
@@ -660,6 +660,82 @@ class TestMicrosatellitesBackward:
             sim_microsatellites_backward(
                 2, 1000, loci, max_units=5, population_size=100, recombination_rate=0, mutation_rate=0
             )
+
+    def tree_sequence(self, seed=1):
+        return microsatellites_tree_sequence(
+            10,
+            1000,
+            self.loci,
+            max_units=10,
+            population_size=1e4,
+            recombination_rate=1e-6,
+            mutation_rate=1e-3,
+            random_seed=seed,
+        )
+
+    def test_continued_forward(self):
+        # A population simulated backward, continued forward: microsatellites still change
+        # only in length, and the founders' ancestry is kept
+        ts = self.tree_sequence()
+        gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        result = sim.run_from(ts, dict(self.loci), 5, random_seed=1)
+        assert len(result.nodes) == len(gig.nodes) + 5 * len(gig.sample_nodes())
+        # The founders are the tree sequence's individuals, with their haplotypes (and so
+        # their mutations) unchanged
+        assert len(result.individuals) == ts.num_individuals + 5 * ts.num_individuals
+        for u in gig.sample_nodes().ids:
+            assert result.nodes[u].individual == ts.node(u).individual
+            assert result.haplotype(u) == gig.haplotype(u)
+        # The founders' microsatellites are where the simulation has them
+        for u in gig.sample_nodes().ids:
+            assert [n for _, _, _, n in sim.loci[u]] == self.repeats(gig, u)
+            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+                assert gig.haplotype(u)[start : start + unit * n] == motif * n
+        for u in result.sample_nodes().ids:
+            expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[u])
+            assert result.sequence_length(u) == expected
+            # The descendants have the founders' repeat bases at their microsatellites
+            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+                assert result.haplotype(u)[start : start + unit * n] == motif * n
+        # Every child of the forward simulation inherits from both genomes of its parent
+        times = result.tables.nodes.time
+        children = [u for u in range(len(result.nodes)) if times[u] < 5]
+        assert all(len({ie.parent for ie in result.iedges_for_child(u)}) == 2 for u in children)
+
+    def test_continued_forward_for_no_generations(self):
+        # The result is the converted tree sequence, with the same haplotypes
+        ts = self.tree_sequence()
+        gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        result = sim.run_from(ts, dict(self.loci), 0, random_seed=1)
+        assert len(result.nodes) == len(gig.nodes)
+        assert len(result.mutations) == len(gig.mutations) > 0
+        for u in gig.sample_nodes().ids:
+            assert result.haplotype(u) == gig.haplotype(u)
+
+    def test_continued_forward_with_an_indel(self):
+        # Founder 0 also has a deletion of 3 positions at 300, between the first and second
+        # microsatellites: the second and third are 3 positions earlier in its genome
+        tables = self.tree_sequence().dump_tables()
+        site = tables.sites.add_row(position=300, ancestral_state="NNNN")
+        tables.mutations.add_row(site=site, node=0, derived_state="N---")
+        tables.sort()
+        ts = tables.tree_sequence()
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        sim.run_from(ts, dict(self.loci), 5, random_seed=1)
+        gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
+        for u in gig.sample_nodes().ids:
+            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+                assert gig.haplotype(u)[start : start + unit * n] == motif * n
+        expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[0]) - 3
+        assert gig.sequence_length(0) == expected
+
+    def test_continued_forward_needs_pairs(self):
+        ts = self.tree_sequence().simplify(samples=[0, 1, 2])
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        with pytest.raises(ValueError, match="individual with two sample nodes"):
+            sim.run_from(ts, dict(self.loci), 1)
 
 
 # For the single-origin simulator with crossovers: selection makes genomes long enough for
