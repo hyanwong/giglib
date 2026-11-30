@@ -77,12 +77,15 @@ Conversion to a tree sequence raises an error for rearrangements that are not co
 so that no information is silently lost. An option (e.g. ``rearrangements="as_indels"``)
 could later encode them as above.
 
-**Microsatellites** (:func:`from_microsatellites`). msprime's microsatellite mutation
-models (e.g. ``msprime.SMM``) give a single site for each microsatellite, whose alleles are
-numbers of repeats. These are converted by giving each microsatellite room for a maximum
-number of repeats, writing its alleles out as repeats and gaps, and converting the result
-with :func:`from_tree_sequence`. :func:`microsatellite_loci` gives where the
-microsatellites are in each sample's genome, e.g. to start a forward simulation from them.
+**Microsatellites.** A change in the number of repeats at a microsatellite is an indel,
+of whole repeat units. msprime's microsatellite mutation models (``msprime.SMM``,
+``msprime.TPM`` and ``msprime.EL2``) record it differently, as a single site whose alleles
+are numbers of repeats (e.g. ``"3"``). With the ``microsatellites`` option of
+:func:`from_tree_sequence`, such sites are converted like other indels: each is given room
+for the largest number of repeats at it, and its alleles are written out as repeats and gaps.
+The other sites of the tree sequence can be ordinary indels (or SNPs), so a tree sequence can
+have both. Which sites are microsatellites must be given, as their alleles can't be told
+apart from e.g. the ``"0"`` and ``"1"`` of msprime's binary model.
 """
 
 import bisect
@@ -252,7 +255,7 @@ def _node_states(tree, site, num_nodes):
     return states
 
 
-def from_tree_sequence(ts):
+def from_tree_sequence(ts, *, microsatellites=None):
     """
     Create a GIG from a tree sequence whose coordinates are those of an alignment (the
     reference coordinates), with gaps represented by ``-`` (see the module description).
@@ -276,13 +279,27 @@ def from_tree_sequence(ts):
     The haplotype of each sample in the resulting GIG is the alignment of that sample
     (see :func:`alignments`) with the gaps removed.
 
+    With ``microsatellites``, the sites at the given positions are microsatellites, whose
+    alleles are numbers of repeats (as made by msprime's microsatellite mutation models).
+    Each is given room for the largest number of repeats at it (shifting the reference
+    coordinates after it), and its alleles are written out as repeats and gaps, so that
+    gained and lost repeats become insertions and deletions. A microsatellite given by its
+    unit length, rather than its motif, has repeats of unknown bases (``N``).
+
     :param tskit.TreeSequence ts: The tree sequence. Site positions must be integers.
         All the alleles at a site must have the same length, giving the number of
         reference coordinates covered by the site. Sites must not overlap, and the
         reference coordinates of a site must all be in the same tree.
+    :param dict microsatellites: For each position of a site that is a microsatellite, its
+        motif (e.g. ``"AT"``) or the length of its repeat unit (e.g. ``2``). Its alleles
+        must be whole numbers. A position with no site (e.g. a microsatellite with no
+        mutations, for which msprime makes no site) doesn't vary, so is left as it is, as
+        ordinary sequence (default: None, for no microsatellites)
     :return: A GIG
     :rtype: giglib.Graph
     """
+    if microsatellites:
+        ts, _ = _expand_microsatellites(ts, microsatellites)
     _check_sites(ts)
     if int(ts.sequence_length) != ts.sequence_length:
         raise ValueError("The sequence length must be an integer")
@@ -719,101 +736,92 @@ def _add_alignment_sites(gig, tables, coordinates, reference_length, chromosome)
             coordinate = end
 
 
-def from_microsatellites(ts, motifs, *, max_units):
+def _expand_microsatellites(ts, microsatellites):
     """
-    Convert a tree sequence with microsatellites, whose alleles are numbers of repeats (as
-    made by msprime's microsatellite mutation models, e.g. ``msprime.SMM``), to a GIG.
-    Each microsatellite is a single site of the tree sequence, at one position. It is
-    given room for ``max_units`` repeats (shifting the positions after it), and its alleles
-    are written out as repeats and gaps (e.g. ``ATATAT----`` for 3 repeats of ``AT``, with
-    room for 5), so that :func:`from_tree_sequence` converts them into changes in the
-    coordinates of the genomes. Gained repeats are therefore inserted material, of unknown
-    origin. Positions outside the microsatellites have unknown states.
-
-    :param tskit.TreeSequence ts: The tree sequence, with a site at each microsatellite (with
-        its ancestral number of repeats as the ancestral state, even if it has no
-        mutations), and no other sites
-    :param dict motifs: The motif (repeat unit) of the microsatellite at each position,
-        e.g. ``{100: "AT"}``
-    :param int max_units: The largest number of repeats at any microsatellite
-    :return: A GIG
-    :rtype: giglib.Graph
+    The tree sequence with its microsatellite sites (see :func:`from_tree_sequence`)
+    written out as repeats and gaps, and, for each microsatellite position, its reference
+    coordinate in the result and its repeat unit
     """
-    positions = sorted(motifs)
-    site_positions = sorted(int(site.position) for site in ts.sites())
-    if site_positions != positions:
-        raise ValueError("The tree sequence must have one site at each microsatellite, and no others")
-    # Give each locus room for max_units repeats, by shifting the positions after it: a
-    # position moves right by the extra room (span - 1) of every locus before it
-    span = {position: len(motifs[position]) * max_units for position in positions}
-    shift_after = np.cumsum([0] + [span[p] - 1 for p in positions])  # the shift after the first i loci
-    sorted_positions = np.array(positions)  # (made once, rather than by every searchsorted call)
+    if any(site.position != int(site.position) for site in ts.sites()):
+        raise ValueError("Site positions must be integers")
+    units = {}
+    for position, motif in microsatellites.items():
+        units[int(position)] = "N" * motif if isinstance(motif, (int, np.integer)) else motif
+    sites = {int(site.position): site for site in ts.sites()}
+    # A microsatellite with no site (e.g. with no mutations, as msprime only makes sites
+    # where there are) doesn't vary, so is left as ordinary sequence
+    units = {position: unit for position, unit in units.items() if position in sites}
+    # The room for each microsatellite: its largest number of repeats
+    span = {}
+    for position, unit in units.items():
+        site = sites[position]
+        states = [site.ancestral_state, *(m.derived_state for m in site.mutations)]
+        if not all(state.isdigit() for state in states):
+            raise ValueError(f"The alleles of the microsatellite at {position} must be numbers of repeats")
+        span[position] = len(unit) * max(int(state) for state in states)
+    positions = sorted(units)
+    # A position moves right by the extra room (span - 1) of every microsatellite before it
+    shift_after = np.cumsum([0] + [span[p] - 1 for p in positions])
+    sorted_positions = np.array(positions)
 
     def new_position(x):
         # x can be a position or an array of them: searchsorted gives the number of
-        # loci before each
+        # microsatellites before each
         return x + shift_after[np.searchsorted(sorted_positions, x)]
 
-    def allele(position, num_units):
-        repeats = motifs[position] * int(num_units)
-        if len(repeats) > span[position]:
-            raise ValueError(f"More than max_units repeats at position {position}")
+    def written_out(position, state):
+        if position not in units:
+            return state
+        repeats = units[position] * int(state)
         return repeats + "-" * (span[position] - len(repeats))
 
     tables = ts.dump_tables()
     tables.sequence_length = int(new_position(int(ts.sequence_length)))
     edges = tables.edges
     edges.set_columns(
-        left=new_position(edges.left),
-        right=new_position(edges.right),
-        parent=edges.parent,
-        child=edges.child,
+        left=new_position(edges.left), right=new_position(edges.right), parent=edges.parent, child=edges.child
     )
     tables.sites.clear()
     tables.mutations.clear()
     for site in ts.sites():
         position = int(site.position)
         tables.sites.add_row(
-            position=int(new_position(position)), ancestral_state=allele(position, site.ancestral_state)
+            position=int(new_position(position)), ancestral_state=written_out(position, site.ancestral_state)
         )
         for m in site.mutations:
             tables.mutations.add_row(
-                site=site.id, node=m.node, derived_state=allele(position, m.derived_state), parent=m.parent, time=m.time
+                site=site.id,
+                node=m.node,
+                derived_state=written_out(position, m.derived_state),
+                parent=m.parent,
+                time=m.time,
             )
     tables.sort()
     tables.build_index()
-    return from_tree_sequence(tables.tree_sequence())
+    expanded = {p: (int(new_position(p)), len(units[p])) for p in positions}
+    return tables.tree_sequence(), expanded
 
 
-def microsatellite_loci(ts, motifs):
+def _microsatellite_loci(ts, microsatellites):
     """
-    Where the microsatellites of a tree sequence (as for :func:`from_microsatellites`) are in
-    each sample's genome, in the coordinates of the GIG that :func:`from_microsatellites`
-    makes from it (in which node IDs are the same as in the tree sequence). A sample's
-    microsatellite starts at its position in the tree sequence, shifted by the lengths of
-    the microsatellites before it in that sample (each of which occupies one position of the
-    tree sequence).
-
-    :param tskit.TreeSequence ts: The tree sequence
-    :param dict motifs: The motif (repeat unit) of the microsatellite at each position
-    :return: For each sample node, its microsatellites in order, as a list of ``(start,
-        unit_length, num_units)`` tuples
-    :rtype: dict
+    Where the microsatellites of a tree sequence (see :func:`from_tree_sequence`) are in
+    each sample's genome, in the coordinates of the GIG it converts to (whose node IDs are
+    the same): for each sample node, its microsatellites in order, as a list of ``(start,
+    unit_length, num_units)`` tuples. A sample's position is its reference coordinate, less
+    the number of its gaps before it (including those of other indels).
     """
-    positions = sorted(motifs)
-    num_units = {}  # (sample, position): number of repeats
-    for variant in ts.variants():
-        position = int(variant.site.position)
-        for sample, genotype in zip(ts.samples(), variant.genotypes):
+    expanded_ts, expanded = _expand_microsatellites(ts, microsatellites)
+    at_coordinate = {coordinate: (position, unit_length) for position, (coordinate, unit_length) in expanded.items()}
+    samples = [int(u) for u in expanded_ts.samples()]
+    gaps = dict.fromkeys(samples, 0)  # each sample's gaps so far
+    result = {u: [] for u in samples}
+    for variant in expanded_ts.variants():
+        coordinate = int(variant.site.position)
+        for u, genotype in zip(samples, variant.genotypes):
             allele = variant.alleles[genotype]
-            num_units[(int(sample), position)] = int(allele)
-    result = {}
-    for sample in ts.samples():
-        sample = int(sample)
-        loci, shift = [], 0
-        for position in positions:
-            units, unit_length = num_units[(sample, position)], len(motifs[position])
-            loci.append((position + shift, unit_length, units))
-            shift += units * unit_length - 1
-        result[sample] = loci
+            if coordinate in at_coordinate:
+                _, unit_length = at_coordinate[coordinate]
+                num_units = (len(allele) - allele.count("-")) // unit_length
+                result[u].append((coordinate - gaps[u], unit_length, num_units))
+            gaps[u] += allele.count("-")
     return result

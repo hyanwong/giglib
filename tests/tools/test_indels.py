@@ -532,36 +532,73 @@ class TestErrors:
             indels.from_tree_sequence(tables.tree_sequence())
 
 
-class TestFromMicrosatellites:
-    def test_repeats_and_loci(self):
-        # Two loci with known numbers of repeats in each sample: the GIG's haplotypes have
-        # them at the positions given by microsatellite_loci
+class TestMicrosatellites:
+    def tree_sequence(self, *, indel=False):
+        # Microsatellites at 5 (2 repeats, but 4 in sample 0) and 12 (3 repeats), and
+        # optionally an indel at 8, deleting two positions in sample 1
         ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
         tables = ts.dump_tables()
         tables.sites.add_row(position=5, ancestral_state="2")
-        tables.sites.add_row(position=12, ancestral_state="3")
         tables.mutations.add_row(site=0, node=0, derived_state="4")
+        if indel:
+            tables.sites.add_row(position=8, ancestral_state="AAA")
+            tables.mutations.add_row(site=1, node=1, derived_state="A--")
+        tables.sites.add_row(position=12, ancestral_state="3")
         tables.sort()
-        ts = tables.tree_sequence()
+        return tables.tree_sequence()
+
+    def test_repeats_and_loci(self):
+        # The GIG's haplotypes have the repeats at the positions given by _microsatellite_loci
+        ts = self.tree_sequence()
         motifs = {5: "AT", 12: "CAG"}
-        gig = indels.from_microsatellites(ts, motifs, max_units=5)
-        loci = indels.microsatellite_loci(ts, motifs)
-        # Sample 0's first locus has 4 repeats of AT (8 positions, for 1 position of the tree
-        # sequence), so its second starts 7 positions later than in the tree sequence
+        gig = indels.from_tree_sequence(ts, microsatellites=motifs)
+        loci = indels._microsatellite_loci(ts, motifs)
+        # Sample 0's first microsatellite has 4 repeats of AT (8 positions, for 1 position of
+        # the tree sequence), so its second starts 7 positions later than in the tree sequence
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
+        assert loci[1] == [(5, 2, 2), (15, 3, 3)]
         for u, sample_loci in loci.items():
             for (start, unit_length, num_units), motif in zip(sample_loci, ["AT", "CAG"]):
                 assert gig.haplotype(u)[start : start + unit_length * num_units] == motif * num_units
             assert gig.sequence_length(u) == 20 - 2 + sum(unit * n for _, unit, n in sample_loci)
 
-    def test_needs_a_site_at_each_locus(self):
-        ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
-        with pytest.raises(ValueError, match="one site at each microsatellite"):
-            indels.from_microsatellites(ts, {5: "AT"}, max_units=5)
+    def test_unit_lengths(self):
+        # Without motifs, the repeats are of unknown bases
+        ts = self.tree_sequence()
+        gig = indels.from_tree_sequence(ts, microsatellites={5: 2, 12: 3})
+        assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
+        assert indels._microsatellite_loci(ts, {5: 2, 12: 3}) == indels._microsatellite_loci(ts, {5: "AT", 12: "CAG"})
 
-    def test_too_many_repeats(self):
-        ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
-        tables = ts.dump_tables()
-        tables.sites.add_row(position=5, ancestral_state="6")
-        with pytest.raises(ValueError, match="More than max_units"):
-            indels.from_microsatellites(tables.tree_sequence(), {5: "AT"}, max_units=5)
+    def test_with_an_indel(self):
+        # Sample 1 has 2 repeats at 5 (so 4 fewer positions than sample 0) and a deletion of
+        # 2 positions at 8, so its second microsatellite starts 6 positions earlier than
+        # sample 0's
+        ts = self.tree_sequence(indel=True)
+        motifs = {5: "AT", 12: "CAG"}
+        gig = indels.from_tree_sequence(ts, microsatellites=motifs)
+        loci = indels._microsatellite_loci(ts, motifs)
+        assert loci[0] == [(5, 2, 4), (19, 3, 3)]
+        assert loci[1] == [(5, 2, 2), (13, 3, 3)]
+        assert gig.haplotype(0)[15:18] == "AAA"
+        assert gig.haplotype(1)[11] == "A"
+        assert gig.haplotype(1)[13:22] == "CAGCAGCAG"
+        assert gig.sequence_length(1) == gig.sequence_length(0) - 4 - 2
+
+    def test_no_site_is_ordinary_sequence(self):
+        # A microsatellite at 15 has no site (it has no mutations), so is left as it is
+        ts = self.tree_sequence()
+        gig = indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG", 15: "GA"})
+        assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
+        assert indels._microsatellite_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})[0] == [(5, 2, 4), (19, 3, 3)]
+
+    def test_alleles_must_be_numbers(self):
+        ts = self.tree_sequence(indel=True)
+        with pytest.raises(ValueError, match="must be numbers of repeats"):
+            indels.from_tree_sequence(ts, microsatellites={8: "A"})
+
+    def test_site_positions_must_be_integers(self):
+        tables = self.tree_sequence().dump_tables()
+        tables.sites.add_row(position=7.5, ancestral_state="A")
+        tables.sort()
+        with pytest.raises(ValueError, match="Site positions must be integers"):
+            indels.from_tree_sequence(tables.tree_sequence(), microsatellites={5: "AT", 7: "AT"})

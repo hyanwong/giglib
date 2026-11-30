@@ -46,27 +46,30 @@ print("Known bases of genome 0:", gig.haplotype(0).replace("N", ""))
 A backward simulation gives a population with realistic variation at its microsatellites (and
 the ancestry that goes with it), which a forward simulation can continue, with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`, rather
-than starting from identical founders. With `return_loci=True`, the backward simulation also gives
-where the microsatellites are in each sample's genome, which the forward simulation needs:
+than starting from identical founders. It starts from the tree sequence that msprime simulates
+(from {func}`~giglib.tools.simulation.microsatellites_backward.microsatellites_tree_sequence`),
+given the microsatellites' positions and motifs (or just the lengths of their repeat units), and
+converts it itself:
 
 ```{code-cell}
+from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
-gig, sample_loci = sim_microsatellites_backward(
+ts = microsatellites_tree_sequence(
     10, 1000, loci,
     max_units=10, population_size=1e4, recombination_rate=1e-8, mutation_rate=1e-4,
-    random_seed=1, return_loci=True,
+    random_seed=1,
 )
-print("Genome 0's microsatellites, as (start, unit length, repeats):", sample_loci[0])
 forward = DTWF_microsatellite_sim([], mutation_rate=0.1, min_chain_length=100, max_gap=40)
-continued = forward.run_from(gig, sample_loci, 20, random_seed=1)
+continued = forward.run_from(ts, dict(loci), 20, random_seed=1)
 print("After 20 more generations, genome lengths:",
       sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
 ```
 
-The conversion from msprime's microsatellites is
-{func}`giglib.tools.indels.from_microsatellites`, which can also be used directly, e.g. with other
-microsatellite mutation models.
+The tree sequence can have other indels too (as sites whose alleles have gaps, see
+{ref}`sec_tools_indels`). The conversion is {func}`giglib.tools.indels.from_tree_sequence`, with
+its `microsatellites` option, which can also be used directly, e.g. with msprime's other
+microsatellite mutation models (`msprime.TPM` or `msprime.EL2`).
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.microsatellites_backward

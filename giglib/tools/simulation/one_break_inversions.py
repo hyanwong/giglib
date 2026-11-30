@@ -92,6 +92,15 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
                 )
             except KeyError:
                 assert ie.parent == self.grand_mrca
+        for m in self.tables.mutations:
+            output_tables.mutations.add_row(
+                node_map[m.node],
+                m.position,
+                m.derived_state,
+                chromosome=m.chromosome,
+                time=m.time,
+                metadata=m.metadata,
+            )
         # Shouldn't need to sort really, as gMRCA is oldest we could do as a check?
         # No need to make a copy here, as we have started with a new tables object
         return output_tables.graph()
