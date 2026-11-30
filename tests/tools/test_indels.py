@@ -548,11 +548,10 @@ class TestMicrosatellites:
         return tables.tree_sequence()
 
     def test_repeats_and_loci(self):
-        # The GIG's haplotypes have the repeats at the positions given by _microsatellite_loci
+        # The GIG's haplotypes have the repeats at the positions given by the loci
         ts = self.tree_sequence()
-        motifs = {5: "AT", 12: "CAG"}
-        gig = indels.from_tree_sequence(ts, microsatellites=motifs)
-        loci = indels._microsatellite_loci(ts, motifs)
+        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
         # Sample 0's first microsatellite has 4 repeats of AT (8 positions, for 1 position of
         # the tree sequence), so its second starts 7 positions later than in the tree sequence
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
@@ -567,16 +566,15 @@ class TestMicrosatellites:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: 2, 12: 3})
         assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
-        assert indels._microsatellite_loci(ts, {5: 2, 12: 3}) == indels._microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: 2, 12: 3})
+        assert loci == indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})[1]
 
     def test_with_an_indel(self):
         # Sample 1 has 2 repeats at 5 (so 4 fewer positions than sample 0) and a deletion of
         # 2 positions at 8, so its second microsatellite starts 6 positions earlier than
         # sample 0's
         ts = self.tree_sequence(indel=True)
-        motifs = {5: "AT", 12: "CAG"}
-        gig = indels.from_tree_sequence(ts, microsatellites=motifs)
-        loci = indels._microsatellite_loci(ts, motifs)
+        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
         assert loci[1] == [(5, 2, 2), (13, 3, 3)]
         assert gig.haplotype(0)[15:18] == "AAA"
@@ -589,7 +587,8 @@ class TestMicrosatellites:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG", 15: "GA"})
         assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
-        assert indels._microsatellite_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})[0] == [(5, 2, 4), (19, 3, 3)]
+        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
+        assert loci[0] == [(5, 2, 4), (19, 3, 3)]
 
     def test_alleles_must_be_numbers(self):
         ts = self.tree_sequence(indel=True)

@@ -300,6 +300,11 @@ def from_tree_sequence(ts, *, microsatellites=None):
     """
     if microsatellites:
         ts, _ = _expand_microsatellites(ts, microsatellites)
+    return _from_alignment_tree_sequence(ts)
+
+
+def _from_alignment_tree_sequence(ts):
+    # The conversion of from_tree_sequence(), once any microsatellites are written out
     _check_sites(ts)
     if int(ts.sequence_length) != ts.sequence_length:
         raise ValueError("The sequence length must be an integer")
@@ -802,15 +807,23 @@ def _expand_microsatellites(ts, microsatellites):
     return tables.tree_sequence(), expanded
 
 
-def _microsatellite_loci(ts, microsatellites):
+def _from_tree_sequence_with_microsatellite_loci(ts, microsatellites):
     """
-    Where the microsatellites of a tree sequence (see :func:`from_tree_sequence`) are in
-    each sample's genome, in the coordinates of the GIG it converts to (whose node IDs are
-    the same): for each sample node, its microsatellites in order, as a list of ``(start,
-    unit_length, num_units)`` tuples. A sample's position is its reference coordinate, less
-    the number of its gaps before it (including those of other indels).
+    As :func:`from_tree_sequence`, but also returns where the microsatellites are in each
+    sample's genome (see :func:`_microsatellite_loci`), expanding the tree sequence once
     """
     expanded_ts, expanded = _expand_microsatellites(ts, microsatellites)
+    return _from_alignment_tree_sequence(expanded_ts), _microsatellite_loci(expanded_ts, expanded)
+
+
+def _microsatellite_loci(expanded_ts, expanded):
+    """
+    Where the microsatellites are in each sample's genome, given the result of
+    :func:`_expand_microsatellites`, in the coordinates of the GIG it converts to (whose
+    node IDs are the same): for each sample node, its microsatellites in order, as a list
+    of ``(start, unit_length, num_units)`` tuples. A sample's position is its reference
+    coordinate, less the number of its gaps before it (including those of other indels).
+    """
     at_coordinate = {coordinate: (position, unit_length) for position, (coordinate, unit_length) in expanded.items()}
     samples = [int(u) for u in expanded_ts.samples()]
     gaps = dict.fromkeys(samples, 0)  # each sample's gaps so far

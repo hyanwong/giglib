@@ -144,8 +144,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
 
         if self.has_centromere:
             raise ValueError("Starting from a tree sequence doesn't support a centromere yet")
-        gig = indels.from_tree_sequence(ts, microsatellites=microsatellites)
-        loci = indels._microsatellite_loci(ts, microsatellites)
+        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, microsatellites)
         founders = [int(u) for u in gig.sample_nodes().ids]
         self.tables = gig.dump_tables()
         self.tables.time_units = "generations"
