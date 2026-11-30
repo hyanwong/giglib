@@ -141,10 +141,12 @@ def case_microsatellites_centromere(size):
 
     loci = [(x, 2, 10) for x in range(500, 10000, 1000)]
     generations = 20
-    simulators = []
+    latest = {}  # only the latest simulator, kept for the measurements of homology below
 
     def simulate():
-        # A fresh simulator each time, with the same seed, so each run is the same
+        # A fresh simulator each time, with the same seed, so each run is the same (the
+        # previous one is dropped first, so that --memory measures one simulation)
+        latest.clear()
         sim = DTWF_microsatellite_sim(
             loci,
             mutation_rate=0.01,
@@ -155,11 +157,11 @@ def case_microsatellites_centromere(size):
             centromere_mean_units=2,
         )
         sim.run(num_diploids=10, seq_lens=[10000], gens=generations, random_seed=1)
-        simulators.append(sim)
+        latest["simulator"] = sim
 
     seconds = common.best_time(simulate)
     yield {"variant": "simulation_per_generation", "size": size, "value": seconds / generations * 1e3}
-    sim = simulators[-1]
+    sim = latest["simulator"]
     sim.tables.validate()  # the last generation
     samples = [u for u, node in enumerate(sim.tables.nodes) if node.time == 0]
     pairs = [(samples[2 * i], samples[2 * i + 3]) for i in range(5)]
@@ -238,7 +240,7 @@ def case_tskit_comparison(size):
     (Each simulation is timed once per repeat, as it is slow.)
     """
     generations = 100
-    rows, results = [], {}
+    results = {}
     for variant in wright_fisher.VARIANTS:
         start = time.perf_counter()
         ts, seconds = wright_fisher.simulate(
@@ -246,18 +248,16 @@ def case_tskit_comparison(size):
         )
         total = time.perf_counter() - start
         results[variant] = ts
-        rows.append(
-            {
-                "variant": variant,
-                "size": size,
-                "value": total / generations * 1e3,
-                **{f"{part}_ms": value / generations * 1e3 for part, value in seconds.items()},
-            }
-        )
+        # Each row straight after its simulation, so that --memory measures that simulation
+        yield {
+            "variant": variant,
+            "size": size,
+            "value": total / generations * 1e3,
+            **{f"{part}_ms": value / generations * 1e3 for part, value in seconds.items()},
+        }
     for variant in wright_fisher.VARIANTS[1:]:
         if not wright_fisher.same_genealogy(results["tskit"], results[variant]):
             raise AssertionError(f"{variant} gives a different genealogy from tskit")
-    yield from rows
 
 
 def scaling_rows(size, population_size, generations):
