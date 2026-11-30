@@ -13,7 +13,9 @@ common ancestor. The homology itself is found by :meth:`giglib.Tables.find_homol
 - :func:`random_homologous_positions`: a random pair of homologous positions, e.g. for
   placing a crossover;
 - :func:`plot`: a dot plot of the homology between two genomes, coloured by the time to
-  the most recent common ancestor.
+  the most recent common ancestor;
+- :func:`plot_matrix`: the same as a matrix, with a cell for each pair of positions, which
+  shows homology at different levels as nested blocks.
 
 This module is experimental: see :ref:`sec_tools`. It provides *mechanism* (finding
 homology, and chaining it), not *policy* (e.g. where crossovers are allowed), which is up
@@ -379,6 +381,61 @@ def plot(
     ax.set_xlabel(f"position in genome {u}")
     ax.set_ylabel(f"position in genome {v}")
     ax.figure.colorbar(collection, ax=ax, label="TMRCA", shrink=0.8)
+    return ax
+
+
+def plot_matrix(tables, u, v, *, mode="all", u_chromosome=0, v_chromosome=0, time_cutoff=None, ax=None, cmap="viridis"):
+    """
+    Plot the homology between a chromosome of genome ``u`` and a chromosome of genome ``v``
+    as a matrix, with a cell for each pair of positions (``u`` horizontally, ``v``
+    vertically), coloured by the time to the most recent common ancestor (TMRCA) of the
+    pair, and left white if they aren't homologous. Unlike :func:`plot`, which draws a line
+    for each homologous segment, this shows every pair of positions, so homology at
+    different levels shows as nested blocks: e.g. recent allelic homology along the
+    diagonal, within blocks of older homology between copies made in earlier ancestors.
+    This is clearest when much of the homology is shared through old copies (e.g. when
+    everything descends from a single ancestral position), so by default all the homology
+    is shown (``mode="all"``). If ``u`` and ``v`` are the same genome, the diagonal is each
+    position's homology with itself, as in :func:`plot`. A matrix has a cell for every pair
+    of positions, so this is only practical for genomes of up to a few thousand positions.
+
+    This needs matplotlib, which is not a requirement of giglib itself.
+
+    :param giglib.Tables tables: The tables (which need the flags required by
+        :meth:`~giglib.Tables.find_homology`)
+    :param int u: The first genome (node ID)
+    :param int v: The second genome (node ID)
+    :param str mode: Which homology to show: the ``mode`` of
+        :meth:`~giglib.Tables.find_homology` (default ``"all"``)
+    :param int u_chromosome: The chromosome of ``u`` (default 0)
+    :param int v_chromosome: The chromosome of ``v`` (default 0)
+    :param float time_cutoff: If given, only show homology with a TMRCA at most this old
+    :param ax: The matplotlib axes to draw on (default: a new figure)
+    :param str cmap: The matplotlib colour map for the TMRCA (default ``"viridis"``, so
+        that more recent homology is darker)
+    :return: The axes
+    """
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    homology = tables.find_homology(
+        u, v, mode=mode, u_chromosome=u_chromosome, v_chromosome=v_chromosome, time_cutoff=time_cutoff
+    )
+    node_times = tables.nodes.time
+    tmrca = np.full((_known_length(tables, v, v_chromosome), _known_length(tables, u, u_chromosome)), np.nan)
+    for h in homology:
+        for x in range(h.u.left, h.u.right):
+            y = h.map.position(x)
+            tmrca[y, x] = np.fmin(tmrca[y, x], node_times[h.mrca])  # the most recent, if reported twice
+    if u == v and u_chromosome == v_chromosome and (time_cutoff is None or node_times[u] <= time_cutoff):
+        # Each position's trivial homology with itself, which find_homology leaves out
+        np.fill_diagonal(tmrca, node_times[u])
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 6))
+    image = ax.imshow(tmrca, origin="lower", cmap=cmap, interpolation="nearest")
+    ax.set_xlabel(f"position in genome {u}")
+    ax.set_ylabel(f"position in genome {v}")
+    ax.figure.colorbar(image, ax=ax, label="TMRCA", shrink=0.8)
     return ax
 
 

@@ -8,7 +8,10 @@ trace back to the same position in a common ancestor) found by
 {ref}`homology design note <sec_design_homology>`. It can join homology into *chains*, which distinguish allelic
 homology (long chains, even across many small differences in length, e.g. at microsatellites)
 from non-allelic homology (e.g. between copies of a transposable element), pick a random pair
-of homologous positions (e.g. for a crossover), and plot the homology between two genomes.
+of homologous positions (e.g. for a crossover), and plot the homology between two genomes, as a
+dot plot, or as a matrix of the times to the most recent common ancestor of every pair of positions
+(which shows homology at different levels as nested blocks, see the
+{ref}`homology design note <sec_design_homology>`).
 
 ```{eval-rst}
 .. automodule:: giglib.tools.homology
