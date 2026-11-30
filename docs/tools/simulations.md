@@ -50,7 +50,13 @@ faster backward in time: simulate the genealogy, e.g. with msprime, add the inde
 mutations, and convert the resulting tree sequence with the
 {ref}`indels tool <sec_tools_indels>`. This only gives changes that fit in a multiple
 sequence alignment (substitutions, insertions and deletions, including changes in the
-number of repeats at microsatellites), not other structural variants, which need the
-forward-time simulators. The
+number of repeats at microsatellites). The
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_backward>` works this way,
 and a backward-time simulator of SNP-like indels is planned ({issue}`216`).
+
+Other structural variants (e.g. inversions, duplications, copies of TEs) can also be laid on a
+backward genealogy, if crossovers never happen within or next to them, so that they don't affect
+the genealogy, as in [MSpangepop](https://github.com/inrae/MSpangepop) (see
+{ref}`sec_design_recombination_colinear`). Interactions between structural variants and
+recombination, such as unequal crossing-over, or the suppression of crossovers within heterozygous
+inversions, need the forward-time simulators.

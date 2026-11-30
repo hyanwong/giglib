@@ -494,6 +494,36 @@ choices uses the same weights, so is still exact.
   and gene conversion, rather than meiotic crossovers. So a centromere could be cold for crossovers
   but allow gene conversion, at its own rate, as in the example of transposable elements above.
 
+(sec_design_recombination_colinear)=
+
+### A restricted case: crossovers only where genomes are colinear
+
+If the map is zero within, and next to, every region whose structure varies between genomes,
+crossovers only happen where all genomes are colinear. Every crossover is then at a position that
+all genomes share, so a single shared coordinate (e.g. the founding reference's) is enough to
+describe where it happened, and **the genealogy doesn't depend on the structural variants**. So it
+can be simulated *backward* in time, e.g. with msprime, in the shared coordinate, and the structural
+variants laid on its branches afterwards. This is what
+[MSpangepop](https://github.com/inrae/MSpangepop) does: a tskit genealogy, plus deviations from it.
+
+This is wider than the case of indels that fit in an alignment (see
+{ref}`backward-time simulators <sec_tools_simulation>`): inversions, duplications and copies of TEs
+can all be laid on a backward genealogy, as long as no crossover happens within or next to them.
+But it leaves out the interactions that make structural variation interesting for recombination:
+crossovers within heterozygous inversions, unequal crossing-over, and ectopic exchange between
+copies of a TE, which need forward simulation. And for rearrangements between chromosomes (e.g. a
+translocation), crossovers in colinear regions near them can still give unbalanced products, which a
+backward overlay ignores, so it is only an approximation there.
+
+So it is a useful restricted test case:
+
+- **A generator of large graphs:** a backward simulator in this case can make graphs of tens of
+  thousands of genomes, with realistic structural variation, quickly, e.g. to test building and
+  querying the {ref}`homology index <sec_design_homology_index>` at scale.
+- **A check on forward simulators:** a forward simulation with a map that is zero within structural
+  variants should agree, statistically, with the backward one (e.g. in the frequencies of structural
+  variants, and how far linkage extends).
+
 ## Some cases
 
 | Case | Homology between `u` and `v` | Effect |
