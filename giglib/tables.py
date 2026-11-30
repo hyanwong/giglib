@@ -2509,12 +2509,14 @@ class Tables:
                 from_parent = to_parent.inverse()
                 for (out, out_chromosome, to_out), intervals in passing_up.get(ie.child_chromosome, {}).items():
                     parent_key = (out, out_chromosome, from_parent.then(to_out))
-                    for left, right in intervals:
+                    # Only the intervals that the iedge overlaps, found by bisection: a node
+                    # can have many iedges and many intervals (both growing with the genome
+                    # length), so comparing each iedge with every interval would be quadratic
+                    for left, right in interval_sets.overlapping(intervals, ie.child_left, ie.child_right):
                         # The part of this interval that the iedge passes to the parent
                         left, right = max(left, ie.child_left), min(right, ie.child_right)
-                        if left < right:
-                            ends = to_parent.interval(left, right)
-                            material[ie.parent][ie.parent_chromosome][parent_key].append((min(ends), max(ends)))
+                        ends = to_parent.interval(left, right)
+                        material[ie.parent][ie.parent_chromosome][parent_key].append((min(ends), max(ends)))
 
         iedges = IEdgeTable()
         for row in iedge_rows:
