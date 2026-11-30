@@ -41,6 +41,33 @@ print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_node
 print("Known bases of genome 0:", gig.haplotype(0).replace("N", ""))
 ```
 
+## Continuing forward in time
+
+A backward simulation gives a population with realistic variation at its microsatellites (and
+the ancestry that goes with it), which a forward simulation can continue, with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`, rather
+than starting from identical founders. With `return_loci=True`, the backward simulation also gives
+where the microsatellites are in each sample's genome, which the forward simulation needs:
+
+```{code-cell}
+from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+gig, sample_loci = sim_microsatellites_backward(
+    10, 1000, loci,
+    max_units=10, population_size=1e4, recombination_rate=1e-8, mutation_rate=1e-4,
+    random_seed=1, return_loci=True,
+)
+print("Genome 0's microsatellites, as (start, unit length, repeats):", sample_loci[0])
+forward = DTWF_microsatellite_sim([], mutation_rate=0.1, min_chain_length=100, max_gap=40)
+continued = forward.run_from(gig, sample_loci, 20, random_seed=1)
+print("After 20 more generations, genome lengths:",
+      sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
+```
+
+The conversion from msprime's microsatellites is
+{func}`giglib.tools.indels.from_microsatellites`, which can also be used directly, e.g. with other
+microsatellite mutation models.
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.microsatellites_backward
   :members:

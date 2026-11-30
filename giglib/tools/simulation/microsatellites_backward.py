@@ -17,6 +17,7 @@ def sim_microsatellites_backward(
     mutation_rate,
     model=None,
     random_seed=None,
+    return_loci=False,
 ):
     """
     Simulate microsatellites backward in time, and return the result as a GIG (see
@@ -29,6 +30,12 @@ def sim_microsatellites_backward(
     gaps (e.g. ``ATATAT----`` for 3 repeats of ``AT``, with room for 5), so that
     :func:`giglib.tools.indels.from_tree_sequence` converts them into changes in the
     coordinates of the genomes. Positions outside the microsatellites have unknown states.
+
+    The conversion is done by :func:`giglib.tools.indels.from_microsatellites`. With
+    ``return_loci``, where the microsatellites are in each sample's genome is also returned
+    (see :func:`giglib.tools.indels.microsatellite_loci`), e.g. to continue the population
+    forward in time with
+    :meth:`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`.
 
     Unlike in
     :class:`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`,
@@ -50,7 +57,10 @@ def sim_microsatellites_backward(
     :param model: The ancestry model, passed to ``msprime.sim_ancestry`` (default:
         the coalescent)
     :param int random_seed: The random seed
-    :return: A GIG
+    :param bool return_loci: If True, also return where the microsatellites are in each
+        sample's genome
+    :return: A GIG, or (if ``return_loci``) a tuple of a GIG and, for each sample node, its
+        microsatellites in order, as a list of ``(start, unit_length, num_units)`` tuples
     :rtype: giglib.Graph
     """
     import msprime
@@ -82,49 +92,18 @@ def sim_microsatellites_backward(
         ts, rate=msprime.RateMap(position=breaks, rate=rates), model=model, random_seed=mutation_seed
     )
 
-    # Give each locus room for max_units repeats, by shifting the positions after it: a
-    # position moves right by the extra room (span - 1) of every locus before it
-    motifs = dict(loci)
-    span = {position: len(motif) * max_units for position, motif in loci}
-    shift_after = np.cumsum([0] + [span[p] - 1 for p in positions])  # the shift after the first i loci
-    sorted_positions = np.array(positions)  # (made once, rather than by every searchsorted call)
-
-    def new_position(x):
-        # x can be a position or an array of them: searchsorted gives the number of
-        # loci before each
-        return x + shift_after[np.searchsorted(sorted_positions, x)]
-
-    def allele(position, num_units):
-        repeats = motifs[position] * int(num_units)
-        return repeats + "-" * (span[position] - len(repeats))
-
-    tables = ts.dump_tables()
-    tables.sequence_length = int(new_position(sequence_length))
-    edges = tables.edges
-    edges.set_columns(
-        left=new_position(edges.left),
-        right=new_position(edges.right),
-        parent=edges.parent,
-        child=edges.child,
-    )
-    tables.sites.clear()
-    tables.mutations.clear()
-    for site in ts.sites():
-        position = int(site.position)
-        tables.sites.add_row(
-            position=int(new_position(position)), ancestral_state=allele(position, site.ancestral_state)
-        )
-        for m in site.mutations:
-            tables.mutations.add_row(
-                site=site.id, node=m.node, derived_state=allele(position, m.derived_state), parent=m.parent, time=m.time
-            )
     # msprime only makes sites where there are mutations: a locus with none still needs
     # its (ancestral) number of repeats, from the model's root distribution
+    tables = ts.dump_tables()
     mutated = {int(site.position) for site in ts.sites()}
     for position in positions:
         if position not in mutated:
             num_units = rng.choice(model.alleles, p=model.root_distribution)
-            tables.sites.add_row(position=int(new_position(position)), ancestral_state=allele(position, num_units))
+            tables.sites.add_row(position=position, ancestral_state=str(num_units))
     tables.sort()
-    tables.build_index()
-    return indels.from_tree_sequence(tables.tree_sequence())
+    ts = tables.tree_sequence()
+    motifs = dict(loci)
+    gig = indels.from_microsatellites(ts, motifs, max_units=max_units)
+    if return_loci:
+        return gig, indels.microsatellite_loci(ts, motifs)
+    return gig

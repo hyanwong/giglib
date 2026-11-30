@@ -3,6 +3,8 @@ A forward-time simulator with microsatellites (and optionally a centromere), whi
 crossovers using chains of homology (see :mod:`giglib.tools.homology`).
 """
 
+import numpy as np
+
 from giglib.tools import recombination
 
 from .one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
@@ -107,6 +109,52 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 # In order along the genome
                 self.loci[u] = sorted([[i, *locus] for i, locus in enumerate(self.founder_loci)], key=lambda x: x[1])
         return pop
+
+    def run_from(self, gig, loci, gens, *, num_diploids=None, random_seed=None):
+        """
+        Continue a population given as a GIG forward in time, for ``gens`` generations,
+        rather than starting from identical founders (as ``run()`` does). For example, the
+        population can come from
+        :func:`~giglib.tools.simulation.microsatellites_backward.sim_microsatellites_backward`
+        (with ``return_loci=True``), to start with realistic variation at the
+        microsatellites, and the ancestry that it implies. The GIG's samples, in pairs of
+        consecutive IDs, are the diploid founders, and their ancestry in the GIG is kept, so
+        homology between the founders is found through it. The microsatellite loci given to
+        the constructor are ignored: each founder's microsatellites are given by ``loci``,
+        in the same order in every founder. A centromere isn't supported yet.
+
+        :param giglib.Graph gig: The population to start from
+        :param dict loci: For each sample node of ``gig``, its microsatellites in order, as
+            a list of ``(start, unit_length, num_units)`` tuples (e.g. from
+            :func:`giglib.tools.indels.microsatellite_loci`)
+        :param int gens: The number of generations to simulate
+        :param int num_diploids: The number of diploids in each generation (default: the
+            number of founders)
+        :param int random_seed: The random seed
+        :return: A GIG, of the founders' ancestry and the simulated generations
+        :rtype: giglib.Graph
+        """
+        if self.has_centromere:
+            raise ValueError("Starting from a GIG doesn't support a centromere yet")
+        founders = [int(u) for u in gig.sample_nodes().ids]
+        if len(founders) % 2 != 0:
+            raise ValueError("The GIG must have an even number of samples, to pair into diploids")
+        if set(loci) != set(founders):
+            raise ValueError("loci must give the microsatellites of every sample, and only those")
+        if len({len(founder_loci) for founder_loci in loci.values()}) != 1:
+            raise ValueError("Every founder must have the same number of microsatellites")
+        self.tables = gig.dump_tables()
+        self.tables.time_units = "generations"
+        self.rng = np.random.default_rng(random_seed)
+        self.grand_mrca = None  # the founders' ancestry is in the GIG
+        self.pop = {}
+        for first, second in zip(founders[::2], founders[1::2]):
+            self.pop[self.tables.individuals.add_row()] = (first, second)
+        self.loci = {u: [[i, *locus] for i, locus in enumerate(loci[u])] for u in founders}
+        self.founder_loci = [tuple(locus) for locus in loci[founders[0]]]
+        if num_diploids is None:
+            num_diploids = len(self.pop)
+        return self.run_more(num_diploids, gens)
 
     def add_founder_iedges(self, u, chromosome, length):
         """

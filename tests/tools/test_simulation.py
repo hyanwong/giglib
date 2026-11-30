@@ -661,6 +661,50 @@ class TestMicrosatellitesBackward:
                 2, 1000, loci, max_units=5, population_size=100, recombination_rate=0, mutation_rate=0
             )
 
+    def test_loci_of_each_sample(self):
+        # Each sample's microsatellites are where return_loci says, with its repeats there
+        gig, loci = self.simulate(mutation_rate=1e-3, return_loci=True)
+        assert set(loci) == {int(u) for u in gig.sample_nodes().ids}
+        for u, sample_loci in loci.items():
+            haplotype = gig.haplotype(u)
+            assert [n for _, _, n in sample_loci] == self.repeats(gig, u)
+            for (start, unit_length, num_units), (_, motif) in zip(sample_loci, self.loci):
+                assert unit_length == len(motif)
+                assert haplotype[start : start + unit_length * num_units] == motif * num_units
+
+    def test_continued_forward(self):
+        # A population simulated backward, continued forward: microsatellites still change
+        # only in length, and the founders' ancestry is kept
+        gig, loci = self.simulate(mutation_rate=1e-3, return_loci=True)
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        result = sim.run_from(gig, loci, 5, random_seed=1)
+        assert len(result.nodes) == len(gig.nodes) + 5 * len(gig.sample_nodes())
+        for u in result.sample_nodes().ids:
+            sample_loci = sim.loci[u]
+            expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sample_loci)
+            assert result.sequence_length(u) == expected
+        # Every child of the forward simulation inherits from both genomes of its parent
+        times = result.tables.nodes.time
+        children = [u for u in range(len(result.nodes)) if times[u] < 5]
+        assert all(len({ie.parent for ie in result.iedges_for_child(u)}) == 2 for u in children)
+
+    def test_continued_forward_needs_pairs(self):
+        gig, loci = sim_microsatellites_backward(
+            3,
+            1000,
+            self.loci,
+            max_units=5,
+            population_size=100,
+            recombination_rate=0,
+            mutation_rate=0,
+            random_seed=1,
+            return_loci=True,
+        )
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        del loci[0]
+        with pytest.raises(ValueError, match="every sample"):
+            sim.run_from(gig, loci, 1)
+
 
 # For the single-origin simulator with crossovers: selection makes genomes long enough for
 # chains of homology in which to place crossovers

@@ -530,3 +530,38 @@ class TestErrors:
         tables.sort()
         with pytest.raises(ValueError, match="crosses a tree boundary"):
             indels.from_tree_sequence(tables.tree_sequence())
+
+
+class TestFromMicrosatellites:
+    def test_repeats_and_loci(self):
+        # Two loci with known numbers of repeats in each sample: the GIG's haplotypes have
+        # them at the positions given by microsatellite_loci
+        ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
+        tables = ts.dump_tables()
+        tables.sites.add_row(position=5, ancestral_state="2")
+        tables.sites.add_row(position=12, ancestral_state="3")
+        tables.mutations.add_row(site=0, node=0, derived_state="4")
+        tables.sort()
+        ts = tables.tree_sequence()
+        motifs = {5: "AT", 12: "CAG"}
+        gig = indels.from_microsatellites(ts, motifs, max_units=5)
+        loci = indels.microsatellite_loci(ts, motifs)
+        # Sample 0's first locus has 4 repeats of AT (8 positions, for 1 position of the tree
+        # sequence), so its second starts 7 positions later than in the tree sequence
+        assert loci[0] == [(5, 2, 4), (19, 3, 3)]
+        for u, sample_loci in loci.items():
+            for (start, unit_length, num_units), motif in zip(sample_loci, ["AT", "CAG"]):
+                assert gig.haplotype(u)[start : start + unit_length * num_units] == motif * num_units
+            assert gig.sequence_length(u) == 20 - 2 + sum(unit * n for _, unit, n in sample_loci)
+
+    def test_needs_a_site_at_each_locus(self):
+        ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
+        with pytest.raises(ValueError, match="one site at each microsatellite"):
+            indels.from_microsatellites(ts, {5: "AT"}, max_units=5)
+
+    def test_too_many_repeats(self):
+        ts = msprime.sim_ancestry(2, sequence_length=20, population_size=100, random_seed=1)
+        tables = ts.dump_tables()
+        tables.sites.add_row(position=5, ancestral_state="6")
+        with pytest.raises(ValueError, match="More than max_units"):
+            indels.from_microsatellites(tables.tree_sequence(), {5: "AT"}, max_units=5)
