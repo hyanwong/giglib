@@ -29,8 +29,8 @@ indexes), {ref}`sec_design_mutations` (reference sequences).
   kept ancestors, where the kept ancestors are the duplication nodes and the ends of lineages, so
   that ordinary coalescences are bypassed. It doesn't give MRCAs or times, and tracing the graph
   stays the reference, and the fallback.
-- **It tells allelic from paralogous homology:** two positions are the same copy if they reach the
-  same position of the first kept ancestor that they share. Duplication nodes are found from the
+- **It tells allelic from paralogous homology:** two homologous positions are the same copy if they
+  reach the same position of the first kept ancestor that they share. Duplication nodes are found from the
   graph, as nodes whose map to their kept ancestors isn't one-to-one.
 - **It is built from the oldest node down,** composing each node's iedges with its parents' maps,
   which is also how it is kept up to date in a forward simulation, as each child is born: so each
@@ -156,10 +156,12 @@ To find whether position `x` of `u` and position `y` of `v` are the same copy, w
    through everything in between (splits, and nodes with a single lineage).
 2. **Kept ancestors map up in turn,** to theirs, so the index is a forest of maps between kept
    nodes (like a heavily simplified graph), not a single map to the roots.
-3. **Lift `x` and `y` up their chains of kept ancestors, to the first that they share.** If they
-   reach the same position of it, they are the same copy; if different positions, they are
-   different copies of a duplication at that node; if they share no kept ancestor, they aren't
-   homologous.
+3. **Lift `x` and `y` up their chains of kept ancestors.** They are homologous if their chains
+   reach the same position of some kept ancestor, and not otherwise. If so, they are the same copy
+   if they reach the same position of the *first* kept ancestor that they share, and different
+   copies (paralogous) if they reach different positions of it, which then meet further up. (Reaching
+   different positions of a shared kept ancestor doesn't on its own make two positions paralogous:
+   unrelated positions of a genome pass through the same kept ancestors.)
 
 This is why **duplication nodes are kept even where they are splits.** If D has two descendants
 that each inherit both copies, D is also a split. If the index bypassed it there, the first kept
@@ -240,6 +242,13 @@ With the splits bypassed, the index doesn't give the MRCA or the TMRCA of alleli
 can't serve {meth}`~giglib.Tables.find_homology`, which reports them. Queries that need times use
 the iedges (after simplifying, which is the right speed-up for them: see the findings in
 `evaluation/README.md`). Mutations are unaffected: they stay above their nodes in the real graph.
+
+**"The same copy" is relative to duplication nodes, not to how closely related genomes are.** For
+example, an allopolyploid hybrid inherits one genome from each of two species, which are homologous
+through their common ancestor, so the hybrid is a duplication node, and its two subgenomes are
+different copies. Compared with a genome of one of the parental species, both subgenomes are the
+same copy (as for any copy-number difference), although the subgenome from that species is
+genealogically much closer. Telling them apart needs times, as below; so does introgression.
 
 **Two levels.** Queries that need times can still use the index first: it finds the candidate
 homologous regions (e.g. the copies of a window in the other genome), and the graph is consulted
@@ -510,6 +519,11 @@ Checks of correctness, which complement each other:
   homologous, so this check is trivial there.
 - **The same copies:** without recombination, whether two positions are the same copy agrees
   with the reference found by tracing their lineages until they meet (see "How a query works").
+- **Small deterministic cases,** each with a known answer from how it is built: a TE copied to
+  another chromosome, a duplication of a duplication, autopolyploidy, allopolyploidy, a duplication
+  whose original copy is deleted, and a chromosome fusion (all of which an emulation of the index
+  passes), and unrelated positions passing through the same kept ancestor (which caught an error in
+  an earlier statement of the query rule, above).
 
 Both were checked with a simple emulation of the index (built as children are born, from the
 full iedges): the homologous pairs agreed exactly with `mode="all"` for 10 sets of random tables
