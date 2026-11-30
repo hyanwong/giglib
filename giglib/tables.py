@@ -2716,7 +2716,8 @@ class Tables:
             if node_times[node] > reported["time"]:
                 for found, pending in zip(reported["found"], reported["pending"]):
                     for chromosome, intervals in pending.items():
-                        found[chromosome] = interval_sets.union(found.get(chromosome, []), intervals)
+                        for left, right in intervals:
+                            interval_sets.add(found.setdefault(chromosome, []), left, right)
                     pending.clear()
                 reported["time"] = node_times[node]
                 # In mode "closest_homologues", a pair is only reported if this is the
@@ -2729,7 +2730,10 @@ class Tables:
                     mode == "closest_homologues_of_u" and (u_chromosome is not None or u_visited)
                 ):
                     sides = 2 if mode == "closest_homologues" else 1
-                    traced = [(u_dict, v_dict), *stack.values()]
+                    # Lazily, so that checking stops at the first node with a position that
+                    # hasn't found homology (usually the current one), without listing the
+                    # whole stack, which grows with the genome
+                    traced = itertools.chain([(u_dict, v_dict)], stack.values())
                     if not any(self._has_unfound(dicts[:sides], reported["found"][:sides]) for dicts in traced):
                         break
             # The chromosomes of u (or v) are found from the iedges above it, but it can
@@ -2839,13 +2843,14 @@ class Tables:
             key = (u_to_v, u_chr, v_chr)
             already = reported["all"].get(key, [])
             new = interval_sets.subtract(here, already)
-            reported["all"][key] = interval_sets.union(already, new)
+            for left, right in new:
+                interval_sets.add(reported["all"].setdefault(key, []), left, right)
         elif mode == "closest_homologues_of_u":
             # The positions of u with no homology at a more recent time
             (u_found, _), (u_pending, _) = reported["found"], reported["pending"]
             new = interval_sets.subtract(here, u_found.get(u_chr, []))
             for left, right in new:
-                u_pending[u_chr] = interval_sets.union(u_pending.get(u_chr, []), [(left, right)])
+                interval_sets.add(u_pending.setdefault(u_chr, []), left, right)
         elif mode == "closest_homologues":
             (u_found, v_found), (u_pending, v_pending) = reported["found"], reported["pending"]
             # The positions of u, and those (in u's coordinates) whose homologues in v,
@@ -2857,9 +2862,9 @@ class Tables:
                 ends = v_to_u.interval(left, right)
                 new = interval_sets.union(new, [(min(ends), max(ends))])
             for left, right in new:
-                u_pending[u_chr] = interval_sets.union(u_pending.get(u_chr, []), [(left, right)])
+                interval_sets.add(u_pending.setdefault(u_chr, []), left, right)
                 ends = u_to_v.interval(left, right)
-                v_pending[v_chr] = interval_sets.union(v_pending.get(v_chr, []), [(min(ends), max(ends))])
+                interval_sets.add(v_pending.setdefault(v_chr, []), min(ends), max(ends))
         else:
             new = here
         for left, right in new:
