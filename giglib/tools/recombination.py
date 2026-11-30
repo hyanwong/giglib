@@ -49,6 +49,10 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :rtype: list(tuple)
     """
     blocks = homology.homology_blocks(tables, u, v)
+    # Sorted once, so that each block is only compared with the excluded regions that
+    # overlap it (found by bisection), rather than all of them
+    u_excluded = intervals.normalise(u_excluded)
+    v_excluded = intervals.normalise(v_excluded)
     allowed = []
     for chain in homology.chains(blocks, max_gap=max_gap):
         if homology.chain_length(chain) < min_chain_length:
@@ -57,8 +61,12 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
             if block.is_reversed:
                 continue
             offset = block.map.offset  # not reversed, so v's position is u's plus the offset
-            # The excluded regions of v, in u's coordinates
-            excluded = [*u_excluded, *[(left - offset, right - offset) for left, right in v_excluded]]
+            # The excluded regions of u and of v (in u's coordinates) that overlap the block
+            excluded = intervals.overlapping(u_excluded, block.u_left, block.u_right)
+            excluded += [
+                (left - offset, right - offset)
+                for left, right in intervals.overlapping(v_excluded, block.u_left + offset, block.u_right + offset)
+            ]
             for left, right in intervals.subtract([(block.u_left, block.u_right)], intervals.normalise(excluded)):
                 allowed.append((left, right, offset))
     return allowed
