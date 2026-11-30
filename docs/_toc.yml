@@ -28,6 +28,7 @@ chapters:
 - file: design
   sections:
   - file: design/storage
+  - file: design/performance
   - file: design/homology
   - file: design/recombination
   - file: design/simplification
