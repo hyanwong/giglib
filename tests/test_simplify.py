@@ -179,10 +179,11 @@ class TestWithoutStructuralVariants:
         samples = gig.sample_nodes(time=0).ids
         tables = gig.tables.copy()
         node_map = tables.simplify(samples)
-        ts, ts_node_map = gig.to_tree_sequence().simplify(
+        # The founders' common ancestor (at time +inf) is an input root, kept by both
+        ts, ts_node_map = gig.to_tree_sequence(infinite_time=11).simplify(
             samples, filter_individuals=False, keep_input_roots=True, map_nodes=True
         )
-        ours = tables.graph().to_tree_sequence().dump_tables()
+        ours = tables.graph().to_tree_sequence(infinite_time=11).dump_tables()
         expected = ts.dump_tables()
         ours.edges.squash()
         expected.edges.squash()

@@ -23,8 +23,9 @@ relative to each other), the simulator picks another position, so it never recom
 an inversion. After 20 tries without finding positions in the same orientation, it raises an
 error.
 
-To give the first generation a common ancestor, the simulator adds a temporary root at an
-infinite time, which it removes at the end.
+The first generation has a common ancestor, at time +inf, through which its genomes are
+homologous (see {ref}`sec_tools_simulation`), so converting the result to a tree sequence needs
+a finite time for it.
 
 ```{code-cell}
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
@@ -32,7 +33,7 @@ from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_i
 simulator = DTWF_one_break_no_rec_inversions_slow_sim()
 gig = simulator.run(num_diploids=10, seq_lens=[100], gens=5, random_seed=1)
 print(f"{len(gig.nodes)} nodes and {len(gig.iedges)} iedges")
-print(f"As a tree sequence, this has {gig.to_tree_sequence().num_trees} trees")
+print(f"As a tree sequence, this has {gig.to_tree_sequence(infinite_time=6).num_trees} trees")
 ```
 
 ```{eval-rst}

@@ -363,6 +363,19 @@ def tables_with_insertion():
 
 
 class TestToTreeSequence:
+    def test_infinite_time(self):
+        # A root at time +inf needs a finite time in the tree sequence
+        tables = gigl.Tables()
+        root = tables.nodes.add_row(time=np.inf)
+        for _ in range(2):
+            u = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+            tables.iedges.add_row(u, root, child_left=0, child_right=10)
+        tables.sort()
+        gig = tables.graph()
+        with pytest.raises(ValueError, match="infinite_time"):
+            indels.to_tree_sequence(gig)
+        assert list(indels.to_tree_sequence(gig, infinite_time=1).nodes_time) == [1, 0, 0]
+
     @pytest.mark.parametrize("seed", range(1, 11))
     def test_no_indels_round_trip_exactly(self, seed):
         # The reference coordinates are the tree sequence's, including where a node is the

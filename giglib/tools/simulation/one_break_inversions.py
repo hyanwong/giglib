@@ -60,50 +60,21 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
             parent_chromosome=chromosome,
         )
 
-    def tables_to_gig_without_grand_mrca(self):
-        # Remove the grand MRCA node at time np.inf, plus all edges to it.
-        # This requires a bit rearrangement to the tables, so we make a set of
-        # new ones. We also mark only the most recent generation as samples.
-        output_tables = gigl.Tables()
-        output_tables.time_units = self.tables.time_units
-        node_map = {}
-        for individual in self.tables.individuals:
-            # No need to change the individuals: the grand MRCA has no associated
-            # individuals, and the existing individuals do not reference node IDs
-            output_tables.individuals.append(individual)
-        for i, node in enumerate(self.tables.nodes):
-            if np.isfinite(node.time):
-                if node.time != 0:
-                    flags = node.flags & ~gigl.NODE_IS_SAMPLE
-                else:
-                    flags = node.flags | gigl.NODE_IS_SAMPLE
-                node_map[i] = output_tables.nodes.add_row(time=node.time, flags=flags, individual=node.individual)
-        for ie in self.tables.iedges:
-            try:
-                output_tables.iedges.add_row(
-                    node_map[ie.child],
-                    node_map[ie.parent],
-                    child_left=ie.child_left,
-                    child_right=ie.child_right,
-                    parent_left=ie.parent_left,
-                    parent_right=ie.parent_right,
-                    child_chromosome=ie.child_chromosome,
-                    parent_chromosome=ie.parent_chromosome,
-                )
-            except KeyError:
-                assert ie.parent == self.grand_mrca
-        for m in self.tables.mutations:
-            output_tables.mutations.add_row(
-                node_map[m.node],
-                m.position,
-                m.derived_state,
-                chromosome=m.chromosome,
-                time=m.time,
-                metadata=m.metadata,
-            )
-        # Shouldn't need to sort really, as gMRCA is oldest we could do as a check?
-        # No need to make a copy here, as we have started with a new tables object
-        return output_tables.graph()
+    def output_graph(self):
+        """
+        The simulated GIG, in which only the last generation (at time 0) is flagged as
+        samples. Node IDs are those of the simulation's tables, which include the founders'
+        common ancestor (the grand MRCA, at time +inf): the founders are homologous through
+        it, as during the simulation.
+        """
+        tables = self.tables.copy()
+        nodes = tables.nodes
+        for u, node in enumerate(nodes):
+            if node.time == 0:
+                nodes[u] = node._replace(flags=node.flags | gigl.NODE_IS_SAMPLE)
+            else:
+                nodes[u] = node._replace(flags=node.flags & ~gigl.NODE_IS_SAMPLE)
+        return tables.graph()
 
     def run(
         self,
@@ -143,7 +114,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         while gens > 0:
             gens -= 1
             self.new_population(gens, size=num_diploids[-gens - 1], node_flags=further_node_flags)
-        return self.tables_to_gig_without_grand_mrca()
+        return self.output_graph()
 
     def run_more(self, num_diploids, gens, random_seed=None):
         """
@@ -160,7 +131,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         while gens > 0:
             gens -= 1
             self.new_population(gens, size=num_diploids[-gens - 1])
-        return self.tables_to_gig_without_grand_mrca()
+        return self.output_graph()
 
     def find_comparable_points(self, tables, parent_nodes, parent_chroms):
         """

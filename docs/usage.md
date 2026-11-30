@@ -206,6 +206,13 @@ compatibility with _tskit_. In particular:
   This allows use of the GIG structure during generation of the tables, without having the substantial
   overhead of continually having to freeze them into an immutable graph. This makes forward simulation
   feasible. See {ref}`sec_validation`.
+- **Infinite node times** A node can be at time +inf: a root of unknown age, older than every
+  other node, e.g. a common ancestor of a simulation's founders, through which they are
+  homologous. A tree sequence can't have one, so `to_tree_sequence()` needs a finite time for it
+  (`infinite_time`).
+- **Replacing rows** As in _tskit_, a node can be changed by replacing its row, e.g.
+  `tables.nodes[u] = tables.nodes[u]._replace(flags=0)` (using the `_replace()` method of the
+  named tuple, where _tskit_ has `replace()`).
 - **Mutations, but no sites** Each mutation records its position in the coordinates of the node it
   lies above, so there is no sites table, and ancestral states are given by mutations above roots
   (see {ref}`sec_usage_mutations` below).
@@ -324,7 +331,8 @@ Some details to be aware of:
 
 - **Converting to _tskit_** `gig.to_tree_sequence()` only works for GIGs without rearrangements,
   on a single chromosome, where all roots at each site agree on the ancestral state. It is mainly
-  intended for testing.
+  intended for testing. Nodes at time +inf need a finite time in a tree sequence, given by
+  `infinite_time`.
 
 For the full design, and the reasons behind it, see {ref}`sec_design_mutations`.
 

@@ -80,7 +80,14 @@ class tskit_DTWF_simulator:
             edges.add_row(left=breakpt, right=L, child=child, parent=rgt_parent)
 
     def initialise_population(self, time, size) -> dict[int, tuple[int, int]]:
-        return dict(self.make_diploid(time) for _ in range(size))
+        # The founders' common ancestor, as in the GIG simulator, whose grand MRCA is at
+        # time +inf (so compare with its tree sequence with infinite_time=time + 1)
+        root = self.tables.nodes.add_row(time=time + 1)
+        pop = dict(self.make_diploid(time) for _ in range(size))
+        for genomes in pop.values():
+            for u in genomes:
+                self.tables.edges.add_row(left=0, right=self.tables.sequence_length, child=u, parent=root)
+        return pop
 
     def __init__(self, sequence_length):
         self.tables = tskit.TableCollection(sequence_length=sequence_length)
@@ -154,9 +161,11 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         gens = self.default_gens
         self.simulator = DTWF_one_break_no_rec_inversions_slow_sim()
         gig = self.simulator.run(num_diploids=10, seq_lens=self.seq_lens, gens=gens, random_seed=1)
-        assert len(np.unique(gig.tables.nodes.time)) == gens + 1
+        # The generations, and the founders' common ancestor (the grand MRCA) at time +inf
+        assert len(np.unique(gig.tables.nodes.time)) == gens + 2
+        assert gig.nodes[self.simulator.grand_mrca].time == np.inf
         assert len(gig.iedges) > 0
-        ts = gig.to_tree_sequence()
+        ts = gig.to_tree_sequence(infinite_time=gens + 1)
         assert ts.num_samples == len(gig.tables.sample_nodes())
         assert ts.num_trees > 1
         assert ts.at_index(0).num_edges > 0
@@ -168,7 +177,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         new_gens = 2
         gig = self.simulator.run_more(num_diploids=(4, 2), gens=new_gens, random_seed=1)
         times, counts = np.unique(gig.tables.nodes.time, return_counts=True)
-        assert len(times) == gens + new_gens + 1
+        assert len(times) == gens + new_gens + 2  # including the grand MRCA, at time +inf
         assert times[0] == 0
         assert counts[0] == 4  # 2 * 2
         assert times[1] == 1
@@ -188,13 +197,13 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         ts_simulator = tskit_DTWF_simulator(sequence_length=self.seq_lens[0])
         gig = self.simulator.run(7, self.seq_lens, gens=gens, random_seed=seed)
         ts = ts_simulator.run(7, gens=gens, random_seed=seed)
-        ts.tables.assert_equals(gig.to_tree_sequence().tables, ignore_provenance=True)
+        ts.tables.assert_equals(gig.to_tree_sequence(infinite_time=gens + 1).tables, ignore_provenance=True)
         assert ts.num_trees > 0
 
         # also test that sample_resolving is equivalent to simplifying with keep_nodes
         ts = ts.simplify(keep_unary=True, filter_individuals=False, filter_nodes=False)
         gig = gig.sample_resolve()
-        ts.tables.assert_equals(gig.to_tree_sequence().tables, ignore_provenance=True)
+        ts.tables.assert_equals(gig.to_tree_sequence(infinite_time=gens + 1).tables, ignore_provenance=True)
 
     def test_tandem_duplication(self):
         """
@@ -341,17 +350,15 @@ class TestDTWF_one_break_no_rec_inversions_slow:
             gens=self.default_gens - 1,
             random_seed=1,
         )
-        # should have deleted the grand MRCA (used for matching)
-        assert len(gig.nodes) == len(self.simulator.tables.nodes) - 1
+        # The output keeps the grand MRCA, so has the same nodes as the simulation
+        assert len(gig.nodes) == len(self.simulator.tables.nodes)
         assert len(gig.sample_nodes()) == 100 * 2
         # check we still have a single inversion in the ancestry (not lost by drift)
-        # (the child ID will have changed by removing the grand MRCA)
         num_inversions = 0
         for ie in self.simulator.tables.graph().iedges:
             if ie.is_inversion():
                 num_inversions += 1
                 assert ie.child == inverted_child_id
-                inverted_child_id = ie.child
             else:
                 assert ie.child_left == ie.parent_left
                 assert ie.child_right == ie.parent_right
@@ -360,8 +367,11 @@ class TestDTWF_one_break_no_rec_inversions_slow:
 
         # Check we can turn the decapitated gig tables into a tree sequence
         # (as long as this isn't simplified, decapitation should remove the only SV)
+        # (at the founders' time: the grand MRCA, at time +inf, is older)
+        times = gig.tables.nodes.time
+        founder_time = times[np.isfinite(times)].max()
         tables = gig.tables.copy()
-        node_map = tables.decapitate(time=gig.max_time)
+        node_map = tables.decapitate(time=founder_time)
         decapitated_gig = tables.graph()
         # check that decapitation has removed the inversion
         for ie in decapitated_gig.iedges:
@@ -377,7 +387,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         assert new_gig.nodes[node_map[inverted_child_id]]
         self.ts = ts  # also store in the class
         assert ts.max_time == new_gig.max_time
-        assert ts.max_time < gig.max_time
+        assert ts.max_time < founder_time
         inversion_above_node = np.where(ts.nodes_flags == INVERTED_CHILD_FLAG)[0]
         assert len(inversion_above_node) == 1
         inversion_samples = list(ts.at(150).samples(inversion_above_node[0]))
@@ -448,8 +458,7 @@ class TestMicrosatelliteSim:
         sim, gig = self.simulate()
         lengths = set()
         for u in gig.sample_nodes().ids:
-            # (node IDs in the GIG are one less than in the simulation, which has a grand MRCA)
-            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u + 1]]
+            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u]]
             assert gig.sequence_length(u) == 200 + sum(changes)
             lengths.add(gig.sequence_length(u))
         assert len(lengths) > 1  # the microsatellites have mutated
@@ -515,9 +524,9 @@ class TestMicrosatelliteSim:
         sim, gig = self.simulate_with_centromere()
         centromere_sizes = set()
         for u in gig.sample_nodes().ids:
-            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u + 1]]
+            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u]]
             assert gig.sequence_length(u) == 400 + sum(changes)
-            centromere_sizes.add(sim.loci[u + 1][-1][3])
+            centromere_sizes.add(sim.loci[u][-1][3])
         assert len(centromere_sizes) > 1  # the centromere has changed
 
     def test_centromere_changes_by_several_units(self):
@@ -559,9 +568,9 @@ class TestMicrosatelliteSim:
         # The loci are kept in order along the genome, wherever the centromere is
         sim, gig = self.simulate_with_centromere(centromere=(0, 2, 5))
         for u in gig.sample_nodes().ids:
-            starts = [start for _, start, _, _ in sim.loci[u + 1]]
+            starts = [start for _, start, _, _ in sim.loci[u]]
             assert starts == sorted(starts)
-            assert sim.loci[u + 1][0][0] == len(self.loci)  # the centromere's ID is the last
+            assert sim.loci[u][0][0] == len(self.loci)  # the centromere's ID is the last
 
     def test_centromere_overlapping_a_microsatellite(self):
         with pytest.raises(ValueError, match="must not overlap"):

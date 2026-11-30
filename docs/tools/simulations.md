@@ -34,6 +34,17 @@ inherits from its parents, by overriding `add_inheritance_paths()`. The
 {ref}`single-origin simulator <sec_tools_simulation_single_origin>` is different: a haploid
 Wright-Fisher model, written as a single function.
 
+As _giglib_ is reference-free, genomes are only homologous where they share ancestry. So that
+the founders (the first generation) are homologous, the simulators with recombination give them
+a common ancestor, the *grand MRCA*, from which each founder inherits its whole genome. Its age is
+unknown, so it is at time +inf, and it is kept in the output, so that the founders are homologous
+in the result, as during the simulation (see {issue}`292`). Converting the result to a tree
+sequence therefore needs a finite time for it (e.g.
+`gig.to_tree_sequence(infinite_time=...)`). A simulation continued from an existing population
+(e.g. with `run_from()` in the
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`) uses the
+population's real ancestry instead.
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation
 
