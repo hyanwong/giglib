@@ -178,8 +178,9 @@ def case_genome_length(size):
     ``indels.from_tree_sequence``), and each generation of the forward simulation (2
     generations of 10 diploids, with ``run_from``, whose crossover placement finds the
     homology between the two parents of each meiosis); then seconds per pair of genomes for
-    find_homology, and to simplify, at the end. This is step 1 of #294: what grows with the
-    genome length. (Each stage is timed once per repeat, as the largest sizes are slow.)
+    find_homology, and to simplify and to sample_resolve, at the end. This is step 1 of
+    #294: what grows with the genome length. (Each stage is timed once per repeat, as the
+    largest sizes are slow.)
     """
     from giglib.tools import indels
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
@@ -241,6 +242,18 @@ def case_genome_length(size):
         "value": time.perf_counter() - start,
         "nodes_before": len(gig.nodes),
         "nodes_after": len(simplified.nodes),
+        **counts,
+    }
+
+    tables = gig.dump_tables()
+    start = time.perf_counter()
+    tables.sample_resolve()
+    yield {
+        "variant": "sample_resolve",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "iedges_before": len(gig.iedges),
+        "iedges_after": len(tables.iedges),
         **counts,
     }
 
