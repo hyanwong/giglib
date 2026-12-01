@@ -1,0 +1,151 @@
+"""
+Tests for tracing single positions (Tables.lineage) and the block of homology around a
+position (Tables.find_homology_block)
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+import giglib as gigl
+from tests.gigutil import two_samples
+
+
+def chain_with_inversion():
+    """
+    A root (0), a node (1) and a sample (2). The sample's 0-10 is the node's 5-15, and
+    its 10-20 is the node's 20-30, inverted. The node inherits its 0-50 from the root.
+    """
+    tables = gigl.Tables()
+    tables.nodes.add_row(2)
+    tables.nodes.add_row(1)
+    tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+    tables.iedges.add_row(2, 1, child_left=0, child_right=10, parent_left=5, parent_right=15)
+    tables.iedges.add_row(2, 1, child_left=10, child_right=20, parent_left=30, parent_right=20)
+    tables.iedges.add_row(1, 0, child_left=0, child_right=50, parent_left=0, parent_right=50)
+    tables.sort()
+    tables.validate()
+    return tables
+
+
+class TestLineage:
+    def test_path(self):
+        steps = chain_with_inversion().lineage(2, 3)
+        assert [(s.node, s.position, s.chromosome) for s in steps] == [(2, 3, 0), (1, 8, 0), (0, 8, 0)]
+        assert steps[0].iedge == gigl.NULL
+        # The span is limited by the sample's iedge, below both ancestors
+        assert [(s.span.left, s.span.right) for s in steps] == [(0, math.inf), (0, 10), (0, 10)]
+        assert steps[2].to_node.position(3) == 8
+
+    def test_inverted(self):
+        steps = chain_with_inversion().lineage(2, 12)
+        assert [(s.node, s.position) for s in steps] == [(2, 12), (1, 27), (0, 27)]
+        assert steps[1].to_node.is_reversing
+        assert (steps[2].span.left, steps[2].span.right) == (10, 20)
+
+    def test_no_parent(self):
+        steps = chain_with_inversion().lineage(0, 7)
+        assert len(steps) == 1
+        assert (steps[0].node, steps[0].position) == (0, 7)
+
+    def test_negative_position(self):
+        with pytest.raises(ValueError, match="non-negative"):
+            chain_with_inversion().lineage(2, -1)
+
+
+def block(tables, x, **kwargs):
+    return tables.find_homology_block(1, 2, x, **kwargs)
+
+
+def spans(h):
+    return (h.u.left, h.u.right), (h.v.left, h.v.right), h.mrca, (h.mrca_segment.left, h.mrca_segment.right)
+
+
+class TestFindHomologyBlock:
+    # Each test uses two_samples: a root (0) and two samples, u (1) and v (2)
+
+    @pytest.mark.parametrize("guess", [None, 5, 15])
+    def test_identical(self, guess):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        assert spans(block(tables, 5, guess=guess)) == ((0, 20), (0, 20), 0, (0, 20))
+
+    @pytest.mark.parametrize("guess", [None, 3, 19])
+    def test_offset(self, guess):
+        # v has 5 extra positions at its start
+        tables = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)])
+        assert spans(block(tables, 3, guess=guess)) == ((0, 20), (5, 25), 0, (0, 20))
+
+    @pytest.mark.parametrize("guess", [None, 3, 15])
+    def test_span_limited_by_an_iedge(self, guess):
+        # u inherits the root's 0-20 through two iedges, so the block is one of them
+        tables = two_samples([(0, 10, 0, 10), (10, 20, 10, 20)], [(0, 20, 0, 20)])
+        assert spans(block(tables, 3, guess=guess)) == ((0, 10), (0, 10), 0, (0, 10))
+        assert spans(block(tables, 12, guess=guess)) == ((10, 20), (10, 20), 0, (10, 20))
+
+    @pytest.mark.parametrize("guess", [None, 0, 10])
+    def test_inverted(self, guess):
+        # v has the root's 0-20 inverted
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 20, 0)])
+        h = block(tables, 3, guess=guess)
+        assert spans(h) == ((0, 20), (20, 0), 0, (0, 20))
+        assert h.is_reversed
+        assert h.map.position(3) == 16
+
+    @pytest.mark.parametrize("guess", [None, 0, 7])
+    def test_deleted(self, guess):
+        # v lacks the root's 5-15, so position 10 of u has no homologue
+        tables = two_samples([(0, 20, 0, 20)], [(0, 5, 0, 5), (5, 10, 15, 20)])
+        assert block(tables, 10, guess=guess) is None
+
+    def test_duplicated(self):
+        # v has two copies of the root's 0-10: without a guess, the block is of the first
+        # (closest homologues tie); with a guess, it's the copy that the guess is in
+        tables = two_samples([(0, 10, 0, 10)], [(0, 10, 0, 10), (10, 20, 0, 10)])
+        assert spans(block(tables, 3)) == ((0, 10), (0, 10), 0, (0, 10))
+        assert spans(block(tables, 3, guess=2)) == ((0, 10), (0, 10), 0, (0, 10))
+        assert spans(block(tables, 3, guess=15)) == ((0, 10), (10, 20), 0, (0, 10))
+
+    def test_same_genome(self):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        with pytest.raises(ValueError, match="different genomes"):
+            tables.find_homology_block(1, 1, 5)
+
+    def test_graph(self):
+        gig = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)]).graph()
+        assert gig.find_homology_block(gig.nodes[1], gig.nodes[2], 3, guess=3) == block(gig.tables, 3)
+
+
+class TestFindHomologyBlockSimulated:
+    """
+    In genomes simulated backward with msprime, with microsatellites, the block around a
+    position matches the closest homology found by find_homology, and the local search,
+    from a guess in proportion to the genomes' lengths, finds the same block
+    """
+
+    @pytest.fixture(scope="class")
+    def gig(self):
+        from giglib.tools.simulation.microsatellites_backward import sim_microsatellites_backward
+
+        loci = [(x, "AT") for x in range(500, 20000, 1000)]
+        return sim_microsatellites_backward(
+            4, 20000, loci, max_units=10, population_size=1e4, recombination_rate=1e-7, mutation_rate=1e-3,
+            random_seed=1,
+        )
+
+    def test_blocks(self, gig):
+        rng = np.random.default_rng(1)
+        samples = gig.sample_nodes().ids
+        for _ in range(30):
+            u, v = (int(s) for s in rng.choice(samples, 2, replace=False))
+            x = int(rng.integers(gig.sequence_length(u)))
+            h = gig.find_homology_block(u, v, x)
+            closest = [r for r in gig.find_homology(u, v, mode="closest_homologues_of_u") if r.u.left <= x < r.u.right]
+            if h is None:
+                assert closest == []
+                continue
+            assert h.u.left <= x < h.u.right
+            # The same homologue, and MRCA, as find_homology
+            assert (h.mrca, h.map.position(x)) in {(r.mrca, r.map.position(x)) for r in closest}
+            guess = x * gig.sequence_length(v) // gig.sequence_length(u)
+            assert gig.find_homology_block(u, v, x, guess=guess) == h
