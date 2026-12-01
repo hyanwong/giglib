@@ -307,6 +307,43 @@ genomes, and now takes 19 to 21 µs, whatever the size. It still grows slowly wi
 the graph (19 to 38 µs as it deepens from 20 to 540 generations, for 100 genomes), and is about
 ten times slower than _tskit_'s (about 2 µs), as it is in Python.
 
+(sec_design_simplification_partial)=
+
+### Considered, not adopted: simplifying only the recent past
+
+Each call of {meth}`~giglib.Tables.simplify` re-traces the whole retained graph, from the samples
+to the roots, and rebuilds it, as _tskit_'s does. In a forward simulation started from msprime
+founders at 50 Mb (10 diploids), simplifying takes about 8 s even when there is nothing new to
+remove, almost all of it re-tracing the founders' ancestry, which comes out unchanged. (Of that,
+about 60% was row-by-row work in Python, such as checking each of 339,376 mutations again when
+building the output `Graph`, which {pr}`320` made three times faster; sorting, the main cost in
+_tskit_, which fwdpy11's edge buffering avoids, was only 0.5 s.)
+
+**The idea:** simplify only the part of the graph younger than the nodes kept at the last
+simplification, treating the lineages that reach them as the samples, and splice the result onto
+the older part, which is copied unchanged (as fwdpy11 splices its buffered edges onto the old ones,
+without sorting); with an occasional full simplification, to remove old material that has stopped
+being ancestral. Each simplification would then cost time in proportion to what is new, not to the
+whole retained graph.
+
+**Why it isn't adopted, for now:**
+
+- **The cost is mostly Python,** which a compiled `simplify` ({issue}`138`) would cut by a large
+  factor, without changing what simplification means. _tskit_ users re-trace everything at every
+  simplification, which is acceptable in C.
+- **It gives up guarantees:** the output isn't minimal or canonical until the next full
+  simplification (old nodes that are no longer coalescent, or no longer ancestral, are kept), the
+  nodes at the boundary must be kept to splice the parts together, and there would be two paths
+  through `simplify` to keep consistent.
+- **Why _tskit_ doesn't need it:** forward simulators (e.g. SLiM, fwdpy11) only write the tree
+  sequence during a simulation, never read it, so can simplify rarely. A GIG is read at every
+  meiosis (tracing lineages to place crossovers), so a simulator may want to simplify more often,
+  to keep lineages short; but with crossovers placed by stabbing single positions, the cost of
+  longer lineages is modest (a few microseconds per node).
+
+**What would justify it:** measurements, after a compiled `simplify`, showing that simplifying as
+often as the placement of crossovers needs still takes most of a long simulation's time.
+
 ### Checks of correctness
 
 These belong in the unit tests (or slower validation scripts), not in the performance scripts:
