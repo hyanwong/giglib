@@ -44,7 +44,8 @@ python evaluation/performance.py --quick           # a quick performance smoke t
 - Prefer semantic correctness, well-defined invariants and clear error messages to clever tricks.
 - Consider the **algorithmic** time and memory complexity of code on critical paths (e.g. adding
   rows, validation, tracing through the graph): avoid work that grows with the size of the tables
-  when it needn't. This is not micro-optimisation, which should wait for measurements.
+  when it needn't. This is not micro-optimisation, which should wait for measurements. The rules
+  so far, and where they are applied, are in `docs/design/performance.md`.
 - Apply DRY carefully: share logic when it makes the code clearer and keeps rules in one place,
   but avoid over-abstraction or generic frameworks that obscure intent.
 - Write readable, explicit code with simple control flow and minimal "magic"; prefer

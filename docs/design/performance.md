@@ -1,0 +1,118 @@
+(sec_design_performance)=
+
+# Performance
+
+**Status: Implemented** (the rules, and where they are applied), **and Proposed** (what remains).
+Related: {issue}`86` (speeding up forward simulations), {issue}`294` (realistic, chromosome-scale
+simulations), {issue}`140` (the homology index), {issue}`102` (placing crossovers by sampling),
+{issue}`138` (a compiled core).
+
+## Summary
+
+- Costs are judged against the **target scale**: forward simulations of tens to hundreds of
+  thousands of individuals, with chromosomes of tens of megabases, so a few microseconds per
+  meiosis (see {ref}`sec_design_storage_target`).
+- So the time of each operation should grow at most **linearly in what it is about** (e.g. the
+  rows added, the intervals traced, the genome), and not with the size of the whole graph, or of
+  everything traced so far. Most of the speed-ups so far have removed a hidden quadratic step, in
+  which something that grows was scanned or rebuilt for each of many small changes.
+- The remaining costs are of a different kind: finding homology to place crossovers grows with the
+  depth of the graph and the length of the genome, which sampling and the homology index address,
+  and the constant costs of Python, which a compiled core would address.
+- Every change is measured with the
+  [evaluation scripts](https://github.com/hyanwong/giglib/tree/main/evaluation), and the findings
+  that justified it are recorded in the table of findings of their
+  [README](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md), with the pull
+  request that acted on them. This note explains the rules and points to the code; the numbers are
+  in that table.
+
+## What costs grow with
+
+A forward simulation adds a generation of genomes at a time, and for each meiosis finds the
+homology between the two parents, to place crossovers; it simplifies from time to time. So the
+costs that matter are per meiosis, and they can grow with:
+
+1. **The population size,** if an operation touches every genome, or every lineage meeting at a
+   common ancestor. The case `scaling_population` measures this.
+2. **The depth of the graph,** if an operation traces lineages back through many generations: until
+   simplification stops the graph deepening, at about the time to the most recent common ancestor.
+   The case `scaling_depth` measures this.
+3. **The length of the genome,** as a longer genome has more recombination breakpoints (so more
+   iedges per node, and more intervals to trace), and more microsatellites and other structural
+   variants. The case `genome_length` measures this.
+
+An operation that is linear in each of these can still be too slow (see "What remains", below),
+but an operation that grows as the product of two of them, or as the square of one, soon dominates:
+e.g. converting a 50 Mb chromosome from msprime would have taken about 19 minutes, rather than 17 s.
+
+## Rules
+
+**Don't scan what grows to change or query a small part of it.** A set of intervals is a sorted list
+of `(left, right)` tuples (see `giglib.intervals`), so the intervals overlapping a range can be
+found by bisection (`intervals.overlapping`), and an interval added in place by bisection
+(`intervals.add`), rather than by scanning or sorting the whole set again (`intervals.union`).
+Operations on two sets (`intervals.subtract`, `intervals.intersect`) take time proportional to the
+two sets, but `subtract` skips the parts of the second set that are before each interval of the
+first by bisection, so that subtracting a large set from a small one doesn't scan it.
+
+**Count, rather than cut into pieces.** Where many sets of intervals meet (e.g. the lineages of many
+genomes at a common ancestor), cutting the positions into pieces covered by the same sets, and
+visiting each set in each piece, takes time proportional to pieces × sets. If only the positions
+covered more than once are needed, a single sweep that counts the sets covering each position
+(`intervals.covered_more_than_once`) takes time proportional to the number of intervals.
+
+**Record the common case once, and only the differences.** If most elements share a value, store
+it once, and for each element only where it differs: e.g. the gaps of the ancestral state, which
+every node outside a tree also has, when converting a tree sequence with indels.
+
+**Stop as soon as the answer is known, and check lazily.** A search that only needs the most recent
+homology can stop once every position still being traced has found some, and the check for that
+should stop at the first position that hasn't, rather than first listing everything left to check.
+
+**Index what is looked up repeatedly,** and keep the index up to date as rows are added, rather than
+building it for each lookup: e.g. the rows of the iedges for each child, the blocks of homology by
+position, and (proposed) the homology index.
+
+**Do incremental work incrementally.** Validation only checks the rows added since it was last run
+(see {ref}`sec_validation_incremental`), as a simulation validates once per generation.
+
+## Where they are applied
+
+| Where | What | Rule | PR |
+|---|---|---|---|
+| Tables | Columns in preallocated arrays that grow by doubling; indexes kept up to date as rows are added (see {ref}`sec_design_storage`) | Index | |
+| `Tables.validate()` | Only the rows added since the last call | Incremental | {pr}`190` |
+| `giglib.intervals` | Sorted lists of tuples, rather than a general interval library | | {pr}`234` |
+| `Tables.find_homology()` | In `closest_homologues` mode, stop once every position being traced has found homology | Stop | {pr}`230` |
+| `Tables.find_homology()` | Positions found so far updated by bisection (`intervals.add`, `intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
+| `Tables.simplify()` | Branch points found by counting; each lineage compared only with the branch points in its span | Count, Don't scan | {pr}`273` |
+| `Tables.simplify()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`299` |
+| `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
+| `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
+| `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
+
+## What remains
+
+At 50 Mb (case `genome_length`), every step is now linear in the length of the genome, but a
+meiosis still takes seconds, almost all of it finding the homology between the two parents. And in
+a large population, the cost of finding homology grows with the depth of the graph (see
+{ref}`sec_design_storage_target`). In order:
+
+1. **Place crossovers by sampling** ({ref}`sec_design_recombination_sampling`, {issue}`102`): find
+   the homology near a proposed break, rather than all of it.
+2. **Stop finding homology growing with depth:** the homology index
+   ({ref}`sec_design_homology_index`, {issue}`140`) makes it a lookup.
+3. **A compiled core** ({ref}`sec_design_storage_core`, {issue}`138`), for the constant costs of
+   Python: tens of microseconds per meiosis, mostly adding rows and simplifying.
+
+## Practice
+
+- **Measure before and after** each change, with `evaluation/performance.py` and
+  `evaluation/compare.py`, one case at a time on an otherwise idle machine, and check that results
+  are identical (e.g. by saving the output of the old code and comparing). Differences of a few
+  percent are within the noise of a laptop.
+- **Look for growth, not just speed:** time each operation at several sizes (e.g. 1, 5 and 50 Mb),
+  and profile where the time grows faster than the size.
+- **Record the findings** in the evaluation README, linked to the pull request.
+- **Keep the code clear:** optimise the algorithm's complexity on critical paths, and leave
+  micro-optimisation until measurements show it is needed.

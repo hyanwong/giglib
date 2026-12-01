@@ -19,8 +19,8 @@ decision changes, update the note (and its status) in the same pull request as t
 scripts in the [`evaluation/`](https://github.com/hyanwong/giglib/tree/main/evaluation) folder of
 the repository. Its [README](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)
 explains how to run them and compare runs, and has a table of findings, each linked to the pull
-request that acted on it (e.g. the speed-ups to {meth}`~giglib.Tables.find_homology` in
-{pr}`230` and {pr}`234`).
+request that acted on it. The rules behind these decisions, and where they are applied, are in
+{ref}`sec_design_performance`.
 
 ```{tableofcontents}
 ```
