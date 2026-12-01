@@ -23,8 +23,9 @@ then laid on top of it, using msprime's stepwise mutation model. The
 {ref}`indels tool <sec_tools_indels>` then turns the changes in the number of repeats
 into changes in the coordinates of the genomes. The genealogy doesn't record which repeat
 was copied when one was gained (as the forward-time simulator does), so all the repeats of a
-microsatellite are taken to be copies of a single unit, in an extra node at time +inf (the
-*unit ancestor*): they are all homologous to each other.
+microsatellite are taken to be copies of a single unit, in an extra node at time +inf (its
+*microsatellite repeat ancestor*): they are all homologous to each other, but not to the units of
+other microsatellites.
 
 This needs msprime, which is not a requirement of _giglib_ itself.
 

@@ -84,7 +84,7 @@ are numbers of repeats (e.g. ``"3"``). With the ``microsatellites`` option of
 :func:`from_tree_sequence`, such sites are converted like other indels: each is given room
 for the largest number of repeats at it, and its alleles are written out as repeats and gaps.
 The repeat units of each microsatellite are homologous: those with no recorded parent are
-copies of a single unit, in a node at time +inf (the *unit ancestor*), so gained repeats are
+copies of a single unit, in a node at time +inf (its *microsatellite repeat ancestor*), so gained repeats are
 copies, rather than insertions of unrelated sequence. The other sites of the tree sequence
 can be ordinary indels (or SNPs), so a tree sequence can have both. Which sites are
 microsatellites must be given, as their alleles can't be told apart from e.g. the ``"0"`` and
@@ -288,10 +288,12 @@ def from_tree_sequence(ts, *, microsatellites=None):
     coordinates after it), and its alleles are written out as repeats and gaps, so that
     lost repeats become deletions. In the absence of a recorded history, all the repeat
     units of a microsatellite are taken to be copies of a single unit, so are homologous
-    to each other: the GIG has an extra node, the *unit ancestor*, at time +inf, whose
-    genome is one unit of each microsatellite, in order. The units that have no parent
-    (those of the roots, and those gained by mutation) inherit from their
-    microsatellite's unit there, which has the bases of the motif. A microsatellite given
+    to each other: each microsatellite has an extra node, its *microsatellite repeat
+    ancestor*, at time +inf, whose genome is a single unit, with the bases of the motif
+    (added after the other nodes, in the order of the microsatellites). The units that have
+    no parent (those of the roots, and those gained by mutation) inherit from it.
+    Microsatellites with different origins (e.g. of ``AT`` and of ``AGT``) have different
+    repeat ancestors, so their units aren't homologous to each other. A microsatellite given
     by its unit length, rather than its motif, has repeats of unknown bases (``N``).
 
     :param tskit.TreeSequence ts: The tree sequence. Site positions must be integers.
@@ -338,7 +340,7 @@ def _from_alignment_tree_sequence(ts, microsatellites=None):
     extra_gaps = [[] for _ in range(ts.num_nodes)]
     filled_gaps = [[] for _ in range(ts.num_nodes)]
     # The repeat units of microsatellites that have no parent (those of the roots, and
-    # those gained by mutation), to inherit from the unit ancestor (see below)
+    # those gained by mutation), to inherit from their repeat ancestor (see below)
     unparented_units = []
     for tree in ts.trees():
         for site in tree.sites():
@@ -413,7 +415,7 @@ def _from_alignment_tree_sequence(ts, microsatellites=None):
             start = coordinate + 1
 
     if microsatellites:
-        _add_unit_ancestor(tables, microsatellites, unparented_units, node_position)
+        _add_microsatellite_repeat_ancestors(tables, microsatellites, unparented_units, node_position)
 
     # Mutations, one per changed position that the node has (a change to a gap is instead
     # represented by the change in coordinates)
@@ -427,7 +429,7 @@ def _from_alignment_tree_sequence(ts, microsatellites=None):
         for site in tree.sites():
             position = int(site.position)
             if position in microsatellites:
-                continue  # the bases of microsatellites come from the unit ancestor
+                continue  # the bases of microsatellites come from their repeat ancestors
             ancestral = site.ancestral_state
             # Ancestral states first, so that they precede other mutations after sorting
             for root in roots:
@@ -490,34 +492,30 @@ def _unparented_units(tree, states, position, motif):
     return result
 
 
-def _add_unit_ancestor(tables, microsatellites, unparented_units, node_position):
+def _add_microsatellite_repeat_ancestors(tables, microsatellites, unparented_units, node_position):
     """
-    Add the *unit ancestor*: a node at time +inf whose genome is a single repeat unit of
-    each microsatellite, in order, with the bases of its motif (if known). Each repeat
-    unit with no parent inherits from its microsatellite's unit there, so that all the
-    units of a microsatellite are homologous: in the absence of a recorded history,
-    they are taken to be copies of a single unit.
+    Add a *microsatellite repeat ancestor* for each microsatellite, in order: a node at time +inf whose
+    genome is a single repeat unit, with the bases of its motif (if known). Each repeat
+    unit with no parent inherits from its microsatellite's repeat ancestor, so that all the
+    units of a microsatellite are homologous: in the absence of a recorded history, they
+    are taken to be copies of a single unit.
     """
-    unit_ancestor = tables.nodes.add_row(np.inf)
-    unit_start = {}  # the start of each microsatellite's unit in the unit ancestor
-    length = 0
+    repeat_ancestors = {}
     for coordinate in sorted(microsatellites):
-        unit_start[coordinate] = length
+        repeat_ancestors[coordinate] = tables.nodes.add_row(np.inf)
         for j, char in enumerate(microsatellites[coordinate]):
             if char != UNKNOWN:
-                tables.mutations.add_row(unit_ancestor, length + j, char)
-        length += len(microsatellites[coordinate])
+                tables.mutations.add_row(repeat_ancestors[coordinate], j, char)
     for u, position, unit_coordinate in unparented_units:
         child_left = node_position(u, unit_coordinate)
-        parent_left = unit_start[position]
         unit = len(microsatellites[position])
         tables.iedges.add_row(
             u,
-            unit_ancestor,
+            repeat_ancestors[position],
             child_left=child_left,
             child_right=child_left + unit,
-            parent_left=parent_left,
-            parent_right=parent_left + unit,
+            parent_left=0,
+            parent_right=unit,
         )
 
 
