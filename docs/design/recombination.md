@@ -74,17 +74,29 @@ part of a TE.
 
 ## Placing crossovers by sampling
 
-**Status: Proposed** ({issue}`102`). How to place a crossover by the rules above without finding
-all the homology between the two genomes, which takes most of the time of the simulators that
-place crossovers by homology (see the comparison with _tskit_ in the
+**Status: Proposed** ({issue}`102`), **but implemented differently:** rather than tracing a window
+of `u` against the whole of `v`, as below,
+{func}`~giglib.tools.recombination.sample_crossover` *stabs* a proposed break with
+{meth}`~giglib.Tables.find_homology_block`, which searches for its homologue locally, from a guess
+in `v`, and walks along the chain of blocks from there (see {ref}`sec_design_finding_homology`).
+Each proposal is local in both genomes, so its cost doesn't grow with their length (though if
+`max_tries` proposals are rejected, e.g. when most of `u` is excluded, it falls back to listing every
+allowed crossover, which does). But it follows the chain the guess starts on, rather than finding
+every offset `D(b)` of a break, so it differs from the rule below where a region of `u` has several
+copies in `v`, and can even use a copy that the current rule wouldn't allow, through an older
+ancestor than the region's allelic copy (this didn't happen in simulations with many duplications). The window design is kept as the
+exact alternative. How to place a crossover by the rules above without finding all the homology
+between the two genomes, which takes most of the time of the simulators that place crossovers by
+homology (see the comparison with _tskit_ in the
 [evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)).
 Experiments are needed to decide whether it works (listed at the end).
 
 **The current method.** {func}`~giglib.tools.recombination.allowed_crossovers` finds the homology
-between the whole of `u` and the whole of `v`, joins it into chains, and lists every allowed
+between the whole of `u` and the whole of `v` (in mode `"first_mrca"`), and lists every allowed
 *crossover*: a pair `(b, d)` of a break `b` of `u` (between its positions `b - 1` and `b`) and an
-offset `d`, such that both positions are in a block of a chain at least `L` long, in the same
-orientation, with map `x → x + d`. The break in `v` is then at `b + d`.
+offset `d`, such that both positions are in a block through which a chain at least `L` long passes
+(the longest path through it, see below), in the same orientation, with map `x → x + d`. The break
+in `v` is then at `b + d`.
 {func}`~giglib.tools.recombination.random_crossover` chooses one of these uniformly. Its cost
 grows with the lengths of both genomes, and with the depth of the graph, however few
 crossovers are needed.
@@ -103,9 +115,11 @@ The current rule depends on the whole genomes in two ways, which a local search 
 1. **Homology** is found in mode `"first_mrca"`, in which each lineage stops at its first MRCA. The
    homology found for one position of `u` depends on what the lineages of *other* positions met,
    so it changes if only part of `u` is traced.
-2. **Chains** are found greedily ({func}`~giglib.tools.homology.chains`): first the one with the
+2. **Chains** were found greedily ({func}`~giglib.tools.homology.chains`): first the one with the
    most homology, and so on, each block belonging to exactly one chain. Which chain a block is in
-   depends on blocks anywhere in the genomes.
+   depends on blocks anywhere in the genomes. (Since {pr}`310`,
+   {func}`~giglib.tools.recombination.allowed_crossovers` uses the longest path through each
+   block instead, as in point 3 below.)
 
 So the method uses a slightly different rule, chosen so that it only depends on the homology near
 `b`:
@@ -295,12 +309,15 @@ whole genomes, and choose one with the same weights as the sampling: in proporti
 either way, the crossover is drawn from the same distribution over the allowed crossovers, and
 there is no crossover only if none is allowed.
 
-The fall-back can't be the current {func}`~giglib.tools.recombination.allowed_crossovers`, as its
-greedy chains allow fewer crossovers than the rule above: a block that a long path passes through
-may have been put in a short chain by the greedy choice. Applying the rule to the whole genomes
-means finding, for each block, the longest path through it: the longest path ending at it, plus
-the longest that continues after it. Each can be found in one pass along the links (forwards and
+Greedy chains couldn't be used for the fall-back, as they allow fewer crossovers than the rule
+above: a block that a long path passes through may have been put in a short chain by the greedy
+choice. Applying the rule to the whole genomes means finding, for each block, the longest path
+through it ({func}`~giglib.tools.homology.longest_paths`): the longest path ending at it, plus the
+longest that continues after it. Each can be found in one pass along the links (forwards and
 backwards in `u`), as the links never go backwards in `u`.
+{func}`~giglib.tools.recombination.allowed_crossovers` does this, but from homology found in mode
+`"first_mrca"`, so would only be the fall-back if it found the closest homologues instead (which
+costs about 1.5 times as much at 50 Mb, measured in {pr}`310`).
 
 ### Example: transposable elements
 

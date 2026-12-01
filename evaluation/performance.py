@@ -178,8 +178,9 @@ def case_genome_length(size):
     ``indels.from_tree_sequence``), and each generation of the forward simulation (2
     generations of 10 diploids, with ``run_from``, whose crossover placement finds the
     homology between the two parents of each meiosis); then seconds per pair of genomes for
-    find_homology, and to simplify, at the end. This is step 1 of #294: what grows with the
-    genome length. (Each stage is timed once per repeat, as the largest sizes are slow.)
+    find_homology, and to simplify and to sample_resolve, at the end. This is step 1 of
+    #294: what grows with the genome length. (Each stage is timed once per repeat, as the
+    largest sizes are slow.)
     """
     from giglib.tools import indels
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
@@ -209,16 +210,30 @@ def case_genome_length(size):
     yield {"variant": "conversion", "size": size, "value": seconds, "iedges": len(founders.iedges), **counts}
     del founders
 
-    # run_from() converts the founders again, so its time for the generations is the rest
-    sim = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
+    # run_from() also converts the founders, and builds the output graph, so the time for the
+    # generations is the rest, beyond that of running it for no generations. Crossovers are
+    # placed by sampling, and also by listing every allowed crossover, for comparison
+    sims = {}
+    for sample_crossovers in (True, False):
+        sims[sample_crossovers] = DTWF_microsatellite_sim(
+            [], mutation_rate=1e-3, min_chain_length=1000, max_gap=100, sample_crossovers=sample_crossovers
+        )
     start = time.perf_counter()
-    gig = sim.run_from(ts, microsatellites, generations, random_seed=1)
-    yield {
-        "variant": "simulation_per_generation",
-        "size": size,
-        "value": (time.perf_counter() - start - seconds) / generations,
-        **counts,
-    }
+    sims[True].run_from(ts, microsatellites, 0, random_seed=1)
+    fixed = time.perf_counter() - start
+    for sample_crossovers, sim in sims.items():
+        # Sampling is fast, so needs more generations for them to outweigh the fixed costs
+        gens = 10 if sample_crossovers else generations
+        start = time.perf_counter()
+        result = sim.run_from(ts, microsatellites, gens, random_seed=1)
+        if gens == generations:
+            gig = result
+        yield {
+            "variant": "simulation_per_generation" if sample_crossovers else "simulation_per_generation_listing",
+            "size": size,
+            "value": (time.perf_counter() - start - fixed) / gens,
+            **counts,
+        }
 
     pairs = sample_pairs(gig)
     for mode in ["first_mrca", "closest_homologues"]:
@@ -241,6 +256,18 @@ def case_genome_length(size):
         "value": time.perf_counter() - start,
         "nodes_before": len(gig.nodes),
         "nodes_after": len(simplified.nodes),
+        **counts,
+    }
+
+    tables = gig.dump_tables()
+    start = time.perf_counter()
+    tables.sample_resolve()
+    yield {
+        "variant": "sample_resolve",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "iedges_before": len(gig.iedges),
+        "iedges_after": len(tables.iedges),
         **counts,
     }
 
@@ -414,6 +441,13 @@ def main():
     p.add_argument("--quick", action="store_true", help="Tiny smoke-test sizes, written to performance_quick.csv")
     p.add_argument("--large", action="store_true", help="Also run the extra sizes in LARGE_SIZES (slow)")
     p.add_argument(
+        "--sizes",
+        type=int,
+        nargs="+",
+        help="Run these sizes instead of each case's own (e.g. --cases genome_length --sizes 1000 10000), "
+        "written to performance_sizes.csv by default",
+    )
+    p.add_argument(
         "--memory",
         action="store_true",
         help="Also record the peak memory of each row, with tracemalloc, which slows everything down, so the "
@@ -422,9 +456,19 @@ def main():
     args = p.parse_args()
     if args.repeats < 1:
         p.error("--repeats must be at least 1")
+    if args.sizes and (args.quick or args.large):
+        p.error("--sizes can't be used with --quick or --large")
     if args.quick or args.memory:
         args.repeats = 1
-    default = "performance_quick.csv" if args.quick else "performance_memory.csv" if args.memory else "performance.csv"
+    # Runs with other sizes get their own default, so as not to overwrite the reference
+    if args.quick:
+        default = "performance_quick.csv"
+    elif args.memory:
+        default = "performance_memory.csv"
+    elif args.sizes:
+        default = "performance_sizes.csv"
+    else:
+        default = "performance.csv"
     output = args.output or default
     if args.memory:
         tracemalloc.start()
@@ -433,7 +477,9 @@ def main():
     rows = []
     for name in args.cases:
         func, unit, sizes, quick_sizes = CASES[name]
-        if args.quick:
+        if args.sizes:
+            sizes = args.sizes
+        elif args.quick:
             sizes = quick_sizes
         elif args.large:
             sizes = sizes + LARGE_SIZES.get(name, [])

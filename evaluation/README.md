@@ -69,6 +69,43 @@ better). Differences smaller than the min-to-max spread of the repeats are shown
 so use at least 3 repeats and keep the machine otherwise idle. `compare.py` also prints the CPU
 of each run: if they differ, the ratios include hardware effects.
 
+**How much to run.** A full run takes a long time (`genome_length` at 50 Mb takes several
+minutes, most of it placing crossovers, which should get faster), so measure in tiers:
+
+- **While developing:** only the case the change is for, at sizes far enough apart to show
+  growth but cheap to run (e.g. `--cases genome_length --sizes 1000 10000`), interleaved for a
+  few rounds (see below): a few minutes.
+- **For a pull request's findings row:** the cases that use the changed code, at their own sizes,
+  and the largest sizes (`--large`, e.g. 50 Mb for `genome_length`) once each, interleaved. The
+  full evaluation is at chromosome scale: smaller sizes are only for developing.
+- **Not** the cases that the change doesn't touch, except as a control.
+
+A laptop that isn't idle (e.g. a browser or an editor using the CPU) can make whole runs 20% to
+2 times slower, e.g. if the system moves a long job to slower cores, which repeats within a run
+don't reveal. Two habits guard against this:
+
+- **Check a control:** cases or stages that the change doesn't touch (e.g. the `msprime` and
+  `conversion` stages of `genome_length`, or the `tskit` variants) should come out at about 1.0.
+  If they don't, the conditions differed, and the comparison is invalid.
+- **Interleave the runs** of the versions being compared, rather than running one after the
+  other, so that changes in conditions affect them alike: e.g. from a worktree of each version,
+  run `--repeats 1` in turn, for several rounds, and join each version's rounds into one file
+  before comparing. Change the order in each round, so that no version always runs last (when
+  conditions may have drifted, e.g. as the machine warms up):
+
+  ```
+  for round in 1 2 3; do
+    order=("../giglib-base" "."); (( round % 2 == 0 )) && order=("." "../giglib-base")
+    for dir in "${order[@]}"; do
+      (cd $dir && python evaluation/performance.py --cases genome_length --repeats 1 --output r$round.csv)
+    done
+  done
+  for dir in ../giglib-base .; do
+    (cd $dir/evaluation/results && head -1 r1.csv > rounds.csv && tail -q -n +2 r?.csv >> rounds.csv)
+  done
+  python evaluation/compare.py ../giglib-base/evaluation/results/rounds.csv evaluation/results/rounds.csv
+  ```
+
 To compare with the committed reference, write the new results to a *different* file (so as not
 to overwrite it), and compare with `evaluation/results/performance.csv`. To compare with an
 older commit's reference, use `git show <commit>:evaluation/results/performance.csv > old.csv`.
@@ -100,3 +137,7 @@ Measurements that justified changes, with the PR in which they were made (times 
 | How costs grow with the genome length (case `genome_length`: 10 diploid founders simulated backward with msprime, a microsatellite every 2 kb, continued forward for 2 generations with `run_from`), from 1 to 5 to 50 Mb: converting the founders to a GIG takes 0.3, 1.5 and 17 s, and the forward simulation 0.8, 4.6 and 51 s per generation, both linear (the conversion was quadratic, 11.4 s at 5 Mb and an estimated 19 minutes at 50 Mb, before #295, and `allowed_crossovers` grew as blocks × loci before #291). At 50 Mb a meiosis takes about 2.6 s, almost all of it finding the whole genome's homology between the two parents to place one crossover, which sampling (#102) addresses. `find_homology` per pair grows linearly in `first_mrca` mode (0.03, 0.15 and 1.9 s), but about as the square of the length in `closest_homologues` mode (0.07, 0.94 and 81 s), and `simplify` faster than linearly (0.2, 1.4 and 47 to 59 s), so these are what to profile next | #296 |
 | `find_homology(mode="closest_homologues")` grew about as the square of the genome length (case `genome_length`: 0.07, 1.0 and 61 s per pair at 1, 5 and 50 Mb), as three steps took time proportional to everything traced so far, at every node: subtracting a short interval from the positions found so far scanned them from the start, adding an interval to a growing set sorted it again, and the check for stopping listed the whole stack first. Bisection (`intervals.subtract`, and the new `intervals.add`) and a lazy check give identical results in 0.05, 0.31 and 3.9 s, about linear, and leave the other modes and the existing cases unchanged (within about 3%) | #297 |
 | `simplify()` grew faster than the genome length (case `genome_length`: 0.21, 1.2 and 47 s at 1, 5 and 50 Mb), as each iedge above a node was compared with every interval of material passing up, both growing with the length (170 million calls each to `min` and `max` at 50 Mb). Finding the intervals each iedge overlaps by bisection gives identical results in 0.17, 1.1 and 12.9 s, linear in the length. The existing cases `simplify_microsatellites` and `simplify_single_origin` came out about 5% slower in two runs, probably from bisecting the short lists that most nodes pass up, which was accepted to keep the code simple | #299 |
+| `sample_resolve()` compared each iedge above a node with every interval of material passing up to it, as `simplify()` did before #299, so takes time proportional to their product: in a node with `n` separate intervals passed up through `n` iedges, 0.8 s for `n` = 2,000 and 12.7 s for 8,000. Finding the intervals that each iedge overlaps by bisection gives identical results in 0.02 and 0.09 s. In case `genome_length` (now also timing `sample_resolve`) nodes have few intervals, as they are merged before being passed up, so it was already about linear in the length, and is unchanged (0.048, 0.27 and 3.3 s at 1, 5 and 50 Mb before, 0.045, 0.27 and 3.2 s after) | #301 |
+| Converting a tree sequence with microsatellites (`indels.from_tree_sequence`) spent most of its time making tskit objects for each site and mutation, in each of several passes over the sites, and for each edge (10 Mb: 5,000 sites, 69,000 mutations, 36,000 edges). Reading them once from the tables' columns gives identical output 30% faster: 3.0 to 2.06 s at 10 Mb, 16.8 to 11.8 s at 50 Mb. The rest is spread over mapping coordinates, adding rows and validation | #311 |
+| Greedy chaining (`homology.chains`) repeats its dynamic programming once per chain, so takes time proportional to the number of chains times the number of blocks: with homologous microsatellite repeat units (#308), each unit gained or lost is a small block off the diagonal, and a chain of its own, so a simulation (case `genome_length`) took 2.2, 2.9 and 12 times as long as without them at 1, 5 and 50 Mb (594 s per generation at 50 Mb). Placing crossovers in blocks through which the longest path is long enough (`homology.longest_paths`, one pass along the links in each direction) makes it linear (about 10 times as long as without, at 1 and 5 Mb, the rest being the cost of tracing the units, #308), and is the same or faster than greedy chains elsewhere (interleaved runs: 0.86 to 1.02, 0.86 with a centromere of 40 units; 47.3 s per generation at 50 Mb, against 51.0). It allowed more crossovers in the simulations compared (10 more breaks in 4 of 90 single-origin pairs, none in microsatellite simulations), though where blocks overlap it can allow fewer, as greedy chains could follow a block's leftover prefix (#313). Finding the homology by closest homologues instead of `first_mrca`, so that the rule depends only on the homology near a break, costs 1.2 to 1.5 times as much (1.48 at 50 Mb), so is parked; dropping positions of `u` from tracing once they had found their closest homologues gave no gain | #310 |
+| Placing crossovers by listing every allowed crossover found the homology of both whole genomes in every meiosis, so took almost all of a forward simulation's time, growing with the genome length (case `genome_length`: 0.65, 4.1 and 40.2 s per generation of 10 diploids at 1, 5 and 50 Mb). Proposing breaks and stabbing each with `find_homology_block` (#312), from a guess in proportion to the genomes' lengths, then walking along the chain of blocks one stab at a time, takes about a millisecond per crossover: 0.025, 0.063 and 0.39 s per generation (26, 65 and 102 times faster). What remains is mostly the simulator's bookkeeping, one entry per microsatellite per genome | #314 |

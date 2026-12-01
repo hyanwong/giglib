@@ -34,7 +34,10 @@ genomes that differ in structure. This is why _giglib_ provides built-in ways to
 (see {ref}`below <sec_concepts_homology>`).
 
 The Genetic Inheritance Graph Library (giglib) is a proof-of-concept implementation of the idea
-behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library.
+behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library. It is based on
+a series of concepts that are still being developed, such as how to find homology quickly, place
+crossovers, or simplify a GIG: see the {ref}`design notes <sec_design>`, each of which says whether
+its ideas are proposed, accepted or implemented.
 
 ## Details
 
@@ -165,6 +168,16 @@ more distantly, through the older ancestor `R`, so they appear as lighter lines 
 So a GIG records homology at different levels, as for the members of a gene family: each copy's
 closest homologue is the matching copy in the other genome, and the other copy is a more remote
 homologue.
+
+The same principle extends to the whole genome. If all DNA descends from a single origin, every
+position is homologous to every other at some level: the question is not *whether* two positions
+are homologous, but how long ago their lineages met. This differs from the usual view, in sequence
+alignment and pangenome graphs, in which homology is a yes or no, and positions that are too
+distantly related to align count as unrelated. A GIG can record homology at every level, from
+the allelic homology of a recent common ancestor to the remote homology through duplications
+long ago, all in one graph. The {ref}`single origin simulation <sec_tools_simulation_single_origin>`
+grows genomes in this way, from a single ancestral position, and shows the nested levels of
+homology that result.
 
 See {ref}`finding homology <sec_usage_homology>` for how to find it, {ref}`the homology tools <sec_tools_homology>` for tools that
 build on it (e.g. joining homology into chains, to decide where crossovers can happen), and

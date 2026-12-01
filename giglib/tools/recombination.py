@@ -9,6 +9,9 @@ own.
   chains of homology (as a stand-in for allelic homology), in the same orientation in both
   genomes, and outside excluded regions (e.g. microsatellites, or centromeres).
 - :func:`random_crossover`: choose one of the allowed places uniformly.
+- :func:`sample_crossover`: choose a crossover by proposing breaks and checking the
+  homology near each, rather than finding all the homology (see
+  :ref:`sec_design_finding_homology`).
 """
 
 import numpy as np
@@ -25,10 +28,11 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     ``v`` between the corresponding two positions (adding the offset), so a break is always
     strictly inside both genomes. The rules are:
 
-    - **Long chains of homology:** only in a chain of homology blocks between ``u`` and
-      ``v`` (see :func:`~giglib.tools.homology.chains`) at least ``min_chain_length``
-      positions long, whose blocks are separated by gaps of at most ``max_gap``. Long chains
-      are a stand-in for allelic homology (see :ref:`sec_design_homology`).
+    - **Long chains of homology:** only in a homology block between ``u`` and ``v`` through
+      which some chain of blocks at least ``min_chain_length`` positions long passes, whose
+      blocks are separated by gaps of at most ``max_gap`` (see
+      :func:`~giglib.tools.homology.longest_paths`). Long chains are a stand-in for allelic
+      homology (see :ref:`sec_design_homology`).
     - **The same orientation:** not in a block that is reversed in ``v`` relative to ``u``
       (so crossovers are suppressed within heterozygous inversions).
     - **Outside excluded regions:** not in any of the intervals ``u_excluded`` of ``u``, or
@@ -44,8 +48,8 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed
-    :return: A list of ``(left, right, offset)`` tuples, in the order of the chains
-        returned by :func:`~giglib.tools.homology.chains` (not sorted by position)
+    :return: A list of ``(left, right, offset)`` tuples, in the order of the blocks (by
+        their position in ``u``)
     :rtype: list(tuple)
     """
     blocks = homology.homology_blocks(tables, u, v)
@@ -54,21 +58,18 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     u_excluded = intervals.normalise(u_excluded)
     v_excluded = intervals.normalise(v_excluded)
     allowed = []
-    for chain in homology.chains(blocks, max_gap=max_gap):
-        if homology.chain_length(chain) < min_chain_length:
+    for block, length in zip(blocks, homology.longest_paths(blocks, max_gap=max_gap)):
+        if length < min_chain_length or block.is_reversed:
             continue
-        for block in chain:
-            if block.is_reversed:
-                continue
-            offset = block.map.offset  # not reversed, so v's position is u's plus the offset
-            # The excluded regions of u and of v (in u's coordinates) that overlap the block
-            excluded = intervals.overlapping(u_excluded, block.u_left, block.u_right)
-            excluded += [
-                (left - offset, right - offset)
-                for left, right in intervals.overlapping(v_excluded, block.u_left + offset, block.u_right + offset)
-            ]
-            for left, right in intervals.subtract([(block.u_left, block.u_right)], intervals.normalise(excluded)):
-                allowed.append((left, right, offset))
+        offset = block.map.offset  # not reversed, so v's position is u's plus the offset
+        # The excluded regions of u and of v (in u's coordinates) that overlap the block
+        excluded = intervals.overlapping(u_excluded, block.u_left, block.u_right)
+        excluded += [
+            (left - offset, right - offset)
+            for left, right in intervals.overlapping(v_excluded, block.u_left + offset, block.u_right + offset)
+        ]
+        for left, right in intervals.subtract([(block.u_left, block.u_right)], intervals.normalise(excluded)):
+            allowed.append((left, right, offset))
     return allowed
 
 
@@ -89,3 +90,156 @@ def random_crossover(allowed, rng):
     left, right, offset = allowed[rng.choice(len(allowed), p=num_breaks / num_breaks.sum())]
     u_break = left + 1 + int(rng.integers(right - left - 1))
     return u_break, u_break + offset
+
+
+def sample_crossover(
+    tables, u, v, rng, *, u_length, v_length, min_chain_length, max_gap, u_excluded=(), v_excluded=(), max_tries=100
+):
+    """
+    Choose a crossover between a genome ``u`` and a genome ``v`` (on chromosome 0) by
+    proposing breaks of ``u`` uniformly, and accepting the first that is allowed, checking
+    only the homology near each break, found with
+    :meth:`~giglib.Tables.find_homology_block` from a guess in proportion to the genomes'
+    lengths (see :ref:`sec_design_finding_homology`). The rules are those of
+    :func:`allowed_crossovers`, checked locally:
+
+    - **The same orientation, outside excluded regions:** both positions either side of the
+      break in ``u`` are in the same block of homology with ``v``, which isn't reversed,
+      and neither they nor the corresponding positions of ``v`` are in an excluded region.
+    - **A long chain of homology:** walking along the chain from that block, in both
+      directions, finds colinear blocks (in the same orientation, and in the same order in
+      both genomes, separated by gaps of at most ``max_gap`` in each) with at least
+      ``min_chain_length`` positions in all.
+
+    Two things differ from :func:`allowed_crossovers`. Blocks that overlap in ``v`` (e.g.
+    near copy-number variants) end the walk rather than being trimmed. And where a region of
+    ``u`` has several copies in ``v``, the homology used is that of the copy found from the
+    guess, which need not be one that :func:`allowed_crossovers` would allow: it finds
+    homology in mode ``"first_mrca"``, so if the region's allelic copy in ``v`` meets ``u``
+    at a recent ancestor, an older (paralogous) copy isn't homologous to it, but the guess
+    can still lead to that copy. This needs the guess to fall in a long enough older copy,
+    and didn't happen in simulations with many duplications (see :ref:`sec_design_finding_homology`).
+
+    Each proposal costs about the depth of the graph, whatever the genomes' lengths, but
+    after ``max_tries`` breaks are rejected (e.g. if most of ``u`` is excluded), a crossover
+    is chosen from all the allowed ones (with :func:`allowed_crossovers` and
+    :func:`random_crossover`), which finds all the homology between the genomes, so one is
+    found if any is allowed.
+
+    :param giglib.Tables tables: The tables (which need the flags required by
+        :meth:`~giglib.Tables.lineage`)
+    :param int u: The first genome (node ID)
+    :param int v: The second genome (node ID)
+    :param rng: A numpy random number generator
+    :param int u_length: The length of ``u``
+    :param int v_length: The length of ``v``
+    :param int min_chain_length: The shortest chain of homology in which a crossover can be
+        placed
+    :param int max_gap: The largest gap between consecutive blocks of a chain
+    :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed, in
+        order and not overlapping (as made by ``giglib.intervals.normalise``), so that
+        a large set needn't be sorted for each crossover
+    :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed, in
+        the same form
+    :param int max_tries: How many breaks to propose before choosing from all the allowed
+        crossovers (default 100)
+    :return: The breaks in ``u`` and in ``v`` (each the position after the break), or None
+        if no break is allowed
+    :rtype: tuple(int, int)
+    """
+    # Each genome needs two positions to have a break between them
+    if u_length > 1 and v_length > 1:
+        for _ in range(max_tries):
+            u_break = int(rng.integers(1, u_length))
+            v_break = _allowed_break(
+                tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded
+            )
+            if v_break is not None:
+                return u_break, v_break
+    allowed = allowed_crossovers(
+        tables, u, v, min_chain_length=min_chain_length, max_gap=max_gap, u_excluded=u_excluded, v_excluded=v_excluded
+    )
+    return random_crossover(allowed, rng)
+
+
+def _block_at(tables, u, v, x, guess, v_length):
+    """
+    The block of homology containing position ``x`` of ``u``, searched for from ``guess``
+    (kept within ``v``), or None
+    """
+    return tables.find_homology_block(u, v, x, guess=min(max(guess, 0), v_length - 1))
+
+
+def _allowed_break(tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded):
+    """
+    If a crossover is allowed at ``u_break`` (between positions ``u_break - 1`` and
+    ``u_break`` of ``u``), by the rules of :func:`sample_crossover`, the break in ``v``,
+    otherwise None
+    """
+    if intervals.contains(u_excluded, u_break - 1) or intervals.contains(u_excluded, u_break):
+        return None
+    block = _block_at(tables, u, v, u_break, u_break * v_length // u_length, v_length)
+    if block is None or block.is_reversed:
+        return None
+    if block.u.left == u_break:
+        # The break is at the start of the block: allowed if the previous block continues
+        # with the same map (e.g. through a different ancestor)
+        before = _block_at(tables, u, v, u_break - 1, block.map.position(u_break) - 1, v_length)
+        if before is None or before.map != block.map:
+            return None
+    v_break = block.map.position(u_break)
+    if not 0 < v_break < v_length:
+        return None
+    if intervals.contains(v_excluded, v_break - 1) or intervals.contains(v_excluded, v_break):
+        return None
+    if _chain_length(tables, u, v, block, u_length, v_length, min_chain_length, max_gap) < min_chain_length:
+        return None
+    return v_break
+
+
+def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap):
+    """
+    The number of positions in the colinear blocks found by walking from ``block`` (which
+    isn't reversed) in both directions, stopping once it is at least ``enough``
+    """
+    total = block.length
+    for direction in (1, -1):
+        current = block
+        while total < enough:
+            following = _next_block(tables, u, v, current, direction, u_length, v_length, max_gap)
+            if following is None:
+                break
+            total += following.length
+            current = following
+    return total
+
+
+def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap):
+    """
+    The next block along the chain from ``block``, to the right in ``u`` (``direction`` 1)
+    or to the left (-1): the first block found within ``max_gap`` positions of its end in
+    ``u``, if it is colinear with it (not reversed, and after it in ``v`` too, within
+    ``max_gap``), otherwise None
+    """
+    for gap in range(max_gap + 1):
+        if direction == 1:
+            x = block.u.right + gap
+            guess = block.v.right + gap  # the same offset, as a guess
+        else:
+            x = block.u.left - 1 - gap
+            guess = block.v.left - 1 - gap
+        if not 0 <= x < u_length:
+            return None
+        following = _block_at(tables, u, v, x, guess, v_length)
+        if following is None:
+            continue
+        if following.is_reversed:
+            return None
+        if direction == 1:
+            u_gap, v_gap = following.u.left - block.u.right, following.v.left - block.v.right
+        else:
+            u_gap, v_gap = block.u.left - following.u.right, block.v.left - following.v.right
+        if 0 <= u_gap <= max_gap and 0 <= v_gap <= max_gap:
+            return following
+        return None
+    return None

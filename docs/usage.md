@@ -113,6 +113,20 @@ If `u` and `v` are the same genome, `find_homology` finds the homology between d
 positions of it (paralogous homology, e.g. between the copies of a duplicated region), leaving
 out each position's trivial homology with itself.
 
+**The homology of a single position.** `find_homology` traces the whole of `v`, as it can't
+know in advance which of its positions are homologous to those of `u`. To find the homology
+around a single position of `u` (e.g. a candidate crossover), use
+{meth}`Tables.find_homology_block() <giglib.Tables.find_homology_block>` (or
+{meth}`Graph.find_homology_block() <giglib.Graph.find_homology_block>`). It returns one
+{class}`~giglib.Homology` record: the *block* around the position that reaches its MRCA with its
+homologue through the same iedges, so with the same map, found from the spans of their lineages
+({meth}`Tables.lineage() <giglib.Tables.lineage>` traces a single position up the graph). Without
+a `guess`, the homologue is the position's closest homologue, found with `find_homology`. Given a
+`guess` (a position of `v`), it is searched for locally instead, correcting the guess by where its
+lineage and the position's meet, which costs about the depth of the graph, however long the
+genomes are, but finds *a* homologue along the chain the guess starts on, not necessarily the
+closest. See {ref}`sec_design_finding_homology`.
+
 See {ref}`this example <sec_examples_homology>` for how to use and interpret the records, and
 how the modes differ. The experimental {ref}`homology tools <sec_tools_homology>` build on this,
 e.g. to join homology into chains, and to plot it. The

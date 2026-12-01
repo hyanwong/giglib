@@ -602,6 +602,8 @@ class TestMicrosatellites:
         assert gig.nodes[at].time == gig.nodes[cag].time == np.inf
         assert gig.haplotype(at) == "AT"
         assert gig.haplotype(cag) == "CAG"
+        assert gig.nodes[at].metadata == {"microsatellite": {"position": 5, "motif": "AT", "unit_length": 2}}
+        assert gig.nodes[cag].metadata == {"microsatellite": {"position": 12, "motif": "CAG", "unit_length": 3}}
 
     def test_repeats_are_homologous(self):
         # Sample 0 has 4 repeats of AT at 5, where sample 1 has 2: the 2 it gained are
