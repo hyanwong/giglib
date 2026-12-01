@@ -2,9 +2,11 @@
 
 # Finding homology quickly
 
-**Status: Proposed**, except searching from a guess, and blocks from the spans of lineages, which
-are **Implemented** ({meth}`~giglib.Tables.find_homology_block` and {meth}`~giglib.Tables.lineage`,
-after a prototype in {pr}`305`). Ideas for finding what is homologous to a position or window of one genome
+**Status: Proposed**, except searching from a guess, blocks from the spans of lineages, and
+placing crossovers with them, which are **Implemented** ({meth}`~giglib.Tables.find_homology_block`
+and {meth}`~giglib.Tables.lineage`, after a prototype in {pr}`305`; and
+{func}`~giglib.tools.recombination.sample_crossover`, see
+{ref}`below <sec_design_finding_homology_crossovers>`). Ideas for finding what is homologous to a position or window of one genome
 without tracing the whole of another, gathered here so that they can be compared, by experiment, at
 chromosome scale. Related: {issue}`102` (placing crossovers by sampling), {issue}`140` (the
 homology index), {issue}`294` (realistic, chromosome-scale simulations),
@@ -132,16 +134,102 @@ only on the closest homologues. The choices are:
 2. **Use the search only to propose,** and keep the exact test, tracing `v` widely only where the
    proposal is uncertain.
 
+(sec_design_finding_homology_crossovers)=
+
+## Placing crossovers by stabbing, as implemented
+
+{func}`~giglib.tools.recombination.sample_crossover` ({pr}`314`) places a crossover between genomes
+`u` and `v` by the rules of {func}`~giglib.tools.recombination.allowed_crossovers` (in a long
+enough colinear chain of homology, in the same orientation, outside excluded regions), checking
+only the homology near a proposed break, rather than listing every allowed crossover.
+
+**The algorithm:**
+
+1. **Propose** a break `b` of `u` (between its positions `b - 1` and `b`) uniformly, and reject it
+   straight away, before any tracing, if either position is excluded (e.g. in a microsatellite or
+   a centromere).
+2. **Stab** it: {meth}`~giglib.Tables.find_homology_block` finds the block of homology containing
+   `b`, searching from a guess in `v` in proportion to the genomes' lengths (as described above).
+   Reject the break if no block is found, if the block is reversed, if `b - 1` isn't in the same
+   block (or in a block just before it with the same map), or if the break in `v` is excluded.
+3. **Walk along the chain** from that block, in both directions, one stab per block: each next
+   block is found by stabbing just past the end of the last (trying up to `max_gap` positions to
+   cross a gap), with the last block's offset as the guess, so usually in one step. It must be
+   colinear with the last: the same orientation, after it in both genomes, with gaps of at most
+   `max_gap` in each. Accept the break once the blocks cover `min_chain_length` positions, and
+   reject it if the chain ends first.
+4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
+   crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
+   when most of `u` is excluded).
+
+**Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
+{ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
+can find a homologue in another copy, elsewhere in `v`; but the sequence either side of a copy
+elsewhere is unrelated, so its colinear chain is only about as long as the element, and with
+`min_chain_length` much longer than an element, the break is rejected. Long segmental duplications
+pass this test, as they do when listing (both are long colinear chains): telling them apart needs
+other information (see {ref}`sec_design_homology`).
+
+**Differences from listing every allowed crossover:**
+
+- **Which homologue:** the stab finds *a* homologue along the chain the guess starts on, not
+  necessarily the one `allowed_crossovers` would use (it finds homology in mode `"first_mrca"`): if
+  the guess falls in an older, paralogous copy of a region, while the allelic copy meets `u` more
+  recently, a crossover can be placed in the older copy, which listing wouldn't allow (an example
+  is a test of {func}`~giglib.tools.recombination.sample_crossover`). This didn't happen in 1,600
+  sampled crossovers, in simulations with many duplications.
+- **Overlapping blocks** in `v` (e.g. at copy-number variants) end the walk, rather than being
+  trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
+  as greedy chains could ({issue}`313`).
+- **Several offsets** at one break (a region with several copies in `v`) give the one found from the
+  guess, rather than any of them.
+
+**When a search fails, and the limits used.** Two limits are not principled: a search from a guess
+gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
+rejections. In the measurements so far, a search from the proportional guess takes 1.05 to 1.2
+steps on average, and at most 3 (in 3,000 searches, at 1, 5 and 50 Mb), so the first limit is
+almost never reached; it was only reached from guesses 10 kb away, where stepping outwards a span
+at a time is slow. But a failed search isn't neutral: a break whose search *gives up* is rejected as
+if no crossover were allowed there, which would bias crossovers away from places where searching is
+hard (e.g. next to large indels or rearrangements), and the fall-back only follows 100 rejections in
+a row, so doesn't correct it. Two things to do:
+
+1. **A principled stopping rule,** rather than a count: stop stepping when a step doesn't bring the
+   guess closer (or repeats one), and then fall back to a search that can't fail, such as bisection
+   between the last two guesses (as above), or the exact search without a guess (which traces all
+   of `v`, but only for the rare breaks that need it). A failed search would then mean "no
+   homologue", not "ran out of tries".
+2. **A test of the distribution,** not just that each crossover is allowed: compare the breaks
+   chosen with the uniform distribution over the breaks `allowed_crossovers` allows (e.g. a
+   chi-squared test), in simulations with indels and duplications, and count how often stabbing
+   fails because a search gave up, which should be about never.
+
+**Cost** ({pr}`314`, {pr}`319`): about 1 ms per meiosis at 50 Mb, whatever the population size,
+against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are about 2 kb, so with
+`min_chain_length` of 1,000 most breaks are accepted from the first block, with no walk.
+
+**Faster still,** roughly in order of payoff:
+
+- **Reuse lineages within a meiosis:** the stabs of a walk trace `u`'s lineages near each other,
+  which share most of their nodes, so caching them by span (see above) would save most of the
+  tracing.
+- **Better guesses:** the offset at a parent's previous crossover, or landmarks kept by the
+  simulator, would make the first guess exact more often (it already almost always is).
+- **A compiled lineage:** most of the remaining cost is a Python step per node.
+- **The homology index, or caching by span across meioses,** if lineages get deep (e.g. in long
+  simulations that aren't simplified often).
+- **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
+
 ## Experiments
 
-1. **Stepping:** for random positions `x`, starting from the proportional guess, and from the true
-   offset plus or minus a few kb: how often it finds the same position as mode
-   `"closest_homologues_of_u"`, how many steps it takes, the number of nodes on each lineage (which
-   shows how much caching, or the index, would save), and its time, against tracing a window of
-   `u` (seconds at 50 Mb, as all of `v` is traced). Also the lengths of the blocks found.
-2. **Bisection:** the same, where stepping fails.
-3. **Walking along the chain, or windows in both genomes:** the time to decide whether a crossover
-   is allowed at a break, and how often it differs from the exact rule.
+1. **Stepping** (done, {pr}`305`, `evaluation/two_point.py`): from the proportional guess, the true
+   block in 99.6 to 100% of searches, never a wrong one, in about 1.1 steps and 0.1 ms, at 1 to 50 Mb;
+   lineages of about 6 nodes; blocks of about 2 kb.
+2. **Bisection:** not needed so far, as stepping rarely fails from the proportional guess.
+3. **Walking along the chain** (done, {pr}`314`): about 1 ms per meiosis; every sampled crossover
+   allowed by `allowed_crossovers` (1,600 crossovers).
+4. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
+   allowed breaks, and how often searches give up (see above).
 
 **Simulations to test them on**, from what exists now to what would need building:
 
