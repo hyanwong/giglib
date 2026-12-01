@@ -69,6 +69,30 @@ better). Differences smaller than the min-to-max spread of the repeats are shown
 so use at least 3 repeats and keep the machine otherwise idle. `compare.py` also prints the CPU
 of each run: if they differ, the ratios include hardware effects.
 
+A laptop that isn't idle (e.g. a browser or an editor using the CPU) can make whole runs 20% to
+2 times slower, e.g. if the system moves a long job to slower cores, which repeats within a run
+don't reveal. Two habits guard against this:
+
+- **Check a control:** cases or stages that the change doesn't touch (e.g. the `msprime` and
+  `conversion` stages of `genome_length`, or the `tskit` variants) should come out at about 1.0.
+  If they don't, the conditions differed, and the comparison is invalid.
+- **Interleave the runs** of the versions being compared, rather than running one after the
+  other, so that changes in conditions affect them alike: e.g. from a worktree of each version,
+  run `--repeats 1` in turn, for several rounds, and join each version's rounds into one file
+  before comparing:
+
+  ```
+  for round in 1 2 3; do
+    for dir in ../giglib-base .; do
+      (cd $dir && python evaluation/performance.py --cases genome_length --repeats 1 --output r$round.csv)
+    done
+  done
+  for dir in ../giglib-base .; do
+    (cd $dir/evaluation/results && head -1 r1.csv > rounds.csv && tail -q -n +2 r?.csv >> rounds.csv)
+  done
+  python evaluation/compare.py ../giglib-base/evaluation/results/rounds.csv evaluation/results/rounds.csv
+  ```
+
 To compare with the committed reference, write the new results to a *different* file (so as not
 to overwrite it), and compare with `evaluation/results/performance.csv`. To compare with an
 older commit's reference, use `git show <commit>:evaluation/results/performance.csv > old.csv`.
