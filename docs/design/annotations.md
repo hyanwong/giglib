@@ -58,7 +58,8 @@ that descend from it:
 
 Either way, a genome's microsatellites are the positions homologous to a node of origin, so they
 could be found from the graph alone, by tracing, rather than having to be recorded alongside it (as
-the simulators do now, e.g. to continue a simulation from a GIG).
+the simulators do now, e.g. to continue a simulation from a GIG with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`).
 The annotation is on a node of origin, rather than on the anchors: unlike the anchors, it doesn't
 depend on which genomes the simulation started from.
 
