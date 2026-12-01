@@ -112,7 +112,12 @@ a large population, the cost of finding homology grows with the depth of the gra
 - **Measure before and after** each change, with `evaluation/performance.py` and
   `evaluation/compare.py`, one case at a time on an otherwise idle machine, and check that results
   are identical (e.g. by saving the output of the old code and comparing). Differences of a few
-  percent are within the noise of a laptop.
+  percent are within the noise of a laptop. Check that stages the change doesn't touch are
+  unchanged (a busy machine can slow a whole run by 20% or more), and interleave the runs of the
+  versions compared (see the evaluation README).
+- **Measure the case a change is for before building on it:** an optimisation aimed at a path
+  that the cases don't exercise yet (or that a better approach may replace) can't be judged, and
+  may turn out to give nothing.
 - **Look for growth, not just speed:** time each operation at several sizes (e.g. 1, 5 and 50 Mb),
   and profile where the time grows faster than the size.
 - **Record the findings** in the evaluation README, linked to the pull request.
