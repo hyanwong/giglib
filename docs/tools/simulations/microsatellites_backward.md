@@ -45,7 +45,7 @@ print("Known bases of genome 0:", gig.haplotype(0).replace("N", ""))
 
 A backward simulation gives a population with realistic variation at its microsatellites (and
 the ancestry that goes with it), which a forward simulation can continue, with
-{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`, rather
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`, rather
 than starting from identical founders. It starts from the tree sequence that msprime simulates
 (from {func}`~giglib.tools.simulation.microsatellites_backward.microsatellites_tree_sequence`),
 given the microsatellites' positions and motifs (or just the lengths of their repeat units), and
@@ -61,10 +61,16 @@ ts = microsatellites_tree_sequence(
     random_seed=1,
 )
 forward = DTWF_microsatellite_sim([], mutation_rate=0.1, min_chain_length=100, max_gap=40)
-continued = forward.run_from(ts, dict(loci), 20, random_seed=1)
+continued = forward.run_from_tree_sequence(ts, dict(loci), 20, random_seed=1)
 print("After 20 more generations, genome lengths:",
       sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
 ```
+
+To run several forward simulations from the same founders, or to continue one later (e.g.
+after simplifying it), the GIG can be continued with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`,
+given where each founder's microsatellites are (a GIG doesn't record them, but a simulation does:
+see {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.loci_of`).
 
 The tree sequence can have other indels too (as sites whose alleles have gaps, see
 {ref}`sec_tools_indels`). The conversion is {func}`giglib.tools.indels.from_tree_sequence`, with

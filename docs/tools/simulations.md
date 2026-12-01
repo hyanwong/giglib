@@ -41,7 +41,7 @@ unknown, so it is at time +inf, and it is kept in the output, so that the founde
 in the result, as during the simulation (see {issue}`292`). Converting the result to a tree
 sequence therefore needs a finite time for it (e.g.
 `gig.to_tree_sequence(infinite_time=...)`). A simulation continued from an existing population
-(e.g. with `run_from()` in the
+(e.g. with `run_from_tree_sequence()` in the
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`) uses the
 population's real ancestry instead.
 

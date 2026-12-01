@@ -148,7 +148,7 @@ only on the closest homologues. The choices are:
 - **msprime, converted** (case `genome_length`, with microsatellites or other indels): a realistic
   ancestry at 50 or 100 Mb, in seconds. The alignment's coordinates give the true allelic homology
   of every position, so stepping can be checked against it at any scale.
-- **The same, continued forward** for a few generations (with `run_from`), adding recent structure,
+- **The same, continued forward** for a few generations (with `run_from_tree_sequence`), adding recent structure,
   and the meioses whose crossovers are to be placed.
 - **Structural variants laid on an msprime genealogy** (the restricted case in
   {ref}`sec_design_recombination_maps`): inversions, duplications and TE copies at chromosome scale,
