@@ -49,6 +49,20 @@ class TestLineage:
         assert len(steps) == 1
         assert (steps[0].node, steps[0].position) == (0, 7)
 
+    def test_overlapping_iedges(self):
+        # Bisection on the left ends only finds the iedge above a position if a child's
+        # iedges don't overlap, so that is required
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(1, 0, child_left=0, child_right=100)
+        tables.iedges.add_row(1, 0, child_left=10, child_right=20)
+        tables.iedges.set_bitflag(gigl.ValidFlags.IEDGES_FOR_TRACING | gigl.ValidFlags.IEDGES_WITHIN_CHILD_SORTED)
+        with pytest.raises(ValueError, match="non-overlapping"):
+            tables.iedges.id_for_child_at(1, 30)
+        with pytest.raises(ValueError, match="NONOVERLAPPING"):
+            tables.lineage(1, 30)
+
     def test_negative_position(self):
         with pytest.raises(ValueError, match="non-negative"):
             chain_with_inversion().lineage(2, -1)
