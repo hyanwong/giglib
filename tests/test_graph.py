@@ -722,6 +722,22 @@ class TestSampleResolving:
         assert new_gig.iedges[0].parent_left == 1
         assert new_gig.iedges[0].parent_right == 2
 
+    def test_sample_resolve_several_intervals_and_iedges(self):
+        # Node 1 passes two separate intervals, [0, 10) and [20, 30), up through three
+        # iedges, each of which overlaps none, one or both of them
+        tables = gigl.Tables()
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.nodes.add_row(1)
+        tables.nodes.add_row(2)
+        tables.iedges.add_row(1, 2, child_left=0, child_right=12)
+        tables.iedges.add_row(1, 2, child_left=12, child_right=18)
+        tables.iedges.add_row(1, 2, child_left=18, child_right=40)
+        tables.iedges.add_row(0, 1, child_left=0, child_right=10)
+        tables.iedges.add_row(0, 1, child_left=20, child_right=30)
+        new_gig = tables.graph().sample_resolve()
+        intervals = [(ie.child, ie.child_left, ie.child_right) for ie in new_gig.iedges]
+        assert sorted(intervals) == [(0, 0, 10), (0, 20, 30), (1, 0, 10), (1, 20, 30)]
+
     def test_sample_resolve_double_inversion(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)

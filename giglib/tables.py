@@ -2259,29 +2259,26 @@ class Tables:
                     parent = ie.parent
                     parent_chr = ie.parent_chromosome
                     to_parent = PositionMap.from_iedge(ie)
-                    # JEROME'S NOTE (from previous algorithm): if we had an index here
-                    # sorted by left coord we could binary search to first match, and
-                    # could break once c_right > left (I think?), rather than having
-                    # to intersect all the intervals with the current c_rgt/c_lft
-                    for left, right in chromosomes[child_chr]:
+                    # Only look at the intervals that overlap the iedge (found by
+                    # bisection), as a node can have many of each
+                    for left, right in interval_sets.overlapping(chromosomes[child_chr], ie.child_left, ie.child_right):
                         # The part of this interval that the iedge passes to the parent
                         left, right = max(left, ie.child_left), min(right, ie.child_right)
-                        if left < right:
-                            p = to_parent.interval(left, right)
-                            # For passing up, interval orientation doesn't matter, so
-                            # put the lowest position first
-                            stack[parent][parent_chr].append((min(p), max(p)))
-                            # Add the trimmed interval to the new edge table
-                            self.iedges.add_row(
-                                child,
-                                parent,
-                                child_left=left,
-                                child_right=right,
-                                parent_left=p[0],
-                                parent_right=p[1],
-                                child_chromosome=child_chr,
-                                parent_chromosome=parent_chr,
-                            )
+                        p = to_parent.interval(left, right)
+                        # For passing up, interval orientation doesn't matter, so
+                        # put the lowest position first
+                        stack[parent][parent_chr].append((min(p), max(p)))
+                        # Add the trimmed interval to the new edge table
+                        self.iedges.add_row(
+                            child,
+                            parent,
+                            child_left=left,
+                            child_right=right,
+                            parent_left=p[0],
+                            parent_right=p[1],
+                            child_chromosome=child_chr,
+                            parent_chromosome=parent_chr,
+                        )
         self._remove_non_ancestral_mutations(ancestral_regions)
         if sort:
             self.sort()

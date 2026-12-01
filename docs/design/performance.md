@@ -87,6 +87,7 @@ position, and (proposed) the homology index.
 | `Tables.find_homology()` | Positions found so far updated by bisection (`intervals.add`, `intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
 | `Tables.simplify()` | Branch points found by counting; each lineage compared only with the branch points in its span | Count, Don't scan | {pr}`273` |
 | `Tables.simplify()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`299` |
+| `Tables.sample_resolve()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`301` |
 | `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
 | `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
 | `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
