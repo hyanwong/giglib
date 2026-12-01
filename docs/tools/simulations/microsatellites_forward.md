@@ -70,7 +70,7 @@ print("Centromere sizes (units):", sorted(simulator.loci[u][-1][3] for u in gig.
 
 A population with realistic variation at its microsatellites, simulated backward in time with
 msprime, can be continued with
-{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from`, rather
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`, rather
 than starting from identical founders (see
 {ref}`continuing forward in time <sec_tools_simulation_microsatellites_backward>`).
 

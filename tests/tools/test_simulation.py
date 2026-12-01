@@ -688,7 +688,7 @@ class TestMicrosatellitesBackward:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        result = sim.run_from(ts, dict(self.loci), 5, random_seed=1)
+        result = sim.run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         assert len(result.nodes) == len(gig.nodes) + 5 * len(gig.sample_nodes())
         # The founders are the tree sequence's individuals, with their haplotypes (and so
         # their mutations) unchanged
@@ -717,7 +717,7 @@ class TestMicrosatellitesBackward:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        result = sim.run_from(ts, dict(self.loci), 0, random_seed=1)
+        result = sim.run_from_tree_sequence(ts, dict(self.loci), 0, random_seed=1)
         assert len(result.nodes) == len(gig.nodes)
         assert len(result.mutations) == len(gig.mutations) > 0
         for u in gig.sample_nodes().ids:
@@ -732,7 +732,7 @@ class TestMicrosatellitesBackward:
         tables.sort()
         ts = tables.tree_sequence()
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        sim.run_from(ts, dict(self.loci), 5, random_seed=1)
+        sim.run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
         for u in gig.sample_nodes().ids:
             for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
@@ -740,11 +740,42 @@ class TestMicrosatellitesBackward:
         expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[0]) - 3
         assert gig.sequence_length(0) == expected
 
+    def test_continued_from_a_graph(self):
+        # Converting once, and continuing the GIG, is the same as continuing the tree sequence
+        ts = self.tree_sequence()
+        params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40}
+        converter = DTWF_microsatellite_sim([], **params)
+        founders = converter.run_from_tree_sequence(ts, dict(self.loci), 0)
+        loci = {u: converter.loci_of(u) for u in founders.sample_nodes().ids}
+        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
+        from_ts = DTWF_microsatellite_sim([], **params).run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
+        assert from_graph.tables == from_ts.tables
+
+    def test_continued_from_a_simulation(self):
+        # The output of a forward simulation, continued with the loci of its last generation
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 3, random_seed=1)
+        last = [int(u) for u in gig.sample_nodes(time=0).ids]
+        more = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        result = more.run_from_graph(gig, {u: sim.loci_of(u) for u in last}, 2, random_seed=1)
+        assert len(result.nodes) == len(gig.nodes) + 2 * len(last)
+        for u in result.sample_nodes(time=0).ids:
+            expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci_of(u))
+            assert result.sequence_length(u) == expected
+
+    def test_continued_from_a_graph_needs_the_same_loci(self):
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        loci = {u: sim.loci_of(u) for u in gig.sample_nodes().ids}
+        loci[0] = loci[0][1:]
+        with pytest.raises(ValueError, match="same microsatellites"):
+            sim.run_from_graph(gig, loci, 1)
+
     def test_continued_forward_needs_pairs(self):
         ts = self.tree_sequence().simplify(samples=[0, 1, 2])
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
-        with pytest.raises(ValueError, match="individual with two sample nodes"):
-            sim.run_from(ts, dict(self.loci), 1)
+        with pytest.raises(ValueError, match="two genomes of an individual"):
+            sim.run_from_tree_sequence(ts, dict(self.loci), 1)
 
 
 # For the single-origin simulator with crossovers: selection makes genomes long enough for

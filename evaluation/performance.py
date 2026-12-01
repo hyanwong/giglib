@@ -175,9 +175,10 @@ def case_genome_length(size):
     microsatellite every 2 kb (about the density in the human genome, with repeat units of
     1 to 4 positions), starting from 10 diploid founders simulated backward with msprime
     (#290): simulating the founders with msprime, converting them to a GIG (with
-    ``indels.from_tree_sequence``), and each generation of the forward simulation (2
-    generations of 10 diploids, with ``run_from``, whose crossover placement finds the
-    homology between the two parents of each meiosis); then seconds per pair of genomes for
+    ``indels.from_tree_sequence``), and each generation of the forward simulation (of 10
+    diploids, continued with ``run_from_graph``, placing crossovers by sampling, and also by
+    listing every allowed crossover, which finds all the homology between the two parents of
+    each meiosis); then seconds per pair of genomes for
     find_homology, and to simplify and to sample_resolve, at the end. This is step 1 of
     #294: what grows with the genome length. (Each stage is timed once per repeat, as the
     largest sizes are slow.)
@@ -210,22 +211,25 @@ def case_genome_length(size):
     yield {"variant": "conversion", "size": size, "value": seconds, "iedges": len(founders.iedges), **counts}
     del founders
 
-    # run_from() also converts the founders, and builds the output graph, so the time for the
-    # generations is the rest, beyond that of running it for no generations. Crossovers are
-    # placed by sampling, and also by listing every allowed crossover, for comparison
-    sims = {}
+    # The founders are converted once (with run_from_tree_sequence, for no generations, which
+    # also finds their microsatellites), and continued with run_from_graph, whose time for the
+    # generations is the rest, beyond that of running it for no generations (copying the
+    # tables and building the output graph). Crossovers are placed by sampling, and also by
+    # listing every allowed crossover, for comparison
+    converter = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
+    founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
+    loci = {u: converter.loci_of(u) for u in converter.loci}
+    start = time.perf_counter()
+    converter.run_from_graph(founders, loci, 0, random_seed=1)
+    fixed = time.perf_counter() - start
     for sample_crossovers in (True, False):
-        sims[sample_crossovers] = DTWF_microsatellite_sim(
+        sim = DTWF_microsatellite_sim(
             [], mutation_rate=1e-3, min_chain_length=1000, max_gap=100, sample_crossovers=sample_crossovers
         )
-    start = time.perf_counter()
-    sims[True].run_from(ts, microsatellites, 0, random_seed=1)
-    fixed = time.perf_counter() - start
-    for sample_crossovers, sim in sims.items():
         # Sampling is fast, so needs more generations for them to outweigh the fixed costs
         gens = 10 if sample_crossovers else generations
         start = time.perf_counter()
-        result = sim.run_from(ts, microsatellites, gens, random_seed=1)
+        result = sim.run_from_graph(founders, loci, gens, random_seed=1)
         if gens == generations:
             gig = result
         yield {
