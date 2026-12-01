@@ -217,6 +217,11 @@ def longest_paths(blocks, *, max_gap):
     with the number of links, rather than with the number of chains times the number of
     blocks.
 
+    Where blocks overlap, the path through a block can be shorter than its greedy chain:
+    a block is only ever trimmed at its start, to follow another, but :func:`chains` also
+    keeps the part trimmed from a block as a piece of its own, which another block can
+    follow, as if the block were cut short at its end (see :issue:`313`).
+
     :param list(Block) blocks: The blocks, e.g. from :func:`homology_blocks`
     :param int max_gap: The maximum gap between consecutive blocks in a chain
     :return: The length of the longest chain through each block, in the order of
