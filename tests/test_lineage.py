@@ -129,7 +129,13 @@ class TestFindHomologyBlockSimulated:
 
         loci = [(x, "AT") for x in range(500, 20000, 1000)]
         return sim_microsatellites_backward(
-            4, 20000, loci, max_units=10, population_size=1e4, recombination_rate=1e-7, mutation_rate=1e-3,
+            4,
+            20000,
+            loci,
+            max_units=10,
+            population_size=1e4,
+            recombination_rate=1e-7,
+            mutation_rate=1e-3,
             random_seed=1,
         )
 

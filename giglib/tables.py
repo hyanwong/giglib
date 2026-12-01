@@ -114,7 +114,7 @@ class LineageStep(collections.namedtuple("LineageStep", "node, position, chromos
     """
     A step of the lineage of a position, as returned by :meth:`Tables.lineage`: the
     ``position`` on ``chromosome`` of ``node`` that the traced position reaches, through
-    the iedge ``iedge`` (:data:`NULL` for the first step, at the traced genome itself).
+    the iedge ``iedge`` (``NULL``, i.e. -1, for the first step, at the traced genome itself).
     ``to_node`` is the :class:`PositionMap` from the traced genome to the node, and
     ``span`` is the :class:`Segment` of the traced genome, around the traced position,
     that reaches the node through the same iedges, so with the same map (its "local
@@ -1017,7 +1017,7 @@ class IEdgeTable(BaseTable):
         """
         Return the ID of the iedge above child ``u`` whose child interval contains
         ``position`` (on the given chromosome of ``u``), found by bisection, or
-        :data:`NULL` if ``u`` has no parent at that position.
+        ``NULL`` (i.e. -1) if ``u`` has no parent at that position.
 
         :param int u: The child ID
         :param int position: The position, in ``u``'s coordinates
@@ -2885,9 +2885,7 @@ class Tables:
             steps.append(LineageStep(u, position, chromosome, ie_id, Segment(*span, start_chromosome), to_node))
         return steps
 
-    def find_homology_block(
-        self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20
-    ):
+    def find_homology_block(self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20):
         """
         Find a block of homology between genomes ``u`` and ``v`` that contains a single
         ``position`` of ``u``: the stretch around it that reaches a common ancestor of
