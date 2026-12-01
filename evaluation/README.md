@@ -90,11 +90,13 @@ don't reveal. Two habits guard against this:
 - **Interleave the runs** of the versions being compared, rather than running one after the
   other, so that changes in conditions affect them alike: e.g. from a worktree of each version,
   run `--repeats 1` in turn, for several rounds, and join each version's rounds into one file
-  before comparing:
+  before comparing. Change the order in each round, so that no version always runs last (when
+  conditions may have drifted, e.g. as the machine warms up):
 
   ```
   for round in 1 2 3; do
-    for dir in ../giglib-base .; do
+    order=("../giglib-base" "."); (( round % 2 == 0 )) && order=("." "../giglib-base")
+    for dir in "${order[@]}"; do
       (cd $dir && python evaluation/performance.py --cases genome_length --repeats 1 --output r$round.csv)
     done
   done
