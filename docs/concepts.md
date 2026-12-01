@@ -166,6 +166,16 @@ So a GIG records homology at different levels, as for the members of a gene fami
 closest homologue is the matching copy in the other genome, and the other copy is a more remote
 homologue.
 
+The same principle extends to the whole genome. If all DNA descends from a single origin, every
+position is homologous to every other at some level: the question is not *whether* two positions
+are homologous, but how long ago their lineages met. This differs from the usual view, in sequence
+alignment and pangenome graphs, in which homology is a yes or no, and positions that are too
+distantly related to align count as unrelated. A GIG can record homology at every level, from
+the allelic homology of a recent common ancestor to the remote homology through duplications
+long ago, all in one graph. The {ref}`single origin simulation <sec_tools_simulation_single_origin>`
+grows genomes in this way, from a single ancestral position, and shows the nested levels of
+homology that result.
+
 See {ref}`finding homology <sec_usage_homology>` for how to find it, {ref}`the homology tools <sec_tools_homology>` for tools that
 build on it (e.g. joining homology into chains, to decide where crossovers can happen), and
 {ref}`the homology design note <sec_design_homology>` for the design.
