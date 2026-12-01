@@ -118,20 +118,6 @@ class Graph:
             else:
                 ranges[chromosome] = [j, j + 1]
 
-    def _iedge_id_above(self, u, chromosome, position):
-        """
-        Return the ID of the iedge above node ``u`` that contains ``position`` on the
-        given chromosome of ``u`` (or None if ``u`` has no parent at that position)
-        """
-        ids = self.tables.iedges.ids_for_child(u, chromosome=chromosome)
-        if len(ids) == 0:
-            return None
-        start, end = ids[0], ids[-1] + 1
-        j = np.searchsorted(self.tables.iedges.child_left[start:end], position, side="right") - 1
-        if j >= 0 and position < self.tables.iedges.child_right[start + j]:
-            return start + j
-        return None
-
     def _validate_mutations(self):
         """
         Check the mutations table (requires the iedges to have been validated)
@@ -184,8 +170,8 @@ class Graph:
                         "node and position: mutations at the same position must be in time order"
                     )
                 prev_time = time[i]
-                ie_id = self._iedge_id_above(node[i], chromosome[i], position[i])
-                if ie_id is not None:
+                ie_id = tables.iedges.id_for_child_at(node[i], position[i], chromosome=chromosome[i])
+                if ie_id != Const.NULL:
                     parent_time = node_time[tables.iedges.parent[ie_id]]
                     if time[i] >= parent_time:
                         raise ValueError(
@@ -365,20 +351,12 @@ class Graph:
             root at that position (i.e. the ancestral state is unknown)
         :rtype: str
         """
-        u = as_id(u)
-        if position < 0:
-            raise ValueError("position must be non-negative")
-        iedges = self.tables.iedges
-        inverted = False  # whether the position has passed through an odd number of inversions
         # This traces through every intermediate node, so takes time proportional to the
         # depth of the graph. A "homology index" (see the simplification design note),
         # which skips unary and coalescent nodes, could make this much faster.
-        while (ie_id := self._iedge_id_above(u, chromosome, position)) is not None:
-            ie = iedges[ie_id]
-            to_parent = PositionMap.from_iedge(ie)
-            position = to_parent.position(position)
-            inverted ^= to_parent.is_reversing
-            u, chromosome = ie.parent, ie.parent_chromosome
+        root = self.tables.lineage(as_id(u), position, chromosome=chromosome)[-1]
+        u, position, chromosome = root.node, root.position, root.chromosome
+        inverted = root.to_node.is_reversing  # through an odd number of inversions
         mutations = self.tables.mutations
         start, end = mutations._range_for_node(u, chromosome)
         j = start + np.searchsorted(mutations.position[start:end], position, side="left")
@@ -933,6 +911,25 @@ class Graph:
             u_left=u_left,
             u_right=u_right,
             time_cutoff=time_cutoff,
+        )
+
+    def find_homology_block(self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20):
+        """
+        Find a block of homology between genomes ``u`` and ``v`` that contains a single
+        position of ``u``: a wrapper around :meth:`Tables.find_homology_block`, which
+        describes the parameters. Unlike the tables method, ``u`` and ``v`` can be either
+        node IDs or :class:`~giglib.graph.Node` objects.
+
+        :rtype: Homology
+        """
+        return self.tables.find_homology_block(
+            as_id(u),
+            as_id(v),
+            position,
+            guess=guess,
+            u_chromosome=u_chromosome,
+            v_chromosome=v_chromosome,
+            max_steps=max_steps,
         )
 
 

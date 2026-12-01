@@ -110,6 +110,20 @@ class Homology(collections.namedtuple("Homology", "u, v, mrca, mrca_segment")):
         return self.v.left > self.v.right
 
 
+class LineageStep(collections.namedtuple("LineageStep", "node, position, chromosome, iedge, span, to_node")):
+    """
+    A step of the lineage of a position, as returned by :meth:`Tables.lineage`: the
+    ``position`` on ``chromosome`` of ``node`` that the traced position reaches, through
+    the iedge ``iedge`` (``NULL``, i.e. -1, for the first step, at the traced genome itself).
+    ``to_node`` is the :class:`PositionMap` from the traced genome to the node, and
+    ``span`` is the :class:`Segment` of the traced genome, around the traced position,
+    that reaches the node through the same iedges, so with the same map (its "local
+    tree", up to this node). The span of the first step has no right end (``math.inf``).
+    """
+
+    __slots__ = ()
+
+
 class PositionMap(collections.namedtuple("PositionMap", "sign, offset")):
     """
     A map from the coordinates of one genome to those of another, as made by an
@@ -998,6 +1012,36 @@ class IEdgeTable(BaseTable):
                 return np.arange(*self._id_range_for_child[u][chromosome])
         except KeyError:
             return np.arange(0)
+
+    def id_for_child_at(self, u, position, *, chromosome=0):
+        """
+        Return the ID of the iedge above child ``u`` whose child interval contains
+        ``position`` (on the given chromosome of ``u``), found by bisection, or
+        ``NULL`` (i.e. -1) if ``u`` has no parent at that position.
+
+        :param int u: The child ID
+        :param int position: The position, in ``u``'s coordinates
+        :param int chromosome: The chromosome of ``u`` (default 0)
+        :raises ValueError: If the iedges of ``u`` are not adjacent, ordered by chromosome
+            and then by left position, and non-overlapping, as bisection needs (it is
+            enough for these flags to hold for the
+            :ref:`validated rows<sec_validation_validated_rows>`, if they include all of
+            ``u``'s iedges)
+        """
+        self._require_flags_for_child(
+            u,
+            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
+            "then by left position, and non-overlapping",
+        )
+        try:
+            start, end = self._id_range_for_child[u][chromosome]
+        except KeyError:
+            return NULL
+        j = start + int(np.searchsorted(self.child_left[start:end], position, side="right")) - 1
+        if j >= start and position < self.child_right[j]:
+            return j
+        return NULL
 
     def max_pos_as_child(self, u, *, chromosome=None):
         """
@@ -2802,6 +2846,185 @@ class Tables:
 
         result.sort(key=lambda h: (h.u.chromosome, h.u.left, h.u.right, h.v.chromosome, h.v.left, h.v.right, h.mrca))
         return result
+
+    def lineage(self, u, position, *, chromosome=0):
+        """
+        Trace a single position of genome ``u`` up through the graph, to the node at
+        which it has no parent. Each position has one parent (if any), so this is a
+        single path, whose length is the number of nodes the position passes through
+        (whatever the length of the genome), and each step is a binary search of a
+        node's iedges. See :ref:`sec_design_finding_homology`.
+
+        This needs the iedges to have the flags in
+        :data:`~giglib.ValidFlags.IEDGES_FOR_TRACING`, and those of each child to be
+        ordered by left position and non-overlapping, but only for the rows that have been
+        validated.
+
+        :param int u: The genome (node ID)
+        :param int position: The position, in ``u``'s coordinates
+        :param int chromosome: The chromosome of ``u`` (default 0)
+        :return: The steps of the lineage, starting with ``u`` itself
+        :rtype: list(LineageStep)
+        """
+        self._require_iedge_flags(
+            ValidFlags.IEDGES_FOR_TRACING
+            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "lineage()",
+            validated_rows=True,
+        )
+        if position < 0:
+            raise ValueError("position must be non-negative")
+        identity = PositionMap(1, 0)
+        start_chromosome = chromosome
+        span, to_node = (0, math.inf), identity
+        steps = [LineageStep(u, position, chromosome, NULL, Segment(*span, start_chromosome), to_node)]
+        while (ie_id := self.iedges.id_for_child_at(u, position, chromosome=chromosome)) != NULL:
+            ie = self.iedges[ie_id]
+            # The part of the traced genome that goes through this iedge too
+            ends = to_node.inverse().interval(ie.child_left, ie.child_right)
+            span = (max(span[0], min(ends)), min(span[1], max(ends)))
+            to_parent = PositionMap.from_iedge(ie)
+            to_node = to_node.then(to_parent)
+            position = to_parent.position(position)
+            u, chromosome = ie.parent, ie.parent_chromosome
+            steps.append(LineageStep(u, position, chromosome, ie_id, Segment(*span, start_chromosome), to_node))
+        return steps
+
+    def find_homology_block(self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20):
+        """
+        Find a block of homology between genomes ``u`` and ``v`` that contains a single
+        ``position`` of ``u``: the stretch around it that reaches a common ancestor of
+        ``u`` and ``v`` (its MRCA with its homologue in ``v``) through the same iedges, so
+        with the same map, as found from the *spans* of the two lineages (see
+        :meth:`lineage`, and :ref:`sec_design_finding_homology`).
+
+        * Without a ``guess``, the homologue is the closest homologue of ``position``
+          (as in mode ``"closest_homologues_of_u"`` of :meth:`find_homology`, which this
+          uses), so this traces the whole of ``v``. If there are several (e.g. copies
+          of a duplicated region), the block is that of the first, in order of position
+          in ``v``.
+        * With a ``guess`` (a position of ``v``), the homologue is searched for locally:
+          the lineages of ``position`` and the guess are traced up, and the guess
+          corrected by the difference between their positions in the most recent node
+          they share, until they meet at the same position. This costs about the depth
+          of the graph per step, whatever the lengths of the genomes, but finds *a*
+          homologue along the chain the guess starts on, which need not be the closest
+          (e.g. if ``v`` has a more recent copy of the region elsewhere). Where the genomes
+          are colinear, a guess in proportion to the genomes' lengths usually takes one
+          step.
+
+        :param int u: The first genome (node ID)
+        :param int v: The second genome (node ID), which must be different from ``u``,
+            or on a different chromosome
+        :param int position: The position of ``u``
+        :param int guess: A position of ``v`` from which to search locally, or None
+            (default) to find the closest homologue
+        :param int u_chromosome: The chromosome of ``u`` (default 0)
+        :param int v_chromosome: The chromosome of ``v`` (default 0)
+        :param int max_steps: The most guesses to try, when searching from a guess
+            (default 20)
+        :return: The block, or None if no homologue is found
+        :rtype: Homology
+        """
+        if u == v and u_chromosome == v_chromosome:
+            raise ValueError("u and v must be different genomes, or different chromosomes of one genome")
+        x_path = self.lineage(u, position, chromosome=u_chromosome)
+        x_steps = {(step.node, step.chromosome): step for step in x_path}
+        if guess is None:
+            records = self.find_homology(
+                u,
+                v,
+                mode="closest_homologues_of_u",
+                u_chromosome=u_chromosome,
+                v_chromosome=v_chromosome,
+                u_left=position,
+                u_right=position + 1,
+            )
+            if len(records) == 0:
+                return None
+            h = min(records, key=lambda h: (h.v.chromosome, h.map.position(position)))
+            y_path = self.lineage(v, h.map.position(position), chromosome=h.v.chromosome)
+            y_step = next(s for s in y_path if (s.node, s.chromosome) == (h.mrca, h.mrca_segment.chromosome))
+            return self._lineages_block(x_steps[(h.mrca, h.mrca_segment.chromosome)], y_step)
+
+        seen = set()
+        # Guesses to try if a guess's lineage doesn't meet that of ``position`` at all
+        # (it is in a local tree whose ancestry doesn't reach it): just beyond the ends
+        # of its span, where the local tree changes, moving outwards on both sides
+        outwards = collections.deque()
+        y = guess
+        for _ in range(max_steps):
+            seen.add(y)
+            y_path = self.lineage(v, y, chromosome=v_chromosome)
+            shared = next((step for step in y_path if (step.node, step.chromosome) in x_steps), None)
+            if shared is None:
+                if len(x_path) == 1:
+                    # The position has no parent, so v can only meet it where v descends
+                    # from u, and this guess's lineage doesn't: rather than search the rest
+                    # of v (e.g. at each position of an insertion in u), give up
+                    return None
+                if len(y_path) == 1:
+                    # The guess has no parent: try the nearest positions of v that do
+                    candidates = self._nearest_with_parents(v, y, v_chromosome)
+                else:
+                    left, right = y_path[-1].span[:2]
+                    candidates = (left - 1, right)
+                outwards.extend(z for z in candidates if z >= 0 and z != math.inf and z not in seen)
+                if not outwards:
+                    return None
+                y = outwards.popleft()
+                continue
+            x_step = x_steps[(shared.node, shared.chromosome)]
+            # The position of v that reaches ``position``'s position in the shared node
+            # through the same iedges as y (extrapolated, if it is outside y's span)
+            homologue = shared.to_node.inverse().position(x_step.position)
+            if shared.span.left <= homologue < shared.span.right:
+                if homologue != y:
+                    y_path = self.lineage(v, homologue, chromosome=v_chromosome)
+                    shared = next(s for s in y_path if (s.node, s.chromosome) == (shared.node, shared.chromosome))
+                return self._lineages_block(x_step, shared)
+            if homologue < 0 or homologue in seen:
+                return None
+            y = homologue
+        return None
+
+    def _nearest_with_parents(self, u, position, chromosome):
+        """
+        The nearest positions of ``u`` on either side of ``position`` (which has no parent)
+        that have a parent: the last position of the iedge before it, and the first of the
+        iedge after it (if any)
+        """
+        ids = self.iedges.ids_for_child(u, chromosome=chromosome)
+        i = int(np.searchsorted(self.iedges.child_left[ids], position, side="right"))
+        nearest = []
+        if i > 0:
+            nearest.append(int(self.iedges.child_right[ids[i - 1]]) - 1)
+        if i < len(ids):
+            nearest.append(int(self.iedges.child_left[ids[i]]))
+        return nearest
+
+    @staticmethod
+    def _lineages_block(x_step, y_step):
+        """
+        The block of homology through a node that two lineages reach (at ``x_step``, of
+        u, and ``y_step``, of v, as returned by :meth:`lineage`) at the same position:
+        the overlap of their spans, in the node's coordinates
+        """
+        x_ends = x_step.to_node.interval(x_step.span.left, x_step.span.right)
+        y_ends = y_step.to_node.interval(y_step.span.left, y_step.span.right)
+        left, right = max(min(x_ends), min(y_ends)), min(max(x_ends), max(y_ends))
+        u_ends = x_step.to_node.inverse().interval(left, right)
+        u_left, u_right = min(u_ends), max(u_ends)
+        # The ends of the node and of v that correspond to u_left and u_right, in order
+        node_ends = x_step.to_node.interval(u_left, u_right)
+        v_ends = y_step.to_node.inverse().interval(*node_ends)
+        return Homology(
+            Segment(u_left, u_right, x_step.span.chromosome),
+            Segment(*v_ends, y_step.span.chromosome),
+            x_step.node,
+            Segment(*node_ends, x_step.chromosome),
+        )
 
     @staticmethod
     def _has_unfound(dicts, found):

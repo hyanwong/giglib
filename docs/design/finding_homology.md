@@ -2,7 +2,9 @@
 
 # Finding homology quickly
 
-**Status: Proposed.** Ideas for finding what is homologous to a position or window of one genome
+**Status: Proposed**, except searching from a guess, and blocks from the spans of lineages, which
+are **Implemented** ({meth}`~giglib.Tables.find_homology_block` and {meth}`~giglib.Tables.lineage`,
+after a prototype in {pr}`305`). Ideas for finding what is homologous to a position or window of one genome
 without tracing the whole of another, gathered here so that they can be compared, by experiment, at
 chromosome scale. Related: {issue}`102` (placing crossovers by sampling), {issue}`140` (the
 homology index), {issue}`294` (realistic, chromosome-scale simulations),
