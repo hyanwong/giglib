@@ -100,7 +100,8 @@ a large population, the cost of finding homology grows with the depth of the gra
 {ref}`sec_design_storage_target`). In order:
 
 1. **Place crossovers by sampling** ({ref}`sec_design_recombination_sampling`, {issue}`102`): find
-   the homology near a proposed break, rather than all of it.
+   the homology near a proposed break, rather than all of it, and search locally in `v` too, from a
+   guess ({ref}`sec_design_finding_homology`).
 2. **Stop finding homology growing with depth:** the homology index
    ({ref}`sec_design_homology_index`, {issue}`140`) makes it a lookup.
 3. **A compiled core** ({ref}`sec_design_storage_core`, {issue}`138`), for the constant costs of

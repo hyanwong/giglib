@@ -32,6 +32,7 @@ chapters:
   - file: design/homology
   - file: design/recombination
   - file: design/simplification
+  - file: design/finding_homology
   - file: design/homology_index
   - file: design/mutations
   - file: design/insertions
