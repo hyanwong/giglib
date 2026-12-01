@@ -327,8 +327,12 @@ def from_tree_sequence(ts, *, microsatellites=None):
     (added after the other nodes, in the order of the microsatellites). The units that have
     no parent (those of the roots, and those gained by mutation) inherit from it.
     Microsatellites with different origins (e.g. of ``AT`` and of ``AGT``) have different
-    repeat ancestors, so their units aren't homologous to each other. A microsatellite given
-    by its unit length, rather than its motif, has repeats of unknown bases (``N``).
+    repeat ancestors, so their units aren't homologous to each other. So a microsatellite is
+    defined by its repeat ancestor's mutations (the bases of its unit, recorded once) and by
+    each genome's iedges (how many units it inherits); a change within a unit (e.g. an
+    imperfect repeat) would be an ordinary mutation below the repeat ancestor. A
+    microsatellite given by its unit length, rather than its motif, has repeats of unknown
+    bases (``N``).
 
     :param tskit.TreeSequence ts: The tree sequence. Site positions must be integers.
         All the alleles at a site must have the same length, giving the number of
