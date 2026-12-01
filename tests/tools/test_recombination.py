@@ -57,3 +57,72 @@ class TestRandomCrossover:
         rng = np.random.default_rng(1)
         assert recombination.random_crossover([], rng) is None
         assert recombination.random_crossover([(3, 4, 0)], rng) is None
+
+
+def sampled(tables, n=300, seed=1, **kwargs):
+    """The set of crossovers chosen by sample_crossover between genomes 1 and 2, in n draws"""
+    params = {"min_chain_length": 10, "max_gap": 5, **kwargs}
+    params.setdefault("u_length", tables.iedges.max_pos_as_child(1, chromosome=0))
+    params.setdefault("v_length", tables.iedges.max_pos_as_child(2, chromosome=0))
+    rng = np.random.default_rng(seed)
+    return {recombination.sample_crossover(tables, 1, 2, rng, **params) for _ in range(n)}
+
+
+def all_breaks(allowed_stretches):
+    return {(x, x + offset) for left, right, offset in allowed_stretches for x in range(left + 1, right)}
+
+
+class TestSampleCrossover:
+    def test_identical_genomes(self):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        assert sampled(tables) == {(x, x) for x in range(1, 20)}
+
+    def test_offset(self):
+        tables = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)])
+        assert sampled(tables) == all_breaks(allowed(tables))
+
+    def test_excluded_regions(self):
+        tables = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)])
+        excluded = {"u_excluded": [(2, 4)], "v_excluded": [(15, 20)]}
+        assert sampled(tables, **excluded) == all_breaks(allowed(tables, **excluded))
+
+    def test_chain_across_a_gap(self):
+        # u has 3 extra positions (with no parent) after its 10th: the chain is 20 long
+        tables = two_samples([(0, 10, 0, 10), (13, 23, 10, 20)], [(0, 20, 0, 20)])
+        assert sampled(tables, min_chain_length=20) == all_breaks(allowed(tables, min_chain_length=20))
+        assert sampled(tables, min_chain_length=20, max_gap=2) == {None}
+
+    def test_not_in_reversed_blocks(self):
+        tables = two_samples([(0, 30, 0, 30)], [(0, 10, 0, 10), (10, 20, 20, 10), (20, 30, 20, 30)])
+        assert sampled(tables, max_gap=10) == all_breaks(allowed(tables, max_gap=10))
+
+    def test_chain_too_short(self):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        assert sampled(tables, min_chain_length=21) == {None}
+
+    def test_forward_simulation(self):
+        # In a forward simulation with microsatellites, each sampled crossover is allowed
+        from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+        loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
+        sim = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20)
+        gig = sim.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=1)
+        tables = gig.tables
+        now = [int(u) for u in gig.sample_nodes(time=0).ids]
+        for u, v in zip(now[::2], now[1::2]):
+            params = {"min_chain_length": 100, "max_gap": 20}
+            excluded = {"u_excluded": sim._loci_intervals(u), "v_excluded": sim._loci_intervals(v)}
+            allowed_breaks = all_breaks(recombination.allowed_crossovers(tables, u, v, **params, **excluded))
+            rng = np.random.default_rng(1)
+            for _ in range(50):
+                breaks = recombination.sample_crossover(
+                    tables,
+                    u,
+                    v,
+                    rng,
+                    u_length=gig.sequence_length(u),
+                    v_length=gig.sequence_length(v),
+                    **params,
+                    **excluded,
+                )
+                assert breaks in allowed_breaks

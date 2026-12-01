@@ -59,6 +59,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         meiosis (default: 0)
     :param float centromere_mean_units: The mean number of units copied or deleted when
         the centromere changes (default: 1)
+    :param bool sample_crossovers: If True, place each crossover by proposing breaks and
+        checking the homology near each
+        (:func:`~giglib.tools.recombination.sample_crossover`), rather than by finding all
+        the homology between the parents and choosing from every allowed crossover
+        (:func:`~giglib.tools.recombination.allowed_crossovers`), which is the default
     """
 
     def __init__(
@@ -71,6 +76,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         centromere=None,
         centromere_rate=0,
         centromere_mean_units=1,
+        sample_crossovers=False,
         skip_validate=False,
         initial_sizes=None,
     ):
@@ -96,7 +102,9 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.centromere_mean_units = centromere_mean_units
         self.min_chain_length = min_chain_length
         self.max_gap = max_gap
+        self.sample_crossovers = sample_crossovers
         self.loci = {}  # node: list of [locus_id, start, unit_length, num_units], in order
+        self._intervals_of = {}  # node: (its loci, their intervals), see _loci_intervals
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         if set(seq_lens) != {0}:
@@ -198,24 +206,45 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         breaks (each between two positions), using the rules of
         :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
         homology, in the same orientation in both parents, and not in a microsatellite of
-        either parent. One is chosen uniformly from all the allowed breaks.
+        either parent. One is chosen uniformly from all the allowed breaks, or, with
+        ``sample_crossovers``, by proposing breaks of ``mum`` uniformly until one is allowed
+        (:func:`~giglib.tools.recombination.sample_crossover`).
         """
-        allowed = recombination.allowed_crossovers(
-            self.tables,
-            mum,
-            dad,
-            min_chain_length=self.min_chain_length,
-            max_gap=self.max_gap,
-            u_excluded=self._loci_intervals(mum),
-            v_excluded=self._loci_intervals(dad),
-        )
-        breaks = recombination.random_crossover(allowed, self.rng)
+        if self.sample_crossovers:
+            breaks = recombination.sample_crossover(
+                self.tables,
+                mum,
+                dad,
+                self.rng,
+                u_length=self.tables.iedges.max_pos_as_child(mum, chromosome=0),
+                v_length=self.tables.iedges.max_pos_as_child(dad, chromosome=0),
+                min_chain_length=self.min_chain_length,
+                max_gap=self.max_gap,
+                u_excluded=self._loci_intervals(mum),
+                v_excluded=self._loci_intervals(dad),
+            )
+        else:
+            allowed = recombination.allowed_crossovers(
+                self.tables,
+                mum,
+                dad,
+                min_chain_length=self.min_chain_length,
+                max_gap=self.max_gap,
+                u_excluded=self._loci_intervals(mum),
+                v_excluded=self._loci_intervals(dad),
+            )
+            breaks = recombination.random_crossover(allowed, self.rng)
         if breaks is None:
             raise ValueError(f"No place for a crossover between {mum} and {dad}")
         return breaks
 
     def _loci_intervals(self, u):
-        return [(start, start + unit * num) for _, start, unit, num in self.loci[u]]
+        # The loci of a genome are set when it is born, and are in order and don't overlap,
+        # so their intervals are found once, already normalised (as sample_crossover needs)
+        loci = self.loci[u]
+        if self._intervals_of.get(u, (None,))[0] is not loci:
+            self._intervals_of[u] = (loci, [(start, start + unit * num) for _, start, unit, num in loci])
+        return self._intervals_of[u][1]
 
     def add_inheritance_paths(self, parent_nodes, child, _):
         mum, dad = parent_nodes
