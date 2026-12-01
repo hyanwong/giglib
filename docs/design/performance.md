@@ -48,10 +48,10 @@ e.g. converting a 50 Mb chromosome from msprime would have taken about 19 minute
 ## Rules
 
 **Don't scan what grows to change or query a small part of it.** A set of intervals is a sorted list
-of `(left, right)` tuples (see `giglib.intervals`), so the intervals overlapping a range can be
-found by bisection (`intervals.overlapping`), and an interval added in place by bisection
-(`intervals.add`), rather than by scanning or sorting the whole set again (`intervals.union`).
-Operations on two sets (`intervals.subtract`, `intervals.intersect`) take time proportional to the
+of `(left, right)` tuples (see {mod}`giglib.intervals`), so the intervals overlapping a range can be
+found by bisection ({func}`~giglib.intervals.overlapping`), and an interval added in place by bisection
+({func}`~giglib.intervals.add`), rather than by scanning or sorting the whole set again ({func}`~giglib.intervals.union`).
+Operations on two sets ({func}`~giglib.intervals.subtract`, {func}`~giglib.intervals.intersect`) take time proportional to the
 two sets, but `subtract` skips the parts of the second set that are before each interval of the
 first by bisection, so that subtracting a large set from a small one doesn't scan it.
 
@@ -59,7 +59,7 @@ first by bisection, so that subtracting a large set from a small one doesn't sca
 genomes at a common ancestor), cutting the positions into pieces covered by the same sets, and
 visiting each set in each piece, takes time proportional to pieces × sets. If only the positions
 covered more than once are needed, a single sweep that counts the sets covering each position
-(`intervals.covered_more_than_once`) takes time proportional to the number of intervals.
+({func}`~giglib.intervals.covered_more_than_once`) takes time proportional to the number of intervals.
 
 **Record the common case once, and only the differences.** If most elements share a value, store
 it once, and for each element only where it differs: e.g. the gaps of the ancestral state, which
@@ -82,9 +82,9 @@ position, and (proposed) the homology index.
 |---|---|---|---|
 | Tables | Columns in preallocated arrays that grow by doubling; indexes kept up to date as rows are added (see {ref}`sec_design_storage`) | Index | |
 | `Tables.validate()` | Only the rows added since the last call | Incremental | {pr}`190` |
-| `giglib.intervals` | Sorted lists of tuples, rather than a general interval library | | {pr}`234` |
+| {mod}`giglib.intervals` | Sorted lists of tuples, rather than a general interval library | | {pr}`234` |
 | `Tables.find_homology()` | In `closest_homologues` mode, stop once every position being traced has found homology | Stop | {pr}`230` |
-| `Tables.find_homology()` | Positions found so far updated by bisection (`intervals.add`, `intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
+| `Tables.find_homology()` | Positions found so far updated by bisection ({func}`~giglib.intervals.add`, {func}`~giglib.intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
 | `Tables.simplify()` | Branch points found by counting; each lineage compared only with the branch points in its span | Count, Don't scan | {pr}`273` |
 | `Tables.simplify()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`299` |
 | `Tables.sample_resolve()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`301` |

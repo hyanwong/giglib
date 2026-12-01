@@ -137,7 +137,7 @@ def sample_crossover(
         placed
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed, in
-        order and not overlapping (as made by ``giglib.intervals.normalise``), so that
+        order and not overlapping (as made by :func:`giglib.intervals.normalise`), so that
         a large set needn't be sorted for each crossover
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed, in
         the same form
