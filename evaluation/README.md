@@ -14,6 +14,7 @@ timestamp.
 |---|---|
 | `performance.py` | Times core operations, in named cases (`--cases`). Writes one row per case, size and repeat. |
 | `compare.py` | Compares two `performance.py` CSVs case by case (see below). |
+| `two_point.py` | Prototype of searching for homology from a guess (see the "Finding homology quickly" design note): how often it finds the true homologue, in how many steps, and how fast, in msprime genomes converted to GIGs, whose alignment coordinates give the truth. |
 | `extrapolate.py` | Extrapolates the cost per meiosis of a forward simulation to a large population, from the cases `scaling_population` and `scaling_depth` (see below). |
 
 ```
