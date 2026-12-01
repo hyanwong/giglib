@@ -210,16 +210,30 @@ def case_genome_length(size):
     yield {"variant": "conversion", "size": size, "value": seconds, "iedges": len(founders.iedges), **counts}
     del founders
 
-    # run_from() converts the founders again, so its time for the generations is the rest
-    sim = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
+    # run_from() also converts the founders, and builds the output graph, so the time for the
+    # generations is the rest, beyond that of running it for no generations. Crossovers are
+    # placed by sampling, and also by listing every allowed crossover, for comparison
+    sims = {}
+    for sample_crossovers in (True, False):
+        sims[sample_crossovers] = DTWF_microsatellite_sim(
+            [], mutation_rate=1e-3, min_chain_length=1000, max_gap=100, sample_crossovers=sample_crossovers
+        )
     start = time.perf_counter()
-    gig = sim.run_from(ts, microsatellites, generations, random_seed=1)
-    yield {
-        "variant": "simulation_per_generation",
-        "size": size,
-        "value": (time.perf_counter() - start - seconds) / generations,
-        **counts,
-    }
+    sims[True].run_from(ts, microsatellites, 0, random_seed=1)
+    fixed = time.perf_counter() - start
+    for sample_crossovers, sim in sims.items():
+        # Sampling is fast, so needs more generations for them to outweigh the fixed costs
+        gens = 10 if sample_crossovers else generations
+        start = time.perf_counter()
+        result = sim.run_from(ts, microsatellites, gens, random_seed=1)
+        if gens == generations:
+            gig = result
+        yield {
+            "variant": "simulation_per_generation" if sample_crossovers else "simulation_per_generation_listing",
+            "size": size,
+            "value": (time.perf_counter() - start - fixed) / gens,
+            **counts,
+        }
 
     pairs = sample_pairs(gig)
     for mode in ["first_mrca", "closest_homologues"]:

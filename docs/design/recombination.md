@@ -74,9 +74,20 @@ part of a TE.
 
 ## Placing crossovers by sampling
 
-**Status: Proposed** ({issue}`102`). How to place a crossover by the rules above without finding
-all the homology between the two genomes, which takes most of the time of the simulators that
-place crossovers by homology (see the comparison with _tskit_ in the
+**Status: Proposed** ({issue}`102`), **but implemented differently:** rather than tracing a window
+of `u` against the whole of `v`, as below,
+{func}`~giglib.tools.recombination.sample_crossover` *stabs* a proposed break with
+{meth}`~giglib.Tables.find_homology_block`, which searches for its homologue locally, from a guess
+in `v`, and walks along the chain of blocks from there (see {ref}`sec_design_finding_homology`).
+Each proposal is local in both genomes, so its cost doesn't grow with their length (though if
+`max_tries` proposals are rejected, e.g. when most of `u` is excluded, it falls back to listing every
+allowed crossover, which does). But it follows the chain the guess starts on, rather than finding
+every offset `D(b)` of a break, so it differs from the rule below where a region of `u` has several
+copies in `v`, and can even use a copy that the current rule wouldn't allow, through an older
+ancestor than the region's allelic copy (this didn't happen in simulations with many duplications). The window design is kept as the
+exact alternative. How to place a crossover by the rules above without finding all the homology
+between the two genomes, which takes most of the time of the simulators that place crossovers by
+homology (see the comparison with _tskit_ in the
 [evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)).
 Experiments are needed to decide whether it works (listed at the end).
 
