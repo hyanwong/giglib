@@ -23,6 +23,9 @@ Related: {ref}`sec_design_simplification` (which composes iedges in the same way
 {ref}`sec_design_homology`, {ref}`sec_design_recombination`, {ref}`sec_design_storage` (cached
 indexes), {ref}`sec_design_mutations` (reference sequences).
 
+The index is one of several ways to find homology without tracing whole genomes, compared in
+{ref}`sec_design_finding_homology`.
+
 ## Summary
 
 - **An optional cache, for finding homologous positions quickly:** each genome's map to its nearest
