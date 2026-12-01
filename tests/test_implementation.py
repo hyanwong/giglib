@@ -171,8 +171,8 @@ class TestIncrementalValidationChecks:
         tables.nodes.add_row(0)  # adding nodes doesn't affect the existing iedges
         tables.iedges.add_row(4, 1, child_right=10)
         tables.validate()
-        assert checks == [(ValidFlags.GIG, n)]
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert checks == [(ValidFlags.IEDGES_ALL, n)]
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
 
     def test_newly_required_flags_checked_for_all_rows(self, monkeypatch):
         tables = valid_tables_without_flags()
@@ -197,6 +197,109 @@ class TestIncrementalValidationChecks:
         checks = self.record_checks(copy, monkeypatch)
         copy.validate()
         assert checks == []  # nothing needs checking again
+
+
+def tables_with_mutations():
+    """
+    Valid tables (see valid_tables_without_flags) with mutations above nodes 2, 1 and 0
+    (the root), sorted and validated
+    """
+    tables = valid_tables_without_flags()
+    tables.mutations.add_row(2, 1, "A", time=0.5)  # parent: node 1, at time 1
+    tables.mutations.add_row(1, 5, "C", time=1.5)  # parent: node 0, at time 2
+    tables.mutations.add_row(0, 3, "G", time=3)  # no parent
+    tables.sort()
+    tables.validate()
+    return tables
+
+
+class TestIncrementalMutationChecks:
+    """
+    Which rows and flags of the mutations Tables.validate() checks, as recorded by
+    wrapping the private method that checks them
+    """
+
+    DEFINITIONAL = ValidFlags.MUTATIONS_ALL & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+    SORTED = ValidFlags.MUTATIONS_WITHIN_NODE_SORTED  # (found from the index, so always checked)
+
+    @staticmethod
+    def record_checks(tables, monkeypatch):
+        checks = []
+        check = tables._check_mutations
+
+        def recording_check(flags, start=0, stop=None):
+            if flags and start < (len(tables.mutations) if stop is None else stop):
+                checks.append((flags, start))
+            check(flags, start, stop)
+
+        monkeypatch.setattr(tables, "_check_mutations", recording_check)
+        return checks
+
+    def test_only_new_rows_are_checked(self, monkeypatch):
+        tables = tables_with_mutations()
+        checks = self.record_checks(tables, monkeypatch)
+        tables.validate()
+        assert checks == [(self.SORTED, 0)]
+        n = len(tables.mutations)
+        tables.mutations.add_row(3, 2, "T", chromosome=1, time=0.2)
+        assert not tables.mutations.flags & self.DEFINITIONAL  # until validated
+        tables.validate()
+        assert checks[1:] == [(self.SORTED, 0), (self.DEFINITIONAL, n)]
+        assert tables.mutations.flags == ValidFlags.MUTATIONS_ALL
+
+    def test_added_iedges_recheck_parent_times(self, monkeypatch):
+        # Adding iedges can give a mutation a younger parent
+        tables = tables_with_mutations()
+        checks = self.record_checks(tables, monkeypatch)
+        tables.nodes.add_row(4)  # older than the root's mutation (time 3)
+        tables.iedges.add_row(0, 4, child_right=10)
+        tables.sort()
+        tables.validate()
+        assert checks == [(self.SORTED, 0), (ValidFlags.MUTATIONS_PARENT_TIMES, 0)]
+
+    def test_changed_nodes_rechecked_for_all_rows(self, monkeypatch):
+        tables = tables_with_mutations()
+        checks = self.record_checks(tables, monkeypatch)
+        tables.change_times(1)
+        tables.validate()
+        assert checks == [(self.SORTED, 0), (ValidFlags.MUTATIONS_COMBO_NODE_TABLE, 0)]
+
+    def test_copied_tables_keep_mutation_flags(self, monkeypatch):
+        copy = tables_with_mutations().copy()
+        checks = self.record_checks(copy, monkeypatch)
+        copy.validate()
+        assert checks == [(self.SORTED, 0)]  # nothing else needs checking again
+
+
+class TestMutationValidity:
+    def test_iedge_added_later_gives_a_younger_parent(self):
+        # A mutation on a chromosome of node 3 with no parent, until an iedge is added
+        # from a parent younger than the mutation
+        tables = tables_with_mutations()
+        tables.mutations.add_row(3, 2, "T", time=0.3)
+        tables.validate()
+        tables.nodes.add_row(0.2)
+        tables.iedges.add_row(3, 4, child_right=10)
+        tables.sort()
+        with pytest.raises(ValueError, match="not younger than the parent"):
+            tables.validate()
+
+    def test_node_time_changed_under_a_mutation(self):
+        # Node 0 becomes younger than the mutation above node 1 (but still older than node 1)
+        tables = tables_with_mutations()
+        tables.nodes[0] = tables.nodes[0]._replace(time=1.4)
+        tables.mutations._data["time"][tables.mutations.node == 0] = 3  # (above the root)
+        with pytest.raises(ValueError, match="not younger than the parent"):
+            tables.validate()
+
+    def test_time_order_when_not_sorted(self):
+        # The mutations at node 2, position 3 aren't adjacent, but are still out of order
+        tables = valid_tables_without_flags()
+        tables.mutations.add_row(2, 3, "A", time=0.2)
+        tables.mutations.add_row(1, 5, "C", time=1.5)
+        tables.mutations.add_row(2, 3, "G", time=0.7)
+        with pytest.raises(ValueError, match="must be in time order"):
+            tables.validate(ValidFlags.MUTATIONS_TIME_ORDERED)
 
 
 class TestClosestHomologuesStopsEarly:

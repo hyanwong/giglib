@@ -688,6 +688,16 @@ class TestSampleResolving:
         new_gig = gig.sample_resolve()  # Shouldn't make any changes
         assert gig.tables == new_gig.tables
 
+    def test_sample_resolve_keeps_mutation_flags(self):
+        # The mutations kept are above the same nodes, with the same parents, so their flags
+        # are kept rather than checked, and really hold
+        ts = msprime.sim_ancestry(5, sequence_length=100, recombination_rate=0.01, random_seed=1)
+        ts = msprime.sim_mutations(ts, rate=0.01, random_seed=1)
+        tables = gigl.Graph.from_tree_sequence(ts).dump_tables()
+        tables.sample_resolve()
+        assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
+        tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
+
     def test_sample_resolve_no_edges(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
