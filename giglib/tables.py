@@ -2955,6 +2955,11 @@ class Tables:
             y_path = self.lineage(v, y, chromosome=v_chromosome)
             shared = next((step for step in y_path if (step.node, step.chromosome) in x_steps), None)
             if shared is None:
+                if len(x_path) == 1:
+                    # The position has no parent, so v can only meet it where v descends
+                    # from u, and this guess's lineage doesn't: rather than search the rest
+                    # of v (e.g. at each position of an insertion in u), give up
+                    return None
                 left, right = y_path[-1].span[:2]
                 outwards.extend(z for z in (left - 1, right) if z >= 0 and z != math.inf and z not in seen)
                 if not outwards:
