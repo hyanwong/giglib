@@ -663,7 +663,7 @@ class _ValidityFlags:
         The number of :ref:`validated rows<sec_validation_validated_rows>`: the first
         rows of the table, which were checked when :meth:`~giglib.Tables.validate` was
         last called (or marked as valid with :meth:`set_bitflag`). Rows added since then
-        are not validated. Some methods, such as :meth:`ids_for_child`, only need the
+        are not validated. Some methods, such as :meth:`~giglib.tables.IEdgeTable.ids_for_child`, only need the
         rows they read to be validated.
         """
         return self._num_validated
