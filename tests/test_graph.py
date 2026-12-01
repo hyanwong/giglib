@@ -1100,6 +1100,19 @@ class TestMutations:
             with pytest.raises(ValueError, match="not younger than the parent"):
                 tables.graph()
 
+    def test_one_invalid_among_many(self):
+        # Valid mutations on several nodes and positions (some above the root, with no
+        # parent), and one too old for its parent: the error names that one
+        tables = self.make_tables()
+        for node, time in ((0, 0.5), (1, 0.5), (3, 7)):
+            for position in range(0, 10, 2):
+                tables.mutations.add_row(node, position, "A", time=time)
+        tables.mutations.add_row(1, 3, "C", time=1.5)  # node 1's parent at 3 is node 2 (time 1)
+        tables.sort()
+        bad = next(i for i, m in enumerate(tables.mutations) if m.derived_state == "C")
+        with pytest.raises(ValueError, match=f"Mutation {bad} has time 1.5, which is not younger than the parent"):
+            tables.graph()
+
     def test_time_equal_to_parent_invalid(self):
         tables = self.make_tables()
         tables.mutations.add_row(0, 0, "A", time=1)
