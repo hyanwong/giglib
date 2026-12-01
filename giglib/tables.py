@@ -1022,16 +1022,17 @@ class IEdgeTable(BaseTable):
         :param int u: The child ID
         :param int position: The position, in ``u``'s coordinates
         :param int chromosome: The chromosome of ``u`` (default 0)
-        :raises ValueError: If the iedges of ``u`` are not adjacent, and ordered by
-            chromosome and then by left position (it is enough for these flags to hold
-            for the :ref:`validated rows<sec_validation_validated_rows>`, if they include
-            all of ``u``'s iedges)
+        :raises ValueError: If the iedges of ``u`` are not adjacent, ordered by chromosome
+            and then by left position, and non-overlapping, as bisection needs (it is
+            enough for these flags to hold for the
+            :ref:`validated rows<sec_validation_validated_rows>`, if they include all of
+            ``u``'s iedges)
         """
         self._require_flags_for_child(
             u,
-            ValidFlags.IEDGES_WITHIN_CHILD_SORTED,
-            "Cannot use this method unless the iedges of each child are adjacent, and ordered by chromosome and "
-            "then by left position",
+            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
+            "then by left position, and non-overlapping",
         )
         try:
             start, end = self._id_range_for_child[u][chromosome]
@@ -2856,7 +2857,8 @@ class Tables:
 
         This needs the iedges to have the flags in
         :data:`~giglib.ValidFlags.IEDGES_FOR_TRACING`, and those of each child to be
-        ordered by left position, but only for the rows that have been validated.
+        ordered by left position and non-overlapping, but only for the rows that have been
+        validated.
 
         :param int u: The genome (node ID)
         :param int position: The position, in ``u``'s coordinates
@@ -2865,7 +2867,11 @@ class Tables:
         :rtype: list(LineageStep)
         """
         self._require_iedge_flags(
-            ValidFlags.IEDGES_FOR_TRACING | ValidFlags.IEDGES_WITHIN_CHILD_SORTED, "lineage()", validated_rows=True
+            ValidFlags.IEDGES_FOR_TRACING
+            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "lineage()",
+            validated_rows=True,
         )
         if position < 0:
             raise ValueError("position must be non-negative")
