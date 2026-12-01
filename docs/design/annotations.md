@@ -42,6 +42,26 @@ genomes inherit them through the iedges, as they inherit alleles.
   better found from alleles, which {class}`~giglib.Graph` can decode from mutations, or set by the
   simulator directly.
 
+## Microsatellites: annotated at their node of origin
+
+A microsatellite is a natural case. Its repeat units are copies of one another, so each can be
+annotated where the copying started, its *node of origin*, and found in any genome as the positions
+that descend from it:
+
+- **A microsatellite with no recorded history**, e.g. one converted from msprime with
+  {func}`giglib.tools.indels.from_tree_sequence`, has a *microsatellite repeat ancestor*: a node at
+  time +inf whose genome is a single repeat unit, of which all its units are copies. Its metadata
+  says which microsatellite it is (its position in the original tree sequence, and its motif).
+- **A microsatellite that arises in a simulation** (*de novo*, e.g. by the expansion of a short
+  motif) has as its node of origin the genome in which it arose, which a simulator could annotate
+  in the same way. The forward microsatellite simulator doesn't model these yet.
+
+Either way, a genome's microsatellites are the positions homologous to a node of origin, so they
+could be found from the graph alone, by tracing, rather than having to be recorded alongside it (as
+the simulators do now, e.g. to continue a simulation from a GIG).
+The annotation is on a node of origin, rather than on the anchors: unlike the anchors, it doesn't
+depend on which genomes the simulation started from.
+
 ## Annotations of positions, and of breaks
 
 Some annotations are of *positions* (e.g. whether a position is in a centromere, or its mutation
