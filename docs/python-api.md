@@ -96,6 +96,7 @@ for a GIG are also listed in {meth}`Tables.graph`.
 ```{eval-rst}
 .. autoclass:: giglib.tables.IEdgeTable
   :members:
+  :inherited-members: BaseTable, BaseExtraTable, object
 ```
 
 ### The **NodeTable** class
@@ -117,6 +118,7 @@ for a GIG are also listed in {meth}`Tables.graph`.
 ```{eval-rst}
 .. autoclass:: giglib.tables.MutationTable
   :members:
+  :inherited-members: BaseTable, BaseExtraTable, object
 ```
 
 ### Table rows
