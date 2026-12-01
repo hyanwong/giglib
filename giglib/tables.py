@@ -2960,8 +2960,13 @@ class Tables:
                     # from u, and this guess's lineage doesn't: rather than search the rest
                     # of v (e.g. at each position of an insertion in u), give up
                     return None
-                left, right = y_path[-1].span[:2]
-                outwards.extend(z for z in (left - 1, right) if z >= 0 and z != math.inf and z not in seen)
+                if len(y_path) == 1:
+                    # The guess has no parent: try the nearest positions of v that do
+                    candidates = self._nearest_with_parents(v, y, v_chromosome)
+                else:
+                    left, right = y_path[-1].span[:2]
+                    candidates = (left - 1, right)
+                outwards.extend(z for z in candidates if z >= 0 and z != math.inf and z not in seen)
                 if not outwards:
                     return None
                 y = outwards.popleft()
@@ -2979,6 +2984,21 @@ class Tables:
                 return None
             y = homologue
         return None
+
+    def _nearest_with_parents(self, u, position, chromosome):
+        """
+        The nearest positions of ``u`` on either side of ``position`` (which has no parent)
+        that have a parent: the last position of the iedge before it, and the first of the
+        iedge after it (if any)
+        """
+        ids = self.iedges.ids_for_child(u, chromosome=chromosome)
+        i = int(np.searchsorted(self.iedges.child_left[ids], position, side="right"))
+        nearest = []
+        if i > 0:
+            nearest.append(int(self.iedges.child_right[ids[i - 1]]) - 1)
+        if i < len(ids):
+            nearest.append(int(self.iedges.child_left[ids[i]]))
+        return nearest
 
     @staticmethod
     def _lineages_block(x_step, y_step):
