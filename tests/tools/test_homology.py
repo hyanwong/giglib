@@ -89,6 +89,52 @@ class TestChains:
         assert homology.chains([block], max_gap=max_gap) == [[block]]
 
 
+class TestLongestPaths:
+    def test_no_blocks(self):
+        assert homology.longest_paths([], max_gap=10) == []
+
+    def test_single_block(self):
+        assert homology.longest_paths([homology.Block(0, 10, 0, 5, 15, 0)], max_gap=5) == [10]
+
+    def test_every_path_counts(self):
+        # A and B can be followed by C1 or C2 (whose offsets differ by 3, so neither can
+        # follow the other). The greedy chains are A, B, C1 (96 positions) and C2 alone
+        # (38), but the longest path through C2 is A, B, C2, also 96
+        a = homology.Block(0, 50, 0, 0, 50, 0)
+        b = homology.Block(52, 60, 0, 52, 60, 0)
+        c1 = homology.Block(62, 100, 0, 62, 100, 0)
+        c2 = homology.Block(62, 100, 0, 65, 103, 0)
+        blocks = [a, b, c1, c2]
+        chains = homology.chains(blocks, max_gap=5)
+        assert [homology.chain_length(chain) for chain in chains] == [96, 38]
+        assert homology.longest_paths(blocks, max_gap=5) == [96, 96, 96, 96]
+
+    def test_unlinked_blocks(self):
+        # Too far apart, or in different orientations
+        blocks = [
+            homology.Block(0, 10, 0, 0, 10, 0),
+            homology.Block(20, 30, 0, 20, 30, 0),
+            homology.Block(31, 40, 0, 40, 31, 0),
+        ]
+        assert homology.longest_paths(blocks, max_gap=5) == [10, 10, 9]
+
+    def test_predecessor_that_would_shorten_the_path(self):
+        # A long block can follow a short one that overlaps it, by trimming its start, but
+        # that would give a shorter path than the long block alone. The longest path
+        # through the short block is the short block, then what's left of the long one
+        # (2 + 200 - 134)
+        long = homology.Block(0, 200, 0, 0, 200, 0)
+        short = homology.Block(130, 132, 0, 132, 134, 0)
+        assert homology.longest_paths([long, short], max_gap=20) == [200, 68]
+
+    def test_predecessor_that_starts_later(self):
+        # As in TestReviewCases: the longest path through each of C, A and B is C, A, B
+        c = homology.Block(0, 10, 0, 0, 10, 0)
+        b = homology.Block(5, 40, 0, 15, 50, 0)
+        a = homology.Block(10, 20, 0, 15, 25, 0)
+        assert homology.longest_paths([c, b, a], max_gap=5) == [40, 40, 40]
+
+
 def cnv_tables():
     """
     An old ancestor (0) has A (0-30), B (30-40), C (40-80). B was duplicated in the common

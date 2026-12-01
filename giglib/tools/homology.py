@@ -10,6 +10,7 @@ common ancestor. The homology itself is found by :meth:`giglib.Tables.find_homol
   ancestors but the same map);
 - :func:`chains`: joining blocks into chains that are colinear, separated by small gaps
   (e.g. at microsatellites whose lengths differ), as a heuristic for allelic homology;
+- :func:`longest_paths`: for each block, the length of the longest chain through it;
 - :func:`random_homologous_positions`: a random pair of homologous positions, e.g. for
   placing a crossover;
 - :func:`plot`: a dot plot of the homology between two genomes, coloured by the time to
@@ -56,11 +57,11 @@ class Block(collections.namedtuple("Block", "u_left, u_right, u_chromosome, v_le
         return self.v_left > self.v_right
 
 
-def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
+def homology_blocks(tables, u, v, *, mode="first_mrca", u_chromosome=0, v_chromosome=0):
     """
     Return the homology blocks between a chromosome of genome ``u`` and a chromosome of
     genome ``v``, sorted by their position in ``u``. Homology is found with
-    :meth:`~giglib.Tables.find_homology` (in its default mode), and adjacent regions of
+    :meth:`~giglib.Tables.find_homology` (in the given ``mode``), and adjacent regions of
     ``u`` whose homology in ``v`` has the same map (e.g. through different common
     ancestors) are merged into a single block. A region of ``u`` can be in several blocks, if it is
     homologous to several regions of ``v`` (e.g. copies of a duplicated region).
@@ -69,12 +70,14 @@ def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
         :meth:`~giglib.Tables.find_homology`)
     :param int u: The first genome (node ID)
     :param int v: The second genome (node ID)
+    :param str mode: The ``mode`` of :meth:`~giglib.Tables.find_homology` (default
+        ``"first_mrca"``)
     :param int u_chromosome: The chromosome of ``u`` (default 0)
     :param int v_chromosome: The chromosome of ``v`` (default 0)
     :return: A list of :class:`Block` objects
     :rtype: list(Block)
     """
-    homology = tables.find_homology(u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
+    homology = tables.find_homology(u, v, mode=mode, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
     pieces = {(h.u.left, h.u.right, h.v.left, h.v.right) for h in homology}
     blocks = []
     # The indexes of the blocks (in order) that end at each position of u, with each map,
@@ -201,6 +204,43 @@ def chains(blocks, *, max_gap):
                         links[other].append((new, trim))
                 remaining.add(new)
     return result
+
+
+def longest_paths(blocks, *, max_gap):
+    """
+    For each block, the length of the longest chain through it: a series of blocks linked
+    as in :func:`chains` (in the same order and orientation in both genomes, on the same
+    chromosomes, with gaps of at most ``max_gap``), counting the positions where a block
+    overlaps the previous one once. Unlike :func:`chains`, which divides the blocks
+    greedily into chains, every chain through a block counts, so the result for a block
+    depends only on the blocks it can be linked to, directly or through others, not on
+    which chains other blocks are put in (see :ref:`sec_design_recombination_sampling`).
+    It is found in one pass along the links in each direction, so in a time that grows
+    with the number of links, rather than with the number of chains times the number of
+    blocks.
+
+    :param list(Block) blocks: The blocks, e.g. from :func:`homology_blocks`
+    :param int max_gap: The maximum gap between consecutive blocks in a chain
+    :return: The length of the longest chain through each block, in the order of
+        ``blocks``
+    :rtype: list(int)
+    """
+    links = {k: [] for k in range(len(blocks))}  # block: [(a block it can follow, trim), ...]
+    _add_links(blocks, links, max_gap)
+    # Blocks ordered by where they end in u: a block can only follow one that ends before
+    # it does, so every block comes after all those it can follow
+    order = sorted(range(len(blocks)), key=lambda k: _end_order(blocks[k]))
+    # The longest chain ending with each block, and the most it can be extended after it.
+    # Following a block adds its chain but trims the start of this one, so only counts if
+    # that makes the chain longer
+    ending = {}
+    for i in order:
+        ending[i] = blocks[i].length + max([0, *(ending[j] - trim for j, trim in links[i])])
+    after = dict.fromkeys(order, 0)
+    for i in reversed(order):
+        for j, trim in links[i]:  # j can come before i, which then adds its untrimmed part
+            after[j] = max(after[j], blocks[i].length - trim + after[i])
+    return [ending[k] + after[k] for k in range(len(blocks))]
 
 
 def _add_links(pool, links, max_gap):
