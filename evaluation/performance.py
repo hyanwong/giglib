@@ -430,7 +430,8 @@ def main():
         "--sizes",
         type=int,
         nargs="+",
-        help="Run these sizes instead of each case's own (e.g. --cases genome_length --sizes 1000 10000)",
+        help="Run these sizes instead of each case's own (e.g. --cases genome_length --sizes 1000 10000), "
+        "written to performance_sizes.csv by default",
     )
     p.add_argument(
         "--memory",
@@ -445,7 +446,15 @@ def main():
         p.error("--sizes can't be used with --quick or --large")
     if args.quick or args.memory:
         args.repeats = 1
-    default = "performance_quick.csv" if args.quick else "performance_memory.csv" if args.memory else "performance.csv"
+    # Runs with other sizes get their own default, so as not to overwrite the reference
+    if args.quick:
+        default = "performance_quick.csv"
+    elif args.memory:
+        default = "performance_memory.csv"
+    elif args.sizes:
+        default = "performance_sizes.csv"
+    else:
+        default = "performance.csv"
     output = args.output or default
     if args.memory:
         tracemalloc.start()
