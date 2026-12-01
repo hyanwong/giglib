@@ -90,6 +90,7 @@ position, and (proposed) the homology index.
 | `Tables.sample_resolve()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`301` |
 | `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
 | `giglib.tools.recombination` | Crossovers placed using the longest path through each block, in one pass along the links in each direction, rather than a dynamic programming repeated for each greedy chain | Don't scan | {pr}`310` |
+| `giglib.tools.recombination` | Crossovers placed by stabbing proposed breaks, searching for the homology near each from a guess, rather than finding all the homology | Stop, Don't scan | {pr}`314` |
 | `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
 | `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
 
