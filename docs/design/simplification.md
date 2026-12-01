@@ -205,7 +205,7 @@ A generalisation of _tskit_'s simplify algorithm (Kelleher et al. 2018), which p
    it comes from, and the {class}`~giglib.PositionMap` from the node's coordinates to that output
    node's. A sample starts with a segment covering its whole genome, mapping to itself.
 2. Find where the node's genome is covered by two or more segments, with a single sweep that
-   counts the segments covering each position (`giglib.intervals.covered_more_than_once`). There,
+   counts the segments covering each position ({func}`~giglib.intervals.covered_more_than_once`). There,
    the node is a branch point: it is kept (as an output node), with an output iedge from each
    segment's output node to it, covering that segment's intervals there, and passes up one
    segment, mapping to itself. Elsewhere, each segment covers the node's genome alone: the node is

@@ -49,6 +49,17 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 .. autofunction:: giglib.is_unknown_time
 ```
 
+(sec_python_api_intervals)=
+
+## Interval sets
+
+```{eval-rst}
+.. automodule:: giglib.intervals
+  :members: normalise, contains, overlapping, union, add, intersect, subtract, coverage, covered_more_than_once, pieces
+
+.. currentmodule:: giglib
+```
+
 
 ## The **Tables** class
 
