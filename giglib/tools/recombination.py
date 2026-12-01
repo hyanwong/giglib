@@ -25,10 +25,11 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     ``v`` between the corresponding two positions (adding the offset), so a break is always
     strictly inside both genomes. The rules are:
 
-    - **Long chains of homology:** only in a chain of homology blocks between ``u`` and
-      ``v`` (see :func:`~giglib.tools.homology.chains`) at least ``min_chain_length``
-      positions long, whose blocks are separated by gaps of at most ``max_gap``. Long chains
-      are a stand-in for allelic homology (see :ref:`sec_design_homology`).
+    - **Long chains of homology:** only in a homology block between ``u`` and ``v`` through
+      which some chain of blocks at least ``min_chain_length`` positions long passes, whose
+      blocks are separated by gaps of at most ``max_gap`` (see
+      :func:`~giglib.tools.homology.longest_paths`). Long chains are a stand-in for allelic
+      homology (see :ref:`sec_design_homology`).
     - **The same orientation:** not in a block that is reversed in ``v`` relative to ``u``
       (so crossovers are suppressed within heterozygous inversions).
     - **Outside excluded regions:** not in any of the intervals ``u_excluded`` of ``u``, or
@@ -44,8 +45,8 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed
-    :return: A list of ``(left, right, offset)`` tuples, in the order of the chains
-        returned by :func:`~giglib.tools.homology.chains` (not sorted by position)
+    :return: A list of ``(left, right, offset)`` tuples, in the order of the blocks (by
+        their position in ``u``)
     :rtype: list(tuple)
     """
     blocks = homology.homology_blocks(tables, u, v)
@@ -54,21 +55,18 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     u_excluded = intervals.normalise(u_excluded)
     v_excluded = intervals.normalise(v_excluded)
     allowed = []
-    for chain in homology.chains(blocks, max_gap=max_gap):
-        if homology.chain_length(chain) < min_chain_length:
+    for block, length in zip(blocks, homology.longest_paths(blocks, max_gap=max_gap)):
+        if length < min_chain_length or block.is_reversed:
             continue
-        for block in chain:
-            if block.is_reversed:
-                continue
-            offset = block.map.offset  # not reversed, so v's position is u's plus the offset
-            # The excluded regions of u and of v (in u's coordinates) that overlap the block
-            excluded = intervals.overlapping(u_excluded, block.u_left, block.u_right)
-            excluded += [
-                (left - offset, right - offset)
-                for left, right in intervals.overlapping(v_excluded, block.u_left + offset, block.u_right + offset)
-            ]
-            for left, right in intervals.subtract([(block.u_left, block.u_right)], intervals.normalise(excluded)):
-                allowed.append((left, right, offset))
+        offset = block.map.offset  # not reversed, so v's position is u's plus the offset
+        # The excluded regions of u and of v (in u's coordinates) that overlap the block
+        excluded = intervals.overlapping(u_excluded, block.u_left, block.u_right)
+        excluded += [
+            (left - offset, right - offset)
+            for left, right in intervals.overlapping(v_excluded, block.u_left + offset, block.u_right + offset)
+        ]
+        for left, right in intervals.subtract([(block.u_left, block.u_right)], intervals.normalise(excluded)):
+            allowed.append((left, right, offset))
     return allowed
 
 
