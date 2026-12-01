@@ -34,7 +34,10 @@ genomes that differ in structure. This is why _giglib_ provides built-in ways to
 (see {ref}`below <sec_concepts_homology>`).
 
 The Genetic Inheritance Graph Library (giglib) is a proof-of-concept implementation of the idea
-behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library.
+behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library. It is based on
+a series of concepts that are still being developed, such as how to find homology quickly, place
+crossovers, or simplify a GIG: see the {ref}`design notes <sec_design>`, each of which says whether
+its ideas are proposed, accepted or implemented.
 
 ## Details
 
