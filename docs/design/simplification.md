@@ -323,8 +323,10 @@ _tskit_, which fwdpy11's edge buffering avoids, was only 0.5 s.)
 simplification, treating the lineages that reach them as the samples, and splice the result onto
 the older part, which is copied unchanged (as fwdpy11 splices its buffered edges onto the old ones,
 without sorting); with an occasional full simplification, to remove old material that has stopped
-being ancestral. Each simplification would then cost time in proportion to what is new, not to the
-whole retained graph.
+being ancestral. Each simplification would then trace only what is new; the older part would still
+be copied, which takes time in proportion to the whole retained graph, but as whole columns (as fast
+as copying arrays), rather than by tracing (or not at all, if it could be kept in place, with the
+new part added to the same tables).
 
 **Why it isn't adopted, for now:**
 
