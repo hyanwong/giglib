@@ -35,6 +35,8 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 .. autoclass:: giglib.Homology
   :members: map, length, is_reversed
 
+.. autoclass:: giglib.LineageStep
+
 .. autoclass:: giglib.TskitNameWarning
 
 .. py:data:: UNKNOWN_TIME

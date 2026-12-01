@@ -198,9 +198,14 @@ dynamic programming. Comparing every pair of blocks again for each chain made ch
 largest cost of a simulation with a centromere of 40 units, more than three times the cost of finding
 the homology itself; following the links instead makes it a small part (see the
 [evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)). The
-repetition remains, so chaining a grid of `n` copies still grows faster than the number of
-blocks. Rules that don't divide blocks greedily, such as the longest path through each block (see
-{ref}`sec_design_recombination_sampling`), need just one pass in each direction.
+repetition remains, so chaining takes time proportional to the number of chains times the number
+of blocks. That grows faster than the number of blocks for a grid of `n` copies, and as the square
+of the genome length wherever many small chains are spread along it (e.g. if the repeat units of
+microsatellites are homologous to each other, each gained or lost unit is a small block off the
+diagonal, and a chain of its own). So crossovers are placed using the longest path through each
+block ({func}`~giglib.tools.homology.longest_paths`, see
+{ref}`sec_design_recombination_sampling`), which doesn't divide blocks greedily, and needs just one
+pass along the links in each direction.
 
 ## Copy-number variation
 

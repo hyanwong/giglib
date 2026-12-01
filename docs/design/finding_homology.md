@@ -2,7 +2,9 @@
 
 # Finding homology quickly
 
-**Status: Proposed.** Ideas for finding what is homologous to a position or window of one genome
+**Status: Proposed**, except searching from a guess, and blocks from the spans of lineages, which
+are **Implemented** ({meth}`~giglib.Tables.find_homology_block` and {meth}`~giglib.Tables.lineage`,
+after a prototype in {pr}`305`). Ideas for finding what is homologous to a position or window of one genome
 without tracing the whole of another, gathered here so that they can be compared, by experiment, at
 chromosome scale. Related: {issue}`102` (placing crossovers by sampling), {issue}`140` (the
 homology index), {issue}`294` (realistic, chromosome-scale simulations),
@@ -31,7 +33,7 @@ homology index), {issue}`294` (realistic, chromosome-scale simulations),
 |---|---|---|---|---|
 | Tracing everything ({meth}`~giglib.Tables.find_homology`) | no | no | none | all the homology (by mode) |
 | Tracing a window of `u` ({pr}`271`), e.g. when sampling crossovers | yes | no | none | the closest homologues of the window |
-| Searching from a guess, in both genomes (below) | yes | yes | none | a homologue near the guess |
+| Searching from a guess, in both genomes (below) | yes | yes | none | a block of homology near the guess |
 | Caching traced lineages (below) | yes | yes | none: built where queries are made | a homologue near the guess |
 | Landmarks (see {ref}`sec_design_homology_index_simulations`) | yes | yes | a few positions per genome, at birth | a window of `v`, then traced |
 | The homology index ({ref}`sec_design_homology_index`) | yes | yes | a map per genome, at birth | all homologues, by lookup |
@@ -52,6 +54,23 @@ Where the genomes are colinear, the step corrects the guess by exactly the indel
 the homologue, so few steps should be needed, and each costs about the depth of the graph, whatever
 the lengths of the genomes.
 
+**Blocks, not just positions.** Each step of a lineage goes through an iedge, whose child interval,
+mapped back to the start genome, is a stretch of it that goes the same way, with the same map.
+Intersecting these up to `A` gives the *span* of the lineage: the interval of `u` around `x` (its
+"local tree") that reaches `A` through the same iedges, and likewise in `v` around the homologue.
+Mapped into `A`'s coordinates, the overlap of the two spans is a whole block of homology (an interval
+of `u`, an interval of `v`, and one map between them), for one extra intersection per step. Only the
+iedges below `A` limit it, so a span ends at the nearest breakpoint (a recombination, or an indel)
+between `x` and its MRCA with `v`: roughly 1 / (`r` × the time to the MRCA), a few kb for human-like
+rates, or less where indels are dense.
+
+**Walking along the chain.** From a block, the next one starts at its end, with the same offset as a
+guess, so it usually takes one step. So whether a long enough chain of blocks runs through a break
+(see {ref}`sec_design_recombination_sampling`) can be found by walking along the chain from the
+block containing the break, in both directions, until `L` positions are covered or a gap of more
+than `g` is reached. This takes one search per block within `L` of the break (a few, if blocks are
+a few kb), and is local in both genomes.
+
 **Bisection, as a fall-back.** Along an allelic chain, homologous positions are in the same order
 in both genomes, so the sign of `a_x - a_y` says on which side of `y` the homologue is. Bisecting on
 it takes about log₂ of the length of `v` steps (26 for 50 Mb), for cases where stepping fails (e.g.
@@ -65,8 +84,8 @@ enough chain found within the windows certainly exists, but homologues outside `
 as other offsets in `D(b)` (from paralogous chains, or copies of a CNV), are missed.
 
 **Caching traced lineages.** When a position's lineage is traced, the map from `u` to each node
-on the path holds for a whole interval of `u` (where every iedge below that node covers it). Keeping
-it means that later queries near `x` take one lookup rather than a trace. Stepping, bisection and
+on the path holds for the whole span below that node. Keeping it, keyed by span, means that later
+queries within the span take one lookup rather than a trace. Stepping, bisection and
 widening windows all make queries near earlier ones, so this is a local index, built only where it
 is used, with nothing to keep up to date at birth.
 
@@ -119,10 +138,10 @@ only on the closest homologues. The choices are:
    offset plus or minus a few kb: how often it finds the same position as mode
    `"closest_homologues_of_u"`, how many steps it takes, the number of nodes on each lineage (which
    shows how much caching, or the index, would save), and its time, against tracing a window of
-   `u` (seconds at 50 Mb, as all of `v` is traced).
+   `u` (seconds at 50 Mb, as all of `v` is traced). Also the lengths of the blocks found.
 2. **Bisection:** the same, where stepping fails.
-3. **Windows in both genomes:** the time to decide whether a crossover is allowed at a break, and
-   how often it differs from the exact rule.
+3. **Walking along the chain, or windows in both genomes:** the time to decide whether a crossover
+   is allowed at a break, and how often it differs from the exact rule.
 
 **Simulations to test them on**, from what exists now to what would need building:
 
