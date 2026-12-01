@@ -595,10 +595,33 @@ class TestMicrosatellites:
                 assert gig.haplotype(u)[start : start + unit_length * num_units] == motif * num_units
             assert gig.sequence_length(u) == 20 - 2 + sum(unit * n for _, unit, n in sample_loci)
 
+    def test_unit_ancestor(self):
+        # An extra node at time +inf, with one unit of each microsatellite
+        gig = indels.from_tree_sequence(self.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        unit_ancestor = len(gig.nodes) - 1
+        assert gig.nodes[unit_ancestor].time == np.inf
+        assert gig.haplotype(unit_ancestor) == "ATCAG"
+
+    def test_repeats_are_homologous(self):
+        # Sample 0 has 4 repeats of AT at 5, where sample 1 has 2: the 2 it gained are
+        # copies of the same unit, so every position of its repeats has a homologue in
+        # sample 1, as do those of the repeats of CAG (3 in each, so with no gaps)
+        gig = indels.from_tree_sequence(self.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        homology = gig.find_homology(0, 1, mode="closest_homologues_of_u")
+        found = {x for h in homology for x in range(h.u.left, h.u.right)}
+        assert set(range(5, 13)) <= found  # AT x 4
+        assert set(range(19, 28)) <= found  # CAG x 3
+        # The gained repeats' closest homologues are sample 1's repeats, through the unit
+        # ancestor
+        gained = [h for h in homology if 9 <= h.u.left < 13]
+        assert {h.mrca for h in gained} == {len(gig.nodes) - 1}
+        assert {h.v.left for h in gained} == {5, 7}
+
     def test_unit_lengths(self):
         # Without motifs, the repeats are of unknown bases
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: 2, 12: 3})
+        assert gig.haplotype(len(gig.nodes) - 1) == "NNNNN"
         assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
         _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: 2, 12: 3})
         assert loci == indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})[1]

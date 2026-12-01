@@ -98,8 +98,9 @@ def sim_microsatellites_backward(num_diploids, sequence_length, loci, **kwargs):
 
     Unlike in
     :class:`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`,
-    gained repeats are inserted material of unknown origin, rather than copies of a
-    neighbouring repeat.
+    whose gained repeats are copies of a neighbouring repeat, the genealogy doesn't record
+    which repeat was copied, so all the repeats of a microsatellite are copies of a single
+    unit in a node at time +inf (see :func:`giglib.tools.indels.from_tree_sequence`).
 
     This needs msprime, which is not a requirement of giglib itself.
 
