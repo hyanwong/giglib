@@ -1928,8 +1928,10 @@ class Tables:
                 start -= 1
             ids = np.arange(start, stop)
         else:
-            # Gather the rows of each stack, keeping their order in the table
-            ids = np.lexsort((np.arange(len(mutations)), mutations.position, mutations.chromosome, mutations.node))
+            # Gather the rows of the stacks of the new rows (all the rows of their nodes),
+            # keeping their order in the table: a new row can only break its own stack
+            ids = np.flatnonzero(np.isin(mutations.node, mutations.node[start:stop]))
+            ids = ids[np.lexsort((ids, mutations.position[ids], mutations.chromosome[ids], mutations.node[ids]))]
         ids = ids[~is_unknown_time(mutations.time[ids])]
         node, chromosome = mutations.node[ids], mutations.chromosome[ids]
         position, time = mutations.position[ids], mutations.time[ids]

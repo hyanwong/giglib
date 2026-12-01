@@ -292,6 +292,20 @@ class TestMutationValidity:
         with pytest.raises(ValueError, match="not younger than the parent"):
             tables.validate()
 
+    def test_time_order_when_not_sorted_checks_new_rows(self):
+        # Unsorted mutations (node 2, then node 1, then node 2 again): each new row is
+        # checked against the earlier rows of its own stack, wherever they are in the table
+        tables = valid_tables_without_flags()
+        tables.mutations.add_row(2, 3, "A", time=0.2)
+        tables.mutations.add_row(1, 5, "C", time=1.5)
+        tables.validate(ValidFlags.MUTATIONS_TIME_ORDERED)
+        tables.mutations.add_row(2, 4, "G", time=0.1)  # a new stack, at node 2
+        tables.mutations.add_row(1, 5, "T", time=1.2)  # after C (1.5), in C's stack: in order
+        tables.validate(ValidFlags.MUTATIONS_TIME_ORDERED)
+        tables.mutations.add_row(1, 5, "A", time=1.4)  # after T (1.2), in the same stack: out of order
+        with pytest.raises(ValueError, match="must be in time order"):
+            tables.validate(ValidFlags.MUTATIONS_TIME_ORDERED)
+
     def test_time_order_when_not_sorted(self):
         # The mutations at node 2, position 3 aren't adjacent, but are still out of order
         tables = valid_tables_without_flags()
