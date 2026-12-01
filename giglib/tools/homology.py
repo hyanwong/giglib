@@ -57,11 +57,11 @@ class Block(collections.namedtuple("Block", "u_left, u_right, u_chromosome, v_le
         return self.v_left > self.v_right
 
 
-def homology_blocks(tables, u, v, *, mode="first_mrca", u_chromosome=0, v_chromosome=0):
+def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
     """
     Return the homology blocks between a chromosome of genome ``u`` and a chromosome of
     genome ``v``, sorted by their position in ``u``. Homology is found with
-    :meth:`~giglib.Tables.find_homology` (in the given ``mode``), and adjacent regions of
+    :meth:`~giglib.Tables.find_homology` (in its default mode), and adjacent regions of
     ``u`` whose homology in ``v`` has the same map (e.g. through different common
     ancestors) are merged into a single block. A region of ``u`` can be in several blocks, if it is
     homologous to several regions of ``v`` (e.g. copies of a duplicated region).
@@ -70,14 +70,12 @@ def homology_blocks(tables, u, v, *, mode="first_mrca", u_chromosome=0, v_chromo
         :meth:`~giglib.Tables.find_homology`)
     :param int u: The first genome (node ID)
     :param int v: The second genome (node ID)
-    :param str mode: The ``mode`` of :meth:`~giglib.Tables.find_homology` (default
-        ``"first_mrca"``)
     :param int u_chromosome: The chromosome of ``u`` (default 0)
     :param int v_chromosome: The chromosome of ``v`` (default 0)
     :return: A list of :class:`Block` objects
     :rtype: list(Block)
     """
-    homology = tables.find_homology(u, v, mode=mode, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
+    homology = tables.find_homology(u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
     pieces = {(h.u.left, h.u.right, h.v.left, h.v.right) for h in homology}
     blocks = []
     # The indexes of the blocks (in order) that end at each position of u, with each map,

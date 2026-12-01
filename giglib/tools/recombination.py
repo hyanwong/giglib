@@ -29,11 +29,7 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
       which some chain of blocks at least ``min_chain_length`` positions long passes, whose
       blocks are separated by gaps of at most ``max_gap`` (see
       :func:`~giglib.tools.homology.longest_paths`). Long chains are a stand-in for allelic
-      homology (see :ref:`sec_design_homology`). The blocks are found from the closest
-      homologues in ``v`` of each position of ``u`` (``mode="closest_homologues_of_u"`` in
-      :meth:`~giglib.Tables.find_homology`), so whether a crossover is allowed at a
-      position depends only on the homology near it (see
-      :ref:`sec_design_recombination_sampling`).
+      homology (see :ref:`sec_design_homology`).
     - **The same orientation:** not in a block that is reversed in ``v`` relative to ``u``
       (so crossovers are suppressed within heterozygous inversions).
     - **Outside excluded regions:** not in any of the intervals ``u_excluded`` of ``u``, or
@@ -53,7 +49,7 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
         their position in ``u``)
     :rtype: list(tuple)
     """
-    blocks = homology.homology_blocks(tables, u, v, mode="closest_homologues_of_u")
+    blocks = homology.homology_blocks(tables, u, v)
     # Sorted once, so that each block is only compared with the excluded regions that
     # overlap it (found by bisection), rather than all of them
     u_excluded = intervals.normalise(u_excluded)
