@@ -156,28 +156,41 @@ class Graph:
             i = np.argmax(too_young)
             raise ValueError(f"Mutation {i} has time {time[i]}, younger than its node ({node_time[node[i]]})")
 
-        prev_key = None
-        prev_time = np.inf
-        for i in np.arange(n):
-            key = (node[i], chromosome[i], position[i])
-            if key != prev_key:
-                prev_key = key
-                prev_time = np.inf
-            if known[i]:
-                if time[i] > prev_time:
-                    raise ValueError(
-                        f"Mutation {i} has time {time[i]}, older than a previous mutation at the same "
-                        "node and position: mutations at the same position must be in time order"
-                    )
-                prev_time = time[i]
-                ie_id = tables.iedges.id_for_child_at(node[i], position[i], chromosome=chromosome[i])
-                if ie_id != Const.NULL:
-                    parent_time = node_time[tables.iedges.parent[ie_id]]
-                    if time[i] >= parent_time:
-                        raise ValueError(
-                            f"Mutation {i} has time {time[i]}, which is not younger than the parent "
-                            f"of node {node[i]} at that position (time {parent_time})"
-                        )
+        # The checks on known times, vectorised: mutations are sorted by node, chromosome
+        # and position, so those at the same node and position are consecutive, as are those
+        # on the same chromosome of a node
+        ids = np.flatnonzero(known)
+        k_node, k_chromosome, k_position, k_time = node[ids], chromosome[ids], position[ids], time[ids]
+        same_node = (k_node[1:] == k_node[:-1]) & (k_chromosome[1:] == k_chromosome[:-1])
+        # Mutations at the same node and position must be in time order (ignoring unknown times)
+        out_of_order = same_node & (k_position[1:] == k_position[:-1]) & (k_time[1:] > k_time[:-1])
+        if np.any(out_of_order):
+            i = ids[1 + np.argmax(out_of_order)]
+            raise ValueError(
+                f"Mutation {i} has time {time[i]}, older than a previous mutation at the same "
+                "node and position: mutations at the same position must be in time order"
+            )
+        # Each must be younger than the parent of its node at its position: the iedges above
+        # the mutations on one chromosome of a node are found together, by bisection of the
+        # node's iedges (which are sorted by left position, and don't overlap)
+        iedges = tables.iedges
+        group_starts = np.flatnonzero(np.concatenate(([True], ~same_node))).tolist() if len(ids) > 0 else []
+        for start, end in zip(group_starts, [*group_starts[1:], len(ids)]):
+            above = iedges.ids_for_child(int(k_node[start]), chromosome=int(k_chromosome[start]))
+            if len(above) == 0:
+                continue
+            positions = k_position[start:end]
+            j = np.searchsorted(iedges.child_left[above], positions, side="right") - 1
+            covered = (j >= 0) & (positions < iedges.child_right[above[np.maximum(j, 0)]])
+            parent_time = node_time[iedges.parent[above[j[covered]]]]
+            too_old = k_time[start:end][covered] >= parent_time
+            if np.any(too_old):
+                first = np.argmax(too_old)
+                i = ids[start + np.flatnonzero(covered)[first]]
+                raise ValueError(
+                    f"Mutation {i} has time {time[i]}, which is not younger than the parent "
+                    f"of node {node[i]} at that position (time {parent_time[first]})"
+                )
 
     def _check_allele_complements(self):
         """
