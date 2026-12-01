@@ -771,6 +771,28 @@ class TestMicrosatellitesBackward:
         with pytest.raises(ValueError, match="same microsatellites"):
             sim.run_from_graph(gig, loci, 1)
 
+    def test_continued_from_a_graph_needs_founders_at_time_0(self):
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        loci = {u: sim.loci_of(u) for u in gig.sample_nodes().ids}
+        tables = gig.dump_tables()
+        tables.change_times(10)  # the founders are now at time 10
+        with pytest.raises(ValueError, match="at time 0"):
+            sim.run_from_graph(tables.graph(), loci, 1)
+        with pytest.raises(ValueError, match="at least one founder"):
+            sim.run_from_graph(gig, {}, 1)
+
+    def test_continued_from_a_graph_needs_one_chromosome(self):
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        founders = [int(u) for u in gig.sample_nodes().ids]
+        tables = gig.dump_tables()
+        root = tables.nodes.add_row(1e6)
+        tables.iedges.add_row(founders[0], root, child_right=10, child_chromosome=1, parent_chromosome=1)
+        tables.sort()
+        with pytest.raises(ValueError, match="single chromosome"):
+            sim.run_from_graph(tables.graph(), {u: sim.loci_of(u) for u in founders}, 1)
+
     def test_continued_forward_needs_pairs(self):
         ts = self.tree_sequence().simplify(samples=[0, 1, 2])
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)

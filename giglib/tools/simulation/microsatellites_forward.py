@@ -163,7 +163,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         Continue a population given as a GIG forward in time, for ``gens`` generations, for
         example the output of an earlier simulation, or a tree sequence converted once and
         continued several times. The founders are the nodes in ``loci``, which must be in
-        pairs that are the two genomes of an individual (a diploid), and their ancestry (and
+        pairs that are the two genomes of an individual (a diploid), at time 0, each with a
+        single chromosome (0), and their ancestry (and
         mutations) are kept, so homology between them is found through it. A GIG doesn't
         record where the microsatellites are, so they are given in ``loci`` (e.g. from
         :meth:`loci_of`, for the genomes of an earlier simulation). The microsatellite loci
@@ -184,8 +185,15 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         if self.has_centromere:
             raise ValueError("Starting from a GIG doesn't support a centromere yet")
         founders = sorted(int(u) for u in loci)
+        if len(founders) == 0:
+            raise ValueError("There must be at least one founder (in loci)")
         if len({len(founder_loci) for founder_loci in loci.values()}) > 1:
             raise ValueError("Each founder must have the same microsatellites, in the same order")
+        # The children are added below the founders, one generation at a time
+        if any(gig.tables.nodes.time[u] != 0 for u in founders):
+            raise ValueError("The founders must be at time 0")
+        if any(set(gig.tables.iedges.chromosomes_as_child(u)) - {0} for u in founders):
+            raise ValueError("This simulator only supports a single chromosome (0)")
         self.tables = gig.dump_tables()
         self.tables.time_units = "generations"
         self.rng = np.random.default_rng(random_seed)
@@ -197,7 +205,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
         self.loci = {u: [[i, *locus] for i, locus in enumerate(loci[u])] for u in founders}
-        self.founder_loci = [tuple(locus) for locus in loci[founders[0]]] if founders else []
+        self.founder_loci = [tuple(locus) for locus in loci[founders[0]]]
         if num_diploids is None:
             num_diploids = len(self.pop)
         return self.run_more(num_diploids, gens)
