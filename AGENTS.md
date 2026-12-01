@@ -6,6 +6,11 @@ genomes can rearrange (inversions, duplications, deletions, translocations). It 
 concept, aimed at forward simulation of structural variants. Start with `README.md`, then
 `docs/concepts.md`, `docs/usage.md` and `docs/validation.md`.
 
+**Work in progress** isn't all on `main`: see the open pull requests (including drafts), the latest
+comments on the issues they link to (e.g. progress reports), and "What remains" in
+`docs/design/performance.md`. Design notes in `docs/design/` say whether each idea is proposed,
+accepted or implemented.
+
 ## Layout
 
 | Path | Contents |

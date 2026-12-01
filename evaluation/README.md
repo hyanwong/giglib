@@ -69,6 +69,17 @@ better). Differences smaller than the min-to-max spread of the repeats are shown
 so use at least 3 repeats and keep the machine otherwise idle. `compare.py` also prints the CPU
 of each run: if they differ, the ratios include hardware effects.
 
+**How much to run.** A full run takes a long time (`genome_length` at 50 Mb takes several
+minutes, most of it placing crossovers, which should get faster), so measure in tiers:
+
+- **While developing:** only the case the change is for, at sizes far enough apart to show
+  growth but cheap to run (e.g. `--cases genome_length --sizes 1000 10000`), interleaved for a
+  few rounds (see below): a few minutes.
+- **For a pull request's findings row:** the cases that use the changed code, at their own sizes,
+  and the largest sizes (`--large`, e.g. 50 Mb for `genome_length`) once each, interleaved. The
+  full evaluation is at chromosome scale: smaller sizes are only for developing.
+- **Not** the cases that the change doesn't touch, except as a control.
+
 A laptop that isn't idle (e.g. a browser or an editor using the CPU) can make whole runs 20% to
 2 times slower, e.g. if the system moves a long job to slower cores, which repeats within a run
 don't reveal. Two habits guard against this:
@@ -79,11 +90,13 @@ don't reveal. Two habits guard against this:
 - **Interleave the runs** of the versions being compared, rather than running one after the
   other, so that changes in conditions affect them alike: e.g. from a worktree of each version,
   run `--repeats 1` in turn, for several rounds, and join each version's rounds into one file
-  before comparing:
+  before comparing. Change the order in each round, so that no version always runs last (when
+  conditions may have drifted, e.g. as the machine warms up):
 
   ```
   for round in 1 2 3; do
-    for dir in ../giglib-base .; do
+    order=("../giglib-base" "."); (( round % 2 == 0 )) && order=("." "../giglib-base")
+    for dir in "${order[@]}"; do
       (cd $dir && python evaluation/performance.py --cases genome_length --repeats 1 --output r$round.csv)
     done
   done
