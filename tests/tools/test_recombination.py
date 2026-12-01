@@ -4,6 +4,7 @@ Tests for giglib.tools.recombination: the rules for placing crossovers using hom
 
 import numpy as np
 
+import giglib as gigl
 from giglib.tools import recombination
 from tests.gigutil import two_samples
 
@@ -126,3 +127,36 @@ class TestSampleCrossover:
                     **excluded,
                 )
                 assert breaks in allowed_breaks
+
+    def test_guess_can_find_an_older_copy(self):
+        # A inherits R's 0-20, u inherits A's 0-20, and v has A's 0-20 (the allelic copy) then
+        # R's 0-20 directly (an older, paralogous copy). The guess for a break of u in its
+        # second half (in proportion to the lengths) falls in the older copy, which
+        # allowed_crossovers doesn't allow, as its homology (mode "first_mrca") stops at A
+        tables = gigl.Tables()
+        R = tables.nodes.add_row(3)
+        A = tables.nodes.add_row(2)
+        u = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        v = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(A, R, child_right=20)
+        tables.iedges.add_row(u, A, child_right=20)
+        tables.iedges.add_row(v, A, child_right=20)
+        tables.iedges.add_row(v, R, child_left=20, child_right=40, parent_left=0, parent_right=20)
+        tables.sort()
+        tables.validate()
+        params = {"min_chain_length": 10, "max_gap": 0}
+        rng = np.random.default_rng(1)
+        chosen = {
+            recombination.sample_crossover(tables, u, v, rng, u_length=20, v_length=40, **params) for _ in range(300)
+        }
+        assert (15, 35) in chosen
+        assert (15, 35) not in all_breaks(recombination.allowed_crossovers(tables, u, v, **params))
+
+    def test_genomes_too_short_to_break(self):
+        # v has a single position: no break can be proposed, and none is allowed
+        tables = two_samples([(0, 20, 0, 20)], [(0, 1, 0, 1)])
+        rng = np.random.default_rng(1)
+        assert (
+            recombination.sample_crossover(tables, 1, 2, rng, u_length=20, v_length=1, min_chain_length=1, max_gap=0)
+            is None
+        )

@@ -111,12 +111,20 @@ def sample_crossover(
       both genomes, separated by gaps of at most ``max_gap`` in each) with at least
       ``min_chain_length`` positions in all.
 
-    Two things differ from :func:`allowed_crossovers`: blocks that overlap in ``v`` (e.g.
-    near copy-number variants) end the walk rather than being trimmed, and if a break has
-    several allowed offsets (e.g. in a region with several copies in ``v``), the one found
-    from the guess is used. After ``max_tries`` breaks are rejected, a crossover is chosen
-    from all the allowed ones (with :func:`allowed_crossovers` and
-    :func:`random_crossover`) instead, so one is found if any is allowed.
+    Two things differ from :func:`allowed_crossovers`. Blocks that overlap in ``v`` (e.g.
+    near copy-number variants) end the walk rather than being trimmed. And where a region of
+    ``u`` has several copies in ``v``, the homology used is that of the copy found from the
+    guess, which need not be one that :func:`allowed_crossovers` would allow: it finds
+    homology in mode ``"first_mrca"``, so if the region's allelic copy in ``v`` meets ``u``
+    at a recent ancestor, an older (paralogous) copy isn't homologous to it, but the guess
+    can still lead to that copy. This needs the guess to fall in a long enough older copy,
+    and didn't happen in simulations with many duplications (see :ref:`sec_design_finding_homology`).
+
+    Each proposal costs about the depth of the graph, whatever the genomes' lengths, but
+    after ``max_tries`` breaks are rejected (e.g. if most of ``u`` is excluded), a crossover
+    is chosen from all the allowed ones (with :func:`allowed_crossovers` and
+    :func:`random_crossover`), which finds all the homology between the genomes, so one is
+    found if any is allowed.
 
     :param giglib.Tables tables: The tables (which need the flags required by
         :meth:`~giglib.Tables.lineage`)
@@ -139,7 +147,8 @@ def sample_crossover(
         if no break is allowed
     :rtype: tuple(int, int)
     """
-    if u_length > 1:
+    # Each genome needs two positions to have a break between them
+    if u_length > 1 and v_length > 1:
         for _ in range(max_tries):
             u_break = int(rng.integers(1, u_length))
             v_break = _allowed_break(
