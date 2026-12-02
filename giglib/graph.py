@@ -825,9 +825,9 @@ class Graph:
         :param list samples: The node IDs (or :class:`~giglib.graph.Node` objects) of the
             samples to simplify with respect to. If None (default), use the current
             sample nodes.
-        :param float horizon: The time back to which lineages are traced: nodes at least
-            this old are kept unchanged (see :meth:`Tables.simplify`). If None (default),
-            lineages are traced to the roots.
+        :param float horizon: The time back to which lineages are traced, for restricted
+            simplification: nodes at least this old are kept unchanged (see
+            :meth:`Tables.simplify`). If None (default), lineages are traced to the roots.
         :return: A new GIG object
         :rtype: Graph
         """

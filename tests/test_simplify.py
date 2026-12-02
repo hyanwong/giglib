@@ -382,8 +382,8 @@ class TestSimplify:
 
 def founders_continued(gens=3, seed=1):
     """
-    A forward simulation of a few generations, from founders simulated with msprime (whose
-    ancestry is the past above the founders, at time ``gens``)
+    A forward simulation of a few generations, from founders with an msprime-generated
+    history (above the founders, at time ``gens``)
     """
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
 
@@ -406,8 +406,8 @@ def iedges_by_original_ids(tables, node_map):
 
 class TestHorizon:
     """
-    Simplifying with a horizon: lineages are only traced back to it, and nodes at or
-    above it are kept unchanged
+    Restricted simplification, with a horizon: lineages are only traced back to it, and
+    nodes at or above it are kept unchanged
     """
 
     @pytest.mark.parametrize("seed", range(1, 4))
@@ -422,15 +422,15 @@ class TestHorizon:
         horizon = np.median(gig.tables.nodes.time)
         check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], horizon=horizon)
 
-    def test_past_unchanged(self):
-        # The founders' msprime ancestry (at or above time 3) is kept: every node, and every
-        # iedge between them
+    def test_history_unchanged(self):
+        # The founders' msprime-generated history (at or above time 3) is kept: every node,
+        # and every iedge between them
         gig = founders_continued()
         tables = gig.tables.copy()
         node_map = tables.simplify(gig.sample_nodes(time=0).ids, horizon=3)
-        past = np.flatnonzero(gig.tables.nodes.time >= 3)
-        assert np.all(node_map[past] != gigl.NULL)
-        assert np.all(tables.nodes.time[node_map[past]] == gig.tables.nodes.time[past])
+        history = np.flatnonzero(gig.tables.nodes.time >= 3)
+        assert np.all(node_map[history] != gigl.NULL)
+        assert np.all(tables.nodes.time[node_map[history]] == gig.tables.nodes.time[history])
         before = {
             (ie.child, ie.parent, ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
             for ie in gig.tables.iedges
@@ -439,7 +439,7 @@ class TestHorizon:
         after = {iedge for iedge in iedges_by_original_ids(tables, node_map) if gig.tables.nodes.time[iedge[0]] >= 3}
         assert after == before
 
-    def test_as_if_the_past_were_samples(self):
+    def test_as_if_the_history_were_samples(self):
         # Below the horizon, the result is that of a full simplification keeping the nodes
         # at or above it as samples
         gig = founders_continued()
@@ -447,8 +447,8 @@ class TestHorizon:
         with_horizon = gig.tables.copy()
         node_map = with_horizon.simplify(samples, horizon=3)
         full = gig.tables.copy()
-        past = [int(u) for u in np.flatnonzero(gig.tables.nodes.time >= 3)]
-        full_node_map = full.simplify(samples + past)
+        history = [int(u) for u in np.flatnonzero(gig.tables.nodes.time >= 3)]
+        full_node_map = full.simplify(samples + history)
         times = gig.tables.nodes.time
 
         def below(iedges):
@@ -472,7 +472,7 @@ class TestHorizon:
         assert gig.simplify(horizon=horizon).tables == gig.simplify().tables
 
     def test_horizon_below_every_node(self):
-        # Everything is in the past, so nothing is removed
+        # Every node is at or above the horizon, so nothing is removed
         gig = founders_continued()
         simplified = gig.simplify(horizon=0)
         assert len(simplified.nodes) == len(gig.nodes)
