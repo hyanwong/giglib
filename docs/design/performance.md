@@ -17,7 +17,7 @@ simulations), {issue}`140` (the homology index), {issue}`102` (placing crossover
   everything traced so far. Most of the speed-ups so far have removed a hidden quadratic step, in
   which something that grows was scanned or rebuilt for each of many small changes.
 - The remaining costs are of a different kind: finding homology to place crossovers grows with the
-  depth of the graph and the length of the genome, which sampling and the homology index address,
+  depth of the graph and the length of the genome, which sampling and stabbing address,
   and the constant costs of Python, which a compiled core would address.
 - Every change is measured with the
   [evaluation scripts](https://github.com/hyanwong/giglib/tree/main/evaluation), and the findings
@@ -71,7 +71,7 @@ should stop at the first position that hasn't, rather than first listing everyth
 
 **Index what is looked up repeatedly,** and keep the index up to date as rows are added, rather than
 building it for each lookup: e.g. the rows of the iedges for each child, the blocks of homology by
-position, and (proposed) the homology index.
+position, and (deferred) the homology index.
 
 **Do incremental work incrementally.** Validation only checks the rows added since it was last run
 (see {ref}`sec_validation_incremental`), as a simulation validates once per generation.
@@ -104,10 +104,10 @@ of seconds, as it no longer finds the homology of the whole genome. What remains
 bookkeeping that grows with the number of loci, and in a large population, the cost of tracing,
 which grows with the depth of the graph (see {ref}`sec_design_storage_target`). In order:
 
-1. **Stop finding homology growing with depth:** the homology index
-   ({ref}`sec_design_homology_index`, {issue}`140`) makes it a lookup. Stabbing traces single
-   lineages, so this matters less than it did, but they lengthen with every generation that isn't
-   simplified.
+1. **Keep finding homology from growing with depth:** stabbing traces single lineages, which
+   lengthen with every generation that isn't simplified, so simplifying often keeps them short. The
+   homology index ({ref}`sec_design_homology_index`, {issue}`140`), which would make finding
+   homology a lookup, is deferred while this is enough.
 2. **A compiled core** ({ref}`sec_design_storage_core`, {issue}`138`), for the constant costs of
    Python: tens of microseconds per meiosis, mostly adding rows and simplifying.
 
