@@ -14,6 +14,7 @@ timestamp.
 |---|---|
 | `performance.py` | Times core operations, in named cases (`--cases`). Writes one row per case, size and repeat. |
 | `compare.py` | Compares two `performance.py` CSVs case by case (see below). |
+| `compare_versions.py` | Runs cases on several commits, in interleaved rounds, and compares each with the one before (see below). |
 | `two_point.py` | The accuracy and speed of searching for homology from a guess (`Tables.find_homology_block`, see the "Finding homology quickly" design note), in msprime genomes converted to GIGs, whose alignment coordinates give the true homology of every position: how often the block found is correct, from guesses near and far, and how fast. |
 | `chain_length.py` | The cost of `min_chain_length` when placing crossovers by sampling (`recombination.sample_crossover`), in msprime genomes converted to GIGs: the time, stabs and proposals per crossover, fall-backs, and whether the blocks walked end at shifts or at recombination breakpoints. |
 | `horizon_schedule.py` | How often to simplify fully, in a forward simulation from msprime founders: the cost of simplifying with a horizon at the founders as the simulation goes on, and the cost of a full simplification and how much of the founders' ancestry it would remove. |
@@ -63,6 +64,17 @@ python ../giglib-base/evaluation/performance.py --repeats 3 --output base.csv
 python evaluation/performance.py --repeats 3 --output new.csv
 python evaluation/compare.py ../giglib-base/evaluation/results/base.csv evaluation/results/new.csv
 git worktree remove --force ../giglib-base
+```
+
+To compare several commits at once, `compare_versions.py` does all this: it makes a worktree of
+each commit (reused if it exists), copies this `evaluation/` folder into it as an untracked folder
+(so that runs aren't marked `-dirty`, even where the commit has an older `evaluation/` of its own),
+runs the cases on each commit in turn, alternating the order over the rounds, and compares each
+commit with the one before. Prevent the computer from sleeping during long runs (on macOS, with
+`caffeinate -i`):
+
+```
+caffeinate -i python evaluation/compare_versions.py <commit> <commit> ... --cases genome_length population_size --rounds 2 --large
 ```
 
 Cases that use features the base commit lacks will fail there: use `--cases` to choose those
@@ -121,6 +133,15 @@ Add a function to `performance.py` that takes a size and yields rows (dicts with
 `size` and `value`), and add it to `CASES` with its unit and the sizes to use (normally, and
 with `--quick`). Time with `common.best_time()`, which warms up first, then takes the best of
 several timings.
+
+Cases with genomes of chromosome scale use the same realistic settings: microsatellites every
+2 kb and small indels (at 10^-9 per position per generation) on founders with an
+msprime-generated history (Ne = 10^4), and crossovers placed by sampling, with chains of homology
+of at least `CHAIN` (20 kb, long enough to avoid ectopic crossovers between LTR elements). Where a
+case measures something that older code did differently, it can detect what the code supports
+and do the equivalent (as `population_size` simplifies fully every 10 generations where
+restricted simplification isn't available), so that `compare_versions.py` can show the history
+of a change under the same settings.
 
 ## Findings
 
