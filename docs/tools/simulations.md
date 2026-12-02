@@ -61,35 +61,36 @@ population's real ancestry instead.
 A forward simulation started from identical founders needs a long burn-in to reach realistic
 levels of variation. There are two ways to avoid it, and a third starting point for testing:
 
-1. **Simulate forward from identical founders, and add the past afterwards** (as is usual with
+1. **Simulate forward from identical founders, and add the history afterwards** (as is usual with
    _tskit_, e.g. with SLiM): the founders are trivially homologous, as they share all their
-   coordinates, so their common ancestor can later be replaced by a genealogy simulated
-   backward with msprime (*recapitation*), and neutral variation, such as microsatellites and
-   small indels, can then be laid on the whole genealogy (e.g. with msprime, and with
-   {func}`~giglib.tools.simulation.indels_backward.add_indels`), and converted with
-   {func}`giglib.tools.indels.from_tree_sequence`. This is cheap, but it only works for
-   variation that doesn't affect the genealogy (crossovers mustn't fall within it, and it mustn't
-   change where they can happen), and laying indels this way needs the result to be colinear (a
-   tree sequence), so not after inversions, duplications or transpositions in the forward
-   simulation. The forward simulation never sees founders that differ, so this is no use for
-   testing how homology is found between genomes whose coordinates differ.
-2. **Start from founders simulated backward with msprime** (e.g. with `run_from_tree_sequence()`
-   in the {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`), with
-   their variation and ancestry: the forward simulation then places crossovers between genomes
-   whose coordinates differ, as in real populations. The founders' ancestry is needed throughout,
-   as it is what makes them homologous, so can't be added afterwards. But it doesn't change, so
-   there is no need to trace through it again at every simplification: use *restricted
-   simplification*, with a `horizon` at the founders' time (see {meth}`~giglib.Tables.simplify`, and
-   {ref}`sec_design_simplification_horizon`), which keeps everything at or above it unchanged,
-   and only simplifies the generations simulated since. If the founders are at time 0, and the
-   forward generations at negative times, the horizon can simply be 0 throughout; otherwise it
-   moves back as the times of existing nodes are increased. As the founders' ancestry is then
-   never trimmed, also simplify fully (without a horizon) from time to time, and at the end. The
-   forward simulators here do both, given `simplify_interval` (restricted simplification) and
+   coordinates, so their common ancestor can later be replaced by a history simulated backward
+   with msprime (*recapitation*), and neutral variation, such as microsatellites and small
+   indels, laid on the whole genealogy (e.g. with msprime, and with
+   {func}`~giglib.tools.simulation.indels_backward.add_indels`), then converted with
+   {func}`giglib.tools.indels.from_tree_sequence`. This is cheap, but it only works for variation
+   that doesn't affect the genealogy (crossovers mustn't fall within it, or depend on it), and
+   laying indels this way needs the result to be colinear (a tree sequence), so not after
+   inversions, duplications or transpositions in the forward simulation. And as the forward
+   simulation never sees founders that differ, it is no use for testing how homology is found
+   between genomes whose coordinates differ.
+2. **Start from founders with an msprime-generated history** (e.g. with
+   `run_from_tree_sequence()` in the
+   {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`), with their
+   variation: the forward simulation then places crossovers between genomes whose coordinates
+   differ, as in real populations. The founders' history is what makes them homologous, so it is
+   needed throughout, and can't be added afterwards. But it doesn't change, so there is no need to
+   trace through it again at every simplification: use *restricted simplification*, with a
+   `horizon` at the founders' time (see {meth}`~giglib.Tables.simplify`, and
+   {ref}`sec_design_simplification_horizon`), which keeps everything at or above the horizon
+   unchanged, and only simplifies the generations simulated since. If the founders are at time
+   0, and the forward generations at negative times, the horizon is 0 throughout; otherwise it
+   moves back as the times of existing nodes are increased. As restricted simplification never
+   trims the founders' history, also simplify fully (without a horizon) from time to time, and at
+   the end. The forward simulators here do both, given `simplify_interval` (restricted) and
    `full_simplify_interval` (see {class}`~giglib.tools.simulation.dtwf.DTWF_simulator`). How
    often to do each depends on the population size, genome length, demography and so on, so
    there is no single right answer (as with SLiM), but some measurements give starting points
-   (from msprime founders, with `evaluation/simplify_intervals.py` and
+   (from founders with an msprime-generated history, with `evaluation/simplify_intervals.py` and
    `evaluation/horizon_schedule.py`):
 
    - **Restricted simplification** keeps the tables small, which speeds up the simulation
@@ -97,9 +98,9 @@ levels of variation. There are two ways to avoid it, and a third starting point 
      14.5 s with restricted simplification every 10 generations, 16 s every 20, 18 s every 50,
      and 23 s without simplifying until the end; simplifying fully every 10 generations instead
      took 28 s. So every 10 to 20 generations is a reasonable start.
-   - **Full simplification** removes the parts of the founders' ancestry that are no longer
+   - **Full simplification** removes the parts of the founders' history that are no longer
      needed. Most founders' lineages are lost well before the `N` or so generations it takes to
-     lose almost all of them: a full simplification would remove 22% of the founders' ancestry
+     lose almost all of them: a full simplification would remove 22% of the founders' history
      after 10 generations, and 50% after 50 (200 diploids, 1 Mb), and 73 to 89% after 50 (10 or
      30 diploids, 10 Mb), leaving tables a third to a half of the size. But it costs 2 to 10
      times as much as a restricted one, and the time it saves on later restricted
@@ -110,12 +111,12 @@ levels of variation. There are two ways to avoid it, and a third starting point 
      restricted simplifications since the last full one have cost as much as it did, would
      need no tuning, but would make the tables depend on timings.)
 
-   Replacing the founders' ancestry with a flat genealogy (each founder inheriting
-   directly from a single root, with its own variants as mutations) would be possible, but isn't
-   worth it: with restricted simplification, the ancestry costs little each time, while a flat
-   genealogy needs iedges for every variant of every founder (about 25,000 per founder at 50 Mb,
-   with a microsatellite every 2 kb), and would make homology between founders unrealistically
-   easy to find.
+   Replacing the history with a flat genealogy (each founder inheriting directly from a
+   single root, with its own variants as mutations) would be possible, but isn't worth it: with
+   restricted simplification, the history costs little each time, while a flat genealogy needs
+   iedges for every variant of every founder (about 25,000 per founder at 50 Mb, with a
+   microsatellite every 2 kb), and would make homology between founders unrealistically easy to
+   find.
 3. **For testing the algorithms on hard cases,** at small scale, the
    {ref}`single-origin simulator <sec_tools_simulation_single_origin>`, in which every position
    is homologous to every other: the hardest case for finding homology, and for placing

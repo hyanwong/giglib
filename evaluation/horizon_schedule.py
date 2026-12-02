@@ -2,7 +2,7 @@
 How often to simplify fully, in a forward simulation started from msprime founders: the
 cost of simplifying with a horizon at the founders (every 10 generations) as the simulation
 goes on, and, every 50 generations (or FULL_EVERY), the cost of a full simplification (on a copy) and how
-much of the founders' ancestry it would remove (see the "Starting from a realistic
+much of the founders' history it would remove (see the "Starting from a realistic
 population, and simplifying" section of the simulations docs). The founders are at time 0
 and the forward generations at negative times, so the horizon stays at 0.
 
@@ -40,9 +40,9 @@ converter = DTWF_microsatellite_sim([], **params)
 founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
 sim = DTWF_microsatellite_sim([], **params)
 sim.run_from_graph(founders, dict(converter.loci), 0, random_seed=1)
-past_iedges = int(np.sum(sim.tables.nodes.time[sim.tables.iedges.child] >= 0))
-print(f"{num_diploids} diploids, {length / 1e6:g} Mb: founders' ancestry {past_iedges} iedges")
-print("gen  sim_s  horizon_s  iedges  past_iedges | full_s  full_iedges  trimmed_past")
+history_iedges = int(np.sum(sim.tables.nodes.time[sim.tables.iedges.child] >= 0))
+print(f"{num_diploids} diploids, {length / 1e6:g} Mb: founders' history {history_iedges} iedges")
+print("gen  sim_s  restricted_s  iedges  history_iedges | full_s  full_iedges  history_removed")
 
 
 sim_time = 0
@@ -64,12 +64,12 @@ for g in range(1, generations + 1):
         tables.simplify(samples)
         full_time = time.perf_counter() - start
         full_iedges = len(tables.iedges)
-        full_past = int(np.sum(tables.nodes.time[tables.iedges.child] >= 0))
+        full_history = int(np.sum(tables.nodes.time[tables.iedges.child] >= 0))
     start = time.perf_counter()
     sim.simplify(horizon=0)
     horizon_time = time.perf_counter() - start
-    past = int(np.sum(sim.tables.nodes.time[sim.tables.iedges.child] >= 0))
-    line += f"  {horizon_time:9.2f}  {len(sim.tables.iedges):6d}  {past:11d}"
+    history = int(np.sum(sim.tables.nodes.time[sim.tables.iedges.child] >= 0))
+    line += f"  {horizon_time:12.2f}  {len(sim.tables.iedges):6d}  {history:14d}"
     if g % full_every == 0:
-        line += f" | {full_time:6.2f}  {full_iedges:11d}  {100 * (1 - full_past / past):5.1f}%"
+        line += f" | {full_time:6.2f}  {full_iedges:11d}  {100 * (1 - full_history / history):5.1f}%"
     print(line, flush=True)

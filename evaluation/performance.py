@@ -286,7 +286,7 @@ def case_population_size(size):
     converting them to a GIG, each generation of the forward simulation (5 generations,
     continued with ``run_from_graph``, placing crossovers by sampling), and the same per
     meiosis, and simplifying the result with respect to its last generation, both fully and with
-    a horizon at the founders (so that their ancestry isn't re-traced). This is what
+    a horizon at the founders (restricted simplification, so that their history isn't re-traced). This is what
     limits realistic population sizes (see #294). As in ``genome_length``, each stage is timed
     once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
     the last; use ``--repeats`` for more measurements.
@@ -353,7 +353,8 @@ def case_population_size(size):
         "iedges_after": len(simplified.iedges),
         **counts,
     }
-    # With a horizon at the founders, so that their msprime ancestry isn't re-traced
+    # Restricted simplification, with a horizon at the founders, so that their
+    # msprime-generated history isn't re-traced
     start = time.perf_counter()
     simplified = gig.simplify(samples, horizon=generations)
     yield {

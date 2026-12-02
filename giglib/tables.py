@@ -2654,14 +2654,15 @@ class Tables:
         inversions), and mutations at positions with no descendant samples are removed.
         The individuals table is unchanged.
 
-        With a ``horizon``, lineages are only traced back to it: the nodes at or above the
-        horizon (as old as it, or older), their iedges and their mutations, are kept
-        unchanged, and material arriving at them from below is inherited from them, as from
-        a sample. So below the horizon, the result is as if they were samples, and above it,
-        nothing is removed. This avoids re-tracing an unchanged past, e.g. the ancestry of
-        the founders of a forward simulation, simulated with msprime, which is needed for
-        their homology (see :ref:`sec_design_simplification_horizon`): set the horizon at
-        the founders' time, and simplify without one at the end.
+        With a ``horizon`` (*restricted simplification*), lineages are only traced back to
+        it: the nodes at or above the horizon (as old as it, or older) are kept unchanged,
+        with their iedges and mutations, and material arriving at them from below is
+        inherited from them, as from a sample. So below the horizon, the result is as if
+        they were samples, and above it, nothing is removed. This avoids re-tracing a
+        history that doesn't change, such as the msprime-generated history of the founders
+        of a forward simulation, which is needed for their homology (see
+        :ref:`sec_design_simplification_horizon`): set the horizon at the founders' time,
+        and simplify fully (without one) from time to time, and at the end.
 
         :param list samples: The node IDs of the samples to simplify with respect to. In
             the result, these are the first nodes, in this order, and are the only nodes
@@ -2704,18 +2705,18 @@ class Tables:
         for u in samples:
             output_node(u, is_sample=True)
 
-        # The past (nodes at or above the horizon) is kept unchanged, copied as whole
-        # columns, after the samples (which may include some of it)
+        # Nodes at or above the horizon are kept unchanged, copied as whole columns, after
+        # the samples (which may include some of them)
         if horizon is None:
-            past = np.zeros(len(old_nodes), dtype=bool)
+            above_horizon = np.zeros(len(old_nodes), dtype=bool)
         else:
-            past = old_nodes.time >= horizon
-        past_ids = np.flatnonzero(past & (node_map == NULL))
-        if len(past_ids) > 0:
-            rows = old_nodes._data[past_ids]  # (a copy)
+            above_horizon = old_nodes.time >= horizon
+        ids = np.flatnonzero(above_horizon & (node_map == NULL))
+        if len(ids) > 0:
+            rows = old_nodes._data[ids]  # (a copy)
             rows["flags"] &= ~np.uint32(NODE_IS_SAMPLE)
-            start = nodes._append_rows(rows, [list(old_nodes._extra_data[u]) for u in past_ids.tolist()])
-            node_map[past_ids] = np.arange(start, start + len(past_ids))
+            start = nodes._append_rows(rows, [list(old_nodes._extra_data[u]) for u in ids.tolist()])
+            node_map[ids] = np.arange(start, start + len(ids))
 
         # The ancestral material at each node: for each chromosome of the node, a dict
         # mapping (output node, output chromosome, map) to a list of intervals of the
@@ -2765,7 +2766,7 @@ class Tables:
             if u not in material and u not in sample_set:
                 continue
             arriving = material.pop(u, {})
-            if past[u]:
+            if above_horizon[u]:
                 # Lineages end at the horizon: u is kept, and its own iedges and mutations
                 # are copied below
                 inherit_all(arriving, int(node_map[u]))
@@ -2880,9 +2881,9 @@ class Tables:
         iedges = IEdgeTable(initial_size=old_iedges._num_preallocated_rows)
         for row in iedge_rows:
             iedges.add_row(**row)
-        past_iedges = np.flatnonzero(past[old_iedges.child])  # (so their parents are in the past too)
-        if len(past_iedges) > 0:
-            rows = old_iedges._data[past_iedges]  # (a copy)
+        ids = np.flatnonzero(above_horizon[old_iedges.child])  # (so their parents are above it too)
+        if len(ids) > 0:
+            rows = old_iedges._data[ids]  # (a copy)
             rows["child"] = node_map[rows["child"]]
             rows["parent"] = node_map[rows["parent"]]
             iedges._append_rows(rows)
@@ -2892,12 +2893,13 @@ class Tables:
         mutations = MutationTable(initial_size=old_mutations._num_preallocated_rows)
         for _, row in sorted(zip(mutation_origins, mutation_rows), key=lambda pair: (-pair[0][0], pair[0][1])):
             mutations.add_row(**row)
-        # (mutations are only moved down, so those of the past are all above past nodes)
-        past_mutations = np.flatnonzero(past[old_mutations.node])
-        if len(past_mutations) > 0:
-            rows = old_mutations._data[past_mutations]  # (a copy)
+        # (mutations are only ever moved down, so those above nodes at or above the horizon
+        # stay where they are)
+        ids = np.flatnonzero(above_horizon[old_mutations.node])
+        if len(ids) > 0:
+            rows = old_mutations._data[ids]  # (a copy)
             rows["node"] = node_map[rows["node"]]
-            mutations._append_rows(rows, [list(old_mutations._extra_data[i]) for i in past_mutations.tolist()])
+            mutations._append_rows(rows, [list(old_mutations._extra_data[i]) for i in ids.tolist()])
         self.nodes, self.iedges, self.mutations = nodes, iedges, mutations
         self.sort()
         self.iedges.squash()
