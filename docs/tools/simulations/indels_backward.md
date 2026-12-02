@@ -43,7 +43,9 @@ print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_node
 Indels can be added to a tree sequence with microsatellites (from
 {func}`~giglib.tools.simulation.microsatellites_backward.microsatellites_tree_sequence`): they
 avoid its existing sites, so the result can be converted with the `microsatellites` option, or
-continued forward in time (see {ref}`sec_tools_simulation_microsatellites_backward`).
+continued forward in time (see {ref}`sec_tools_simulation_microsatellites_backward`). Give
+`add_indels` the same `microsatellites`, so that each counts as a single position (rather than
+the length of its alleles, which are numbers of repeats).
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.indels_backward

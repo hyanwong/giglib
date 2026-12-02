@@ -9,7 +9,9 @@ GAP = "-"
 UNKNOWN = "N"
 
 
-def add_indels(ts, rate, *, deletion_fraction=0.6, length_exponent=1.8, max_length=50, random_seed=None):
+def add_indels(
+    ts, rate, *, microsatellites=None, deletion_fraction=0.6, length_exponent=1.8, max_length=50, random_seed=None
+):
     """
     Return a copy of a tree sequence with small indels laid on its genealogy, as sites whose
     alleles have gaps (see :ref:`sec_tools_indels`), so that it can be converted to a GIG
@@ -41,6 +43,11 @@ def add_indels(ts, rate, *, deletion_fraction=0.6, length_exponent=1.8, max_leng
     :param float rate: The rate of indels, per position per generation. In humans this is
         roughly 10^-9, about a tenth of the rate of SNPs, but many of those are at
         microsatellites and homopolymers, which may be simulated separately
+    :param microsatellites: The positions of the sites of ``ts`` that are microsatellites
+        (e.g. a dict whose keys are their positions, as given to
+        :func:`giglib.tools.indels.from_tree_sequence`), each of which occupies a single
+        position, whatever the length of its alleles (numbers of repeats). Other sites
+        occupy the length of their alleles
     :param float deletion_fraction: The fraction of indels that are deletions
     :param float length_exponent: The exponent ``a`` of the power law of indel lengths:
         the probability of length ``L`` is proportional to ``L**-a``, for ``L`` from 1 to
@@ -78,6 +85,9 @@ def add_indels(ts, rate, *, deletion_fraction=0.6, length_exponent=1.8, max_leng
     tables = ts.dump_tables()
     site_start = tables.sites.position
     site_end = site_start + np.diff(tables.sites.ancestral_state_offset)
+    if microsatellites is not None:
+        is_microsatellite = np.isin(site_start, list(microsatellites))
+        site_end[is_microsatellite] = site_start[is_microsatellite] + 1
     breakpoints = ts.breakpoints(as_array=True)
     last_end = -1  # of the indels added so far, which are in order of position
     for site in placed.sites():

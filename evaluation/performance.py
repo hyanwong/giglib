@@ -310,7 +310,7 @@ def case_population_size(size):
         mutation_rate=1e-4,
         random_seed=1,
     )
-    ts = add_indels(ts, 1e-9, random_seed=1)
+    ts = add_indels(ts, 1e-9, microsatellites=microsatellites, random_seed=1)
     counts = {"trees": ts.num_trees, "edges": ts.num_edges, "sites": ts.num_sites}
     yield {"variant": "msprime", "size": size, "value": time.perf_counter() - start, **counts}
 

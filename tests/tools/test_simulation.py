@@ -890,13 +890,28 @@ class TestIndelsBackward:
         ts = microsatellites_tree_sequence(
             10, 1000, self.loci, max_units=10, population_size=1e4, recombination_rate=1e-6, mutation_rate=1e-3
         )
-        result = add_indels(ts, 1e-6, random_seed=1)
+        result = add_indels(ts, 1e-6, microsatellites=dict(self.loci), random_seed=1)
         for site in self.new_sites(ts, result):
             assert not any(site.position <= p < site.position + len(site.ancestral_state) for p, _ in self.loci)
         assert {p for p, _ in self.loci} <= {site.position for site in result.sites()}
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
         continued = sim.run_from_tree_sequence(result, dict(self.loci), 3, random_seed=1)
         assert len(continued.sample_nodes(time=0)) == 2 * ts.num_individuals
+
+    def test_next_to_microsatellites(self):
+        # A microsatellite occupies a single position, even when its number of repeats has
+        # two digits, so indels can start just after it, if it is given as a microsatellite
+        tables = self.genealogy().dump_tables()
+        positions = range(0, 1000, 10)
+        for position in positions:
+            tables.sites.add_row(position=position, ancestral_state="10")
+        ts = tables.tree_sequence()
+        just_after = {p + 1 for p in positions}
+        given = self.new_sites(ts, add_indels(ts, 1e-5, microsatellites=positions, random_seed=1))
+        assert any(site.position in just_after for site in given)
+        assert not any(site.position in positions for site in given)
+        not_given = self.new_sites(ts, add_indels(ts, 1e-5, random_seed=1))
+        assert not any(site.position in just_after for site in not_given)
 
     @pytest.mark.parametrize("params", [{"deletion_fraction": 1.5}, {"max_length": 0}])
     def test_bad_parameters(self, params):
