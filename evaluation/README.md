@@ -18,7 +18,7 @@ timestamp.
 | `two_point.py` | The accuracy and speed of searching for homology from a guess (`Tables.find_homology_block`, see the "Finding homology quickly" design note), in msprime genomes converted to GIGs, whose alignment coordinates give the true homology of every position: how often the block found is correct, from guesses near and far, and how fast. |
 | `chain_length.py` | The cost of `min_chain_length` when placing crossovers by sampling (`recombination.sample_crossover`), in msprime genomes converted to GIGs: the time, stabs and proposals per crossover, fall-backs, and whether the blocks walked end at shifts or at recombination breakpoints. |
 | `horizon_schedule.py` | How often to simplify fully, in a forward simulation from msprime founders: the cost of simplifying with a horizon at the founders as the simulation goes on, and the cost of a full simplification and how much of the founders' ancestry it would remove. |
-| `simplify_intervals.py` | The total time of a forward simulation from msprime founders with different schedules of restricted and full simplification (the simulators' `simplify_interval` and `full_simplify_interval`). |
+| `simplify_intervals.py` | The time of a forward simulation from msprime founders with different schedules of restricted and full simplification (the simulators' `simplify_interval` and `full_simplify_interval`, or a single full simplification at a given generation), split into simulating and each kind of simplification, with the settings of case `population_size`; several rounds can be interleaved. |
 | `extrapolate.py` | Extrapolates the cost per meiosis of a forward simulation to a large population, from the cases `scaling_population` and `scaling_depth` (see below). |
 
 ```
