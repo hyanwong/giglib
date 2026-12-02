@@ -1,3 +1,4 @@
+import bisect
 import collections
 import dataclasses
 import itertools
@@ -2880,21 +2881,32 @@ class Tables:
                         mutation_origins.append((old_nodes.time[u], i))
                         break
 
-            # Pass the material up through the iedges above u
-            for ie_id in old_iedges.ids_for_child(u):
-                ie = old_iedges[ie_id]
-                to_parent = PositionMap.from_iedge(ie)
-                from_parent = to_parent.inverse()
-                for (out, out_chromosome, to_out), intervals in passing_up.get(ie.child_chromosome, {}).items():
-                    parent_key = (out, out_chromosome, from_parent.then(to_out))
-                    # Only the intervals that the iedge overlaps, found by bisection: a node
-                    # can have many iedges and many intervals (both growing with the genome
-                    # length), so comparing each iedge with every interval would be quadratic
-                    for left, right in interval_sets.overlapping(intervals, ie.child_left, ie.child_right):
-                        # The part of this interval that the iedge passes to the parent
+            # Pass the material up through the iedges above u. The pieces of material that u
+            # passes up on a chromosome don't overlap (where lineages overlap, u is a branch
+            # point, and passes up its own material instead), so each iedge finds the pieces
+            # it overlaps by bisection in a single list of them all, in order of position.
+            # (Searching each lineage's pieces in turn, for each iedge, would take time
+            # proportional to the number of lineages times the number of iedges, although
+            # most pairs don't meet: both grow with the genome length and the population.)
+            for chromosome, keys in passing_up.items():
+                pieces = sorted((left, right, key) for key, intervals in keys.items() for left, right in intervals)
+                rights = [right for _, right, _ in pieces]
+                for ie_id in old_iedges.ids_for_child(u, chromosome=chromosome):
+                    ie = old_iedges[ie_id]
+                    to_parent = PositionMap.from_iedge(ie)
+                    from_parent = to_parent.inverse()
+                    parent_keys = {}  # for each key, the key of the material passed to the parent
+                    i = bisect.bisect_right(rights, ie.child_left)
+                    while i < len(pieces) and pieces[i][0] < ie.child_right:
+                        left, right, key = pieces[i]
+                        i += 1
+                        if key not in parent_keys:
+                            out, out_chromosome, to_out = key
+                            parent_keys[key] = (out, out_chromosome, from_parent.then(to_out))
+                        # The part of this piece that the iedge passes to the parent
                         left, right = max(left, ie.child_left), min(right, ie.child_right)
                         ends = to_parent.interval(left, right)
-                        material[ie.parent][ie.parent_chromosome][parent_key].append((min(ends), max(ends)))
+                        material[ie.parent][ie.parent_chromosome][parent_keys[key]].append((min(ends), max(ends)))
 
         iedges = IEdgeTable(initial_size=old_iedges._num_preallocated_rows)
         for row in iedge_rows:
