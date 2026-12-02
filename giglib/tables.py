@@ -3297,8 +3297,9 @@ class Tables:
             genome, to reuse the part of it that a later call shares (e.g. when walking
             along a chain of blocks between the same genomes): pass the same dict to the
             calls, and an empty one to begin with. The results are the same, but only the
-            part of each lineage that differs is traced. If None (default), every lineage
-            is traced in full
+            part of each lineage that differs is traced. The cache is emptied if existing
+            rows of the tables have changed since it was last used (rows added since are
+            fine). If None (default), every lineage is traced in full
         :return: The block, or None if no homologue is found
         :rtype: Homology
         """
@@ -3311,8 +3312,19 @@ class Tables:
             "find_homology_block()",
             validated_rows=True,
         )
-        if position < 0:
-            raise ValueError("position must be non-negative")
+        if position < 0 or (guess is not None and guess < 0):
+            raise ValueError("position and guess must be non-negative")
+        if cache is not None:
+            # The cache is emptied if existing rows have changed: if the iedge table has been
+            # replaced (e.g. by simplifying, which renumbers nodes), or is that of other
+            # tables, or if existing nodes have changed (as recorded for the mutations'
+            # validity). Rows added since are fine: in valid tables, a new iedge can only add
+            # a parent where a lineage ended, and tracing continues from the last step reused.
+            # (Sorting can change the IDs of the iedges in reused steps, which blocks don't use.)
+            version = (self.iedges._serial, self.nodes._version)
+            if cache.get(None) != version:
+                cache.clear()
+                cache[None] = version
         x_path = self._lineage(u, position, u_chromosome, cache)
         x_steps = {(step.node, step.chromosome): step for step in x_path}
         if guess is None:

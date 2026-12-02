@@ -125,6 +125,12 @@ class TestFindHomologyBlock:
         with pytest.raises(ValueError, match="different genomes"):
             tables.find_homology_block(1, 1, 5)
 
+    @pytest.mark.parametrize("kwargs", [{"x": -1}, {"x": 3, "guess": -1}])
+    def test_negative_position_or_guess(self, kwargs):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        with pytest.raises(ValueError, match="non-negative"):
+            block(tables, **kwargs)
+
     def test_graph(self):
         gig = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)]).graph()
         assert gig.find_homology_block(gig.nodes[1], gig.nodes[2], 3, guess=3) == block(gig.tables, 3)
@@ -169,6 +175,44 @@ class TestFindHomologyBlockSimulated:
             assert (h.mrca, h.map.position(x)) in {(r.mrca, r.map.position(x)) for r in closest}
             guess = x * gig.sequence_length(v) // gig.sequence_length(u)
             assert gig.find_homology_block(u, v, x, guess=guess) == h
+
+    def test_cache_emptied_when_the_tables_change(self, gig):
+        # After simplifying, node IDs refer to different genomes, so the lineages cached
+        # before mustn't be reused
+        tables = gig.dump_tables()
+        samples = [int(u) for u in gig.sample_nodes().ids]
+        cache = {}
+        for x in range(0, gig.sequence_length(samples[0]), 50):
+            tables.find_homology_block(samples[0], samples[1], x, guess=x, cache=cache)
+        tables.simplify(samples[::-1])  # (so node 0 is now the last sample)
+        for x in range(0, tables.iedges.max_pos_as_child(0), 50):
+            assert tables.find_homology_block(0, 1, x, guess=x, cache=cache) == tables.find_homology_block(
+                0, 1, x, guess=x
+            )
+
+    def test_cache_after_adding_rows(self):
+        # Samples 1 and 2 have separate roots (0 and 3), so no homology. Then a common
+        # ancestor of the roots is added: the cache is kept (no existing rows changed), and
+        # the lineages traced before continue to it, so the block through it is found
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)  # 0
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 1
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 2
+        tables.nodes.add_row(1)  # 3
+        tables.iedges.add_row(1, 0, child_right=20)
+        tables.iedges.add_row(2, 3, child_right=20)
+        tables.sort()
+        tables.validate()
+        cache = {}
+        assert block(tables, 5, guess=5, cache=cache) is None
+        ancestor = tables.nodes.add_row(2)
+        tables.iedges.add_row(0, ancestor, child_right=20)
+        tables.iedges.add_row(3, ancestor, child_right=20)
+        tables.sort()
+        tables.validate()
+        found = block(tables, 5, guess=5, cache=cache)
+        assert found == block(tables, 5, guess=5)
+        assert found.mrca == ancestor
 
     @pytest.mark.parametrize("in_order", [True, False])
     def test_cache(self, gig, in_order):
