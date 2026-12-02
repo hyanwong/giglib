@@ -95,9 +95,56 @@ class ValidFlags(IntFlag):
         | IEDGES_SECONDARY_ORDER_CHILD_ID_ASC
     )
 
-    #: All the requirements of a valid GIG, as needed to create a :class:`~giglib.Graph`
-    #: (currently the same as :data:`IEDGES_ALL`). See :ref:`sec_validation`.
-    GIG = IEDGES_ALL
+    # MUTATION REQUIREMENTS (see issue 182)
+
+    #: Set if each mutation's node exists, and a known time is finite and at least the
+    #: time of its node. This requires knowledge of the times in the nodes table.
+    MUTATIONS_NODE_TIMES = 1 << 11
+
+    #: Set if each mutation with a known time is younger than the parent of its node at its
+    #: position, if there is one. This requires the times in the nodes table, and the iedges
+    #: (so can be broken by adding iedges, as well as mutations).
+    MUTATIONS_PARENT_TIMES = 1 << 12
+
+    #: Set if, among the mutations at the same node, chromosome and position (a "stack"),
+    #: those with known times are oldest first in table order (which says which came
+    #: first)
+    MUTATIONS_TIME_ORDERED = 1 << 13
+
+    #: Set if all mutation positions are non-negative
+    MUTATIONS_POSITIONS = 1 << 14
+
+    #: Set if all mutations at the same node are adjacent in the table
+    MUTATIONS_FOR_NODE_ADJACENT = 1 << 15
+
+    #: Set if, within the mutations at the same node, mutations are ordered by chromosome
+    MUTATIONS_FOR_NODE_ORDER_CHR_ASC = 1 << 16
+
+    #: Set if, within the mutations at the same node and chromosome, mutations are ordered
+    #: by position
+    MUTATIONS_FOR_NODE_ORDER_POS_ASC = 1 << 17
+
+    #: The order of the mutations needed to find those above a node (e.g. for decoding
+    #: alleles), as given by :meth:`~giglib.Tables.sort`
+    MUTATIONS_WITHIN_NODE_SORTED = (
+        MUTATIONS_FOR_NODE_ADJACENT | MUTATIONS_FOR_NODE_ORDER_CHR_ASC | MUTATIONS_FOR_NODE_ORDER_POS_ASC
+    )
+
+    #: All the mutation requirements
+    MUTATIONS_ALL = (
+        MUTATIONS_NODE_TIMES
+        | MUTATIONS_PARENT_TIMES
+        | MUTATIONS_TIME_ORDERED
+        | MUTATIONS_POSITIONS
+        | MUTATIONS_WITHIN_NODE_SORTED
+    )
+
+    #: The mutation requirements that need the times in the node table
+    MUTATIONS_COMBO_NODE_TABLE = MUTATIONS_NODE_TIMES | MUTATIONS_PARENT_TIMES
+
+    #: All the requirements of a valid GIG, as needed to create a :class:`~giglib.Graph`:
+    #: those of the iedges and of the mutations. See :ref:`sec_validation`.
+    GIG = IEDGES_ALL | MUTATIONS_ALL
 
     # COMBINATIONS OF FLAGS
 

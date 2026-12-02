@@ -51,10 +51,10 @@ class Graph:
         if not isinstance(tables, Tables):
             raise ValueError("tables must be a giglib.Tables object")
         self.tables = tables
+        self._rebuild_mutation_index()  # (first, as the order of the mutations is found from it)
         # Check (and record) any GIG requirements not already guaranteed by the tables
         self.tables.validate()
         self._build_parent_index()
-        self._validate_mutations()
         self._check_allele_complements()
         self.tables.freeze()
         # Cached arrays: read-only, so they can safely be shared between views
@@ -118,66 +118,16 @@ class Graph:
             else:
                 ranges[chromosome] = [j, j + 1]
 
-    def _validate_mutations(self):
+    def _rebuild_mutation_index(self):
         """
-        Check the mutations table (requires the iedges to have been validated)
+        Rebuild the mutations' node index before the tables are frozen, so that a Graph can
+        never use a stale index. Public column accessors are read-only (see
+        BaseTable._column), so columns should only change through methods that keep the
+        index up to date, but it would still go stale if the underlying ``_data`` array were
+        edited directly (as some library code does), so this is kept as a cheap safeguard.
+        (The mutations themselves are checked by ``tables.validate()``.)
         """
-        tables = self.tables
-        mutations = tables.mutations
-        # Rebuild the node index before the tables are frozen, so that a Graph can never
-        # use a stale index. Public column accessors are intended to be read-only (see
-        # BaseTable._column), so columns should only change through methods that keep the
-        # index up to date. But the index would still go stale if the underlying ``_data``
-        # array were edited directly (as some library code does), so this check is
-        # retained as a cheap safeguard: it costs little compared to the validation below.
-        mutations._rebuild_index()
-        n = len(mutations)
-        if n == 0:
-            return
-        node = mutations.node
-        chromosome = mutations.chromosome
-        position = mutations.position
-        time = mutations.time
-        node_time = tables.nodes.time
-        if node.min() < 0 or node.max() >= len(tables.nodes):
-            bad = np.flatnonzero((node < 0) | (node >= len(tables.nodes)))
-            raise ValueError(f"Mutations {bad} refer to nodes that are not in the node table")
-        if position.min() < 0:
-            raise ValueError(f"Mutations {np.flatnonzero(position < 0)} have negative positions")
-        known = ~is_unknown_time(time)
-        if not np.all(np.isfinite(time[known])):
-            bad = np.flatnonzero(known & ~np.isfinite(time))
-            raise ValueError(f"Mutations {bad} have times that are neither finite nor UNKNOWN_TIME")
-        if not np.array_equal(tables._mutation_sort_order(), np.arange(n)):
-            raise ValueError("Mutations are not in the required order: call tables.sort() first")
-
-        too_young = known & (time < node_time[node])
-        if np.any(too_young):
-            i = np.argmax(too_young)
-            raise ValueError(f"Mutation {i} has time {time[i]}, younger than its node ({node_time[node[i]]})")
-
-        prev_key = None
-        prev_time = np.inf
-        for i in np.arange(n):
-            key = (node[i], chromosome[i], position[i])
-            if key != prev_key:
-                prev_key = key
-                prev_time = np.inf
-            if known[i]:
-                if time[i] > prev_time:
-                    raise ValueError(
-                        f"Mutation {i} has time {time[i]}, older than a previous mutation at the same "
-                        "node and position: mutations at the same position must be in time order"
-                    )
-                prev_time = time[i]
-                ie_id = tables.iedges.id_for_child_at(node[i], position[i], chromosome=chromosome[i])
-                if ie_id != Const.NULL:
-                    parent_time = node_time[tables.iedges.parent[ie_id]]
-                    if time[i] >= parent_time:
-                        raise ValueError(
-                            f"Mutation {i} has time {time[i]}, which is not younger than the parent "
-                            f"of node {node[i]} at that position (time {parent_time})"
-                        )
+        self.tables.mutations._rebuild_index()
 
     def _check_allele_complements(self):
         """
