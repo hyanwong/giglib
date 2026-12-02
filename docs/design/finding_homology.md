@@ -246,9 +246,19 @@ a break takes about 1.4 stabs (see above for longer chains).
 
 **Faster still,** roughly in order of payoff:
 
-- **Reuse lineages within a meiosis:** the stabs of a walk trace `u`'s lineages near each other,
-  which share most of their nodes, so caching them by span (see above) would save most of the
-  tracing.
+- **Reuse lineages within a meiosis** (done, {pr}`329`): the stabs of a walk trace lineages near
+  each other, which share most of their steps. Each step of a lineage records the span over which
+  every iedge below it is shared, so the steps of the last lineage whose spans contain a new
+  position are still valid, and only the rest is traced (the `cache` of
+  {meth}`~giglib.Tables.find_homology_block`, one per crossover in the sampler). At 10 Mb (20
+  diploids, 50 generations forward from msprime founders, then simplified), a crossover took 0.37
+  rather than 0.76 ms for chains of 20 kb, and 1.78 rather than 4.70 ms for 100 kb; and with
+  pass-through regions kept (`pass_through="adjacent"`, see
+  {ref}`sec_design_simplification_granularity`), whose longer iedges leave more of each lineage
+  valid, 0.58 rather than 1.56 ms, and 2.46 rather than 8.22 ms, so still a little slower than
+  without them. What remains per stab grows with the length of the lineage (each reused step's
+  position, and the lookup of the nodes shared with the other lineage, are rebuilt): keeping
+  those between stabs would make a stab's cost depend only on the iedges that change.
 - **Better guesses:** the offset at a parent's previous crossover, or landmarks kept by the
   simulator, would make the first guess exact more often (it already almost always is).
 - **A compiled lineage:** most of the remaining cost is a Python step per node.
