@@ -57,7 +57,7 @@ population's real ancestry instead.
 ### Starting from a realistic population
 
 A forward simulation started from identical founders needs a long burn-in to reach realistic
-levels of variation. There are two ways to avoid it:
+levels of variation. There are two ways to avoid it, and a third starting point for testing:
 
 1. **Simulate forward from identical founders, and add the past afterwards** (as is usual with
    _tskit_, e.g. with SLiM): the founders are trivially homologous, as they share all their
@@ -83,7 +83,20 @@ levels of variation. There are two ways to avoid it:
    forward generations at negative times, the horizon can simply be 0 throughout; otherwise it
    moves back as the times of existing nodes are increased. As the founders' ancestry is then
    never trimmed, simplify fully (without a horizon) at the end, and perhaps occasionally during
-   a long simulation, once many founders have no descendants left.
+   a long simulation, once many founders have no descendants left. A full simplification costs
+   about as much as ten with a horizon (at 50 Mb), but there is little to trim until the
+   founders' lineages have been lost, which takes of the order of `N` generations for `N`
+   diploids, so full simplifications are probably best spaced in proportion to `N`, rather than
+   every few simplifications (this is still to be measured). Replacing the founders' ancestry
+   with a flat genealogy (each founder inheriting directly from a single root, with its own
+   variants as mutations) would be possible, but isn't worth it: with a horizon, the ancestry
+   costs little at each simplification, while a flat genealogy needs iedges for every variant
+   of every founder (about 25,000 per founder at 50 Mb, with a microsatellite every 2 kb), and
+   would make homology between founders unrealistically easy to find.
+3. **For testing the algorithms on hard cases,** at small scale, the
+   {ref}`single-origin simulator <sec_tools_simulation_single_origin>`, in which every position
+   is homologous to every other: the hardest case for finding homology, and for placing
+   crossovers allelically.
 
 ## Backward-time simulators
 
