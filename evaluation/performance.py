@@ -24,6 +24,12 @@ import wright_fisher
 
 import giglib as gigl
 
+# The shortest chain of homology in which a crossover can be placed, in the cases with genomes of
+# chromosome scale: long enough to avoid ectopic crossovers between copies of LTR retrotransposons
+# (see "Choosing min_chain_length" in the "Finding homology quickly" design note). Cases with
+# small genomes use chains in proportion to them.
+CHAIN = 20_000
+
 
 def build_iedges(num_children, iedges_per_child, validate):
     """
@@ -173,17 +179,19 @@ def case_genome_length(size):
     """
     Seconds for each stage of a forward simulation of a chromosome of ``size`` kb, with a
     microsatellite every 2 kb (about the density in the human genome, with repeat units of
-    1 to 4 positions), starting from 10 diploid founders simulated backward with msprime
-    (#290): simulating the founders with msprime, converting them to a GIG (with
-    ``indels.from_tree_sequence``), and each generation of the forward simulation (of 10
-    diploids, continued with ``run_from_graph``, placing crossovers by sampling, and also by
-    listing every allowed crossover, which finds all the homology between the two parents of
-    each meiosis); then seconds per pair of genomes for
+    1 to 4 positions) and small indels (10^-9 per position per generation), starting from 10
+    diploid founders simulated backward with msprime (#290): simulating the founders with
+    msprime, converting them to a GIG (with ``indels.from_tree_sequence``), and each generation
+    of the forward simulation (of 10 diploids, continued with ``run_from_graph``, placing
+    crossovers with chains of homology of at least ``CHAIN``, by sampling, and also by listing
+    every allowed crossover, which finds all the homology between the two parents of each
+    meiosis); then seconds per pair of genomes for
     find_homology, and to simplify and to sample_resolve, at the end. This is step 1 of
     #294: what grows with the genome length. (Each stage is timed once per repeat, as the
     largest sizes are slow.)
     """
     from giglib.tools import indels
+    from giglib.tools.simulation.indels_backward import add_indels
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
     from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
@@ -202,6 +210,7 @@ def case_genome_length(size):
         mutation_rate=1e-4,
         random_seed=1,
     )
+    ts = add_indels(ts, 1e-9, microsatellites=microsatellites, random_seed=1)
     counts = {"microsatellites": len(microsatellites), "trees": ts.num_trees}
     yield {"variant": "msprime", "size": size, "value": time.perf_counter() - start, **counts}
 
@@ -216,7 +225,7 @@ def case_genome_length(size):
     # generations is the rest, beyond that of running it for no generations (copying the
     # tables and building the output graph). Crossovers are placed by sampling, and also by
     # listing every allowed crossover, for comparison
-    converter = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
+    converter = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=CHAIN, max_gap=100)
     founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
     loci = dict(converter.loci)
     start = time.perf_counter()
@@ -224,7 +233,7 @@ def case_genome_length(size):
     fixed = time.perf_counter() - start
     for sample_crossovers in (True, False):
         sim = DTWF_microsatellite_sim(
-            [], mutation_rate=1e-3, min_chain_length=1000, max_gap=100, sample_crossovers=sample_crossovers
+            [], mutation_rate=1e-3, min_chain_length=CHAIN, max_gap=100, sample_crossovers=sample_crossovers
         )
         # Sampling is fast, so needs more generations for them to outweigh the fixed costs
         gens = 10 if sample_crossovers else generations
@@ -279,26 +288,30 @@ def case_genome_length(size):
 def case_population_size(size):
     """
     Seconds for each stage of a forward simulation of ``size`` diploids with genomes of
-    50 Mb, with a microsatellite every 2 kb, starting from ``size`` diploid founders simulated
-    backward with msprime (with Ne = 10^4, and the realistic rate of 10^-4 changes per
-    microsatellite per generation, both backward and forward), with small indels at 10^-9 per
-    position per generation (``add_indels``, with its default lengths): simulating the founders,
-    converting them to a GIG, each generation of the forward simulation (5 generations,
-    continued with ``run_from_graph``, placing crossovers by sampling), and the same per
-    meiosis, and simplifying the result with respect to its last generation, both fully and with
-    a horizon at the founders (restricted simplification, so that their history isn't re-traced). This is what
-    limits realistic population sizes (see #294). As in ``genome_length``, each stage is timed
-    once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
-    the last; use ``--repeats`` for more measurements.
+    50 Mb, starting from ``size`` diploid founders with an msprime-generated history (Ne =
+    10^4), with a microsatellite every 2 kb (10^-4 changes per microsatellite per generation,
+    backward and forward) and small indels (10^-9 per position per generation): simulating the
+    founders, converting them to a GIG, and 100 generations forward, placing crossovers by
+    sampling with chains of homology of 20 kb (as needed to avoid ectopic crossovers between LTR
+    elements), and simplifying every 10 generations and at the end. The forward generations are
+    at negative times, so the founders stay at time 0. Rows: each generation and each meiosis
+    (on average), each periodic simplification (on average), and the final full simplification.
+    The periodic simplifications are restricted (with a horizon at the founders, so their
+    history isn't re-traced) where the code supports it, and full otherwise, so that the case
+    also runs on older code (see evaluation/README.md). This is what limits realistic population
+    sizes (see #294). As in ``genome_length``, each stage is timed once per repeat, as the
+    stages are slow and each depends on the last; use ``--repeats`` for more measurements.
     """
+    import inspect
+
     from giglib.tools.simulation.indels_backward import add_indels
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
     from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
     length = 50_000_000
     microsatellites = {x: 1 + i % 4 for i, x in enumerate(range(1000, length, 2000))}  # position: unit length
-    generations = 5
-    params = {"mutation_rate": 1e-4, "min_chain_length": 1000, "max_gap": 100, "sample_crossovers": True}
+    generations, interval = 100, 10
+    params = {"mutation_rate": 1e-4, "min_chain_length": CHAIN, "max_gap": 100, "sample_crossovers": True}
 
     start = time.perf_counter()
     ts = microsatellites_tree_sequence(
@@ -325,44 +338,50 @@ def case_population_size(size):
         "iedges": len(founders.iedges),
         **counts,
     }
-    loci = dict(converter.loci)
 
-    # Only the generations are timed: the simulation is set up with no generations, and then
-    # run one generation at a time, as run_more() does (without its fixed costs of copying
-    # the tables and building the output graph, which are larger at this size)
     sim = DTWF_microsatellite_sim([], **params)
-    sim.run_from_graph(founders, loci, 0, random_seed=1)
-    sim.tables.change_times(generations)
-    start = time.perf_counter()
-    for time_ago in reversed(range(generations)):
-        sim.new_population(time_ago, size=size)
-    per_generation = (time.perf_counter() - start) / generations
-    sim.tables.sort()
-    gig = sim.tables.graph()
-    yield {"variant": "simulation_per_generation", "size": size, "value": per_generation, **counts}
-    yield {"variant": "simulation_per_meiosis", "size": size, "value": per_generation / (2 * size), **counts}
+    sim.run_from_graph(founders, dict(converter.loci), 0, random_seed=1)
+    restricted = hasattr(sim, "simplify") and "horizon" in inspect.signature(sim.tables.simplify).parameters
 
-    samples = gig.sample_nodes(time=0).ids
-    start = time.perf_counter()
-    simplified = gig.simplify(samples)
+    def simplify(horizon):
+        # With the simulator's own simplification where it has it, otherwise as a user of
+        # older code would have to: fully, then updating the simulation's node IDs
+        if hasattr(sim, "simplify"):
+            sim.simplify(horizon=horizon)
+            return
+        current = [u for nodes in sim.pop.values() for u in nodes]
+        sim.tables.sort()
+        sim.tables.validate()
+        node_map = sim.tables.simplify(current)
+        sim.pop = {i: tuple(int(node_map[u]) for u in nodes) for i, nodes in sim.pop.items()}
+        sim._loci = {int(node_map[u]): sim._loci[u] for u in current}
+
+    simulating = simplifying = 0
+    for generation in range(1, generations + 1):
+        start = time.perf_counter()
+        sim.new_population(-generation, size=size)
+        simulating += time.perf_counter() - start
+        if generation % interval == 0 and generation < generations:
+            start = time.perf_counter()
+            simplify(0 if restricted else None)
+            simplifying += time.perf_counter() - start
+    yield {"variant": "simulation_per_generation", "size": size, "value": simulating / generations, **counts}
+    yield {"variant": "simulation_per_meiosis", "size": size, "value": simulating / generations / (2 * size), **counts}
     yield {
-        "variant": "simplify",
+        "variant": "simplify_periodic",
         "size": size,
-        "value": time.perf_counter() - start,
-        "iedges_before": len(gig.iedges),
-        "iedges_after": len(simplified.iedges),
+        "value": simplifying / (generations // interval - 1),
+        "restricted": restricted,
+        "iedges_after": len(sim.tables.iedges),
         **counts,
     }
-    # Restricted simplification, with a horizon at the founders, so that their
-    # msprime-generated history isn't re-traced
     start = time.perf_counter()
-    simplified = gig.simplify(samples, horizon=generations)
+    simplify(None)
     yield {
-        "variant": "simplify_horizon",
+        "variant": "simplify_final",
         "size": size,
         "value": time.perf_counter() - start,
-        "iedges_before": len(gig.iedges),
-        "iedges_after": len(simplified.iedges),
+        "iedges_after": len(sim.tables.iedges),
         **counts,
     }
 
