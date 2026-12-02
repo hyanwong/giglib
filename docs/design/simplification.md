@@ -307,9 +307,9 @@ genomes, and now takes 19 to 21 µs, whatever the size. It still grows slowly wi
 the graph (19 to 38 µs as it deepens from 20 to 540 generations, for 100 genomes), and is about
 ten times slower than _tskit_'s (about 2 µs), as it is in Python.
 
-(sec_design_simplification_partial)=
+(sec_design_simplification_horizon)=
 
-### Considered, not adopted: simplifying only the recent past
+### Simplifying up to a time horizon
 
 Each call of {meth}`~giglib.Tables.simplify` re-traces the whole retained graph, from the samples
 to the roots, and rebuilds it, as _tskit_'s does. In a forward simulation started from msprime
@@ -317,34 +317,57 @@ founders at 50 Mb (10 diploids), simplifying takes about 8 s even when there is 
 remove, almost all of it re-tracing the founders' ancestry, which comes out unchanged. (Of that,
 about 60% was row-by-row work in Python, such as checking each of 339,376 mutations again when
 building the output `Graph`, which {pr}`320` made three times faster; sorting, the main cost in
-_tskit_, which fwdpy11's edge buffering avoids, was only 0.5 s.)
+_tskit_, which fwdpy11's edge buffering avoids, was only 0.5 s.) In case `population_size`, this
+is 10 to 24 s per simplification, against about 1 ms per meiosis.
 
-**The idea:** simplify only the part of the graph younger than the nodes kept at the last
-simplification, treating the lineages that reach them as the samples, and splice the result onto
-the older part, which is copied unchanged (as fwdpy11 splices its buffered edges onto the old ones,
-without sorting); with an occasional full simplification, to remove old material that has stopped
-being ancestral. Each simplification would then trace only what is new; the older part would still
-be copied, which takes time in proportion to the whole retained graph, but as whole columns (as fast
-as copying arrays), rather than by tracing (or not at all, if it could be kept in place, with the
-new part added to the same tables).
+**Why the past is there at all.** _tskit_-based simulations can avoid this cost by not having the past
+during the simulation: SLiM simulates forward from founders with no ancestry, and the past is
+added afterwards, by *recapitation* with msprime. A GIG can't do that, as the simulation needs the
+founders' ancestry while it runs: it is what makes the founders homologous to each other (and
+records their haplotypes), so crossovers can be placed. This is the general question of how to
+avoid "simulating from the origin of life" ({issue}`126`). The past has two jobs:
 
-**Why it isn't adopted, for now:**
+1. **Haplotypes:** the founders' sequences come from the mutations above them. These could be
+   pushed down onto the founders (the *pseudo-roots* of {issue}`126`).
+2. **Homology:** which positions of the founders correspond, and how closely. For founders
+   converted from msprime, this is all in the coordinates of the alignment, so the past could be
+   replaced by a single root at +inf whose genome is the alignment, each founder inheriting the
+   runs of it where it has no gap, with its own states as mutations (a star, rather than a tree).
 
-- **The cost is mostly Python,** which a compiled `simplify` ({issue}`138`) would cut by a large
-  factor, without changing what simplification means. _tskit_ users re-trace everything at every
-  simplification, which is acceptable in C.
-- **It gives up guarantees:** the output isn't minimal or canonical until the next full
-  simplification (old nodes that are no longer coalescent, or no longer ancestral, are kept), the
-  nodes at the boundary must be kept to splice the parts together, and there would be two paths
-  through `simplify` to keep consistent.
-- **Why _tskit_ doesn't need it:** forward simulators (e.g. SLiM, fwdpy11) only write the tree
-  sequence during a simulation, never read it, so can simplify rarely. A GIG is read at every
-  meiosis (tracing lineages to place crossovers), so a simulator may want to simplify more often,
-  to keep lineages short; but with crossovers placed by stabbing single positions, the cost of
-  longer lineages is modest (a few microseconds per node).
+But a star doesn't scale: each founder needs its own iedges wherever it differs from the root,
+about every 2 kb at 50 Mb with microsatellites, so about 25,000 iedges per founder, or 500 million
+for 20,000 founders, against about a million iedges for msprime's ancestry of a few hundred
+genomes. The trees are the compressed form of the founders' variation (shared ancestry records
+each variant once), and they keep the founders' genealogy, and which homologues are closer. So
+the past should be kept, but not re-traced.
 
-**What would justify it:** measurements, after a compiled `simplify`, showing that simplifying as
-often as the placement of crossovers needs still takes most of a long simulation's time.
+**The idea:** a time `horizon`, given to `simplify`: lineages are traced from the samples up to
+the horizon, and no further. Nodes older than the horizon, their iedges and their mutations, are
+kept unchanged (renumbered, but copied as whole columns, which is as fast as copying arrays), and
+nodes at the horizon are kept whole (all their positions, whether or not they are ancestral to
+the samples), so that the iedges above them still fit. Below the horizon, the output is as it
+would be from a full simplification that kept the nodes at the horizon as samples. With no
+horizon (the default), simplification is as now.
+
+**Where to set it:** for a simulation started from msprime founders, at the founders, so that the
+msprime ancestry is never re-traced, and the cost of each simplification depends only on the
+forward simulation, as it would with recapitation. The founders' ancestry stays the size it
+started, rather than shrinking as founders stop being ancestral; a final simplification without a
+horizon removes what is no longer needed. A horizon that moves (e.g. to the time of the last
+simplification, as in fwdpy11's edge buffering) would save more, but would leave old forward-time
+nodes that are no longer coalescent, or no longer ancestral, until the next full simplification,
+so is not proposed for now.
+
+**What it gives up:** the output is minimal only below the horizon: above it, nodes that are no
+longer coalescent or ancestral are kept. This is a choice of the caller, who sets the horizon, and
+it doesn't change what simplification means without one. Earlier, this was considered and not
+adopted, as the cost seemed mostly Python, which a compiled `simplify` ({issue}`138`) would cut.
+But re-tracing an unchanged past is wasted work in any language, and with the past needed for
+homology, it can't be avoided by recapitation as in _tskit_, so it is worth having.
+
+**To measure:** in case `population_size`, `simplify` with the horizon at the founders against a
+full `simplify`, at 10 and 50 Mb; and how the cost of simplification then grows with the
+population size and the time between simplifications.
 
 ### Checks of correctness
 
