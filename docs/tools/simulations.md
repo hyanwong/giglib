@@ -12,6 +12,8 @@ structural variants (see {ref}`sec_usage_simulations`). Each simulator has a pag
   (and optionally a centromere), and crossovers placed using chains of homology.
 - {ref}`sec_tools_simulation_microsatellites_backward`: backward in time, laying
   microsatellites on a genealogy simulated with msprime.
+- {ref}`sec_tools_simulation_indels_backward`: backward in time, laying small insertions and
+  deletions on a genealogy simulated with msprime.
 - {ref}`sec_tools_simulation_single_origin`: forward in time, growing genomes from a
   single base pair by tandem duplication and deletion, optionally with selection on genome
   length, and crossovers placed by homology. It records each child's events, so is useful for
@@ -63,7 +65,8 @@ mutations, and convert the resulting tree sequence with the
 sequence alignment (substitutions, insertions and deletions, including changes in the
 number of repeats at microsatellites). The
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_backward>` works this way,
-and a backward-time simulator of SNP-like indels is planned ({issue}`216`).
+as does the {ref}`indels simulator <sec_tools_simulation_indels_backward>`, which can add small
+indels to its output.
 
 Other structural variants (e.g. inversions, duplications, copies of TEs) can also be laid on a
 backward genealogy, if crossovers never happen within or next to them, so that they don't affect
