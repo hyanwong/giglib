@@ -85,22 +85,32 @@ levels of variation. There are two ways to avoid it, and a third starting point 
    forward generations at negative times, the horizon can simply be 0 throughout; otherwise it
    moves back as the times of existing nodes are increased. As the founders' ancestry is then
    never trimmed, also simplify fully (without a horizon) from time to time, and at the end. The
-   forward simulators here do both, given `simplify_interval` (for restricted simplification, e.g.
-   every 10 to 20 generations, which hasn't been tuned) and `full_simplify_interval` (see
-   {class}`~giglib.tools.simulation.dtwf.DTWF_simulator`). Fairly often, it turns out: although
-   it takes of the order of `N` generations for `N` diploids to lose all but a few of the
-   founders' lineages, most are lost much sooner (the number of founders ancestral to a position
-   falls roughly as `4N / t` after `t` generations). In simulations from msprime founders
-   (`evaluation/horizon_schedule.py`), a full simplification would remove 22% of the founders'
-   ancestry after 10 generations, and 50% after 50, with 200 diploids at 1 Mb, and 73 to 89%
-   after 50 generations with 10 or 30 diploids at 10 Mb, while costing only 2 to 3 times as much
-   as one with a horizon with 200 diploids (0.5 to 0.7 s, against 0.2 to 0.3 s), and about 10
-   times with 10 or 30 (1.6 to 2.1 s, against 0.14 to 0.3 s). Removing it also makes each later
-   simplification cheaper. So simplify fully every 5 to 10 restricted simplifications (e.g. every
-   50 to 100 generations, with restricted simplification every 10), whatever `N`. (A rule that
-   adapts to the costs, simplifying fully once the restricted simplifications since the last
-   full one have cost as much as it did, would need no tuning, but would make the tables depend
-   on timings.) Replacing the founders' ancestry with a flat genealogy (each founder inheriting
+   forward simulators here do both, given `simplify_interval` (restricted simplification) and
+   `full_simplify_interval` (see {class}`~giglib.tools.simulation.dtwf.DTWF_simulator`). How
+   often to do each depends on the population size, genome length, demography and so on, so
+   there is no single right answer (as with SLiM), but some measurements give starting points
+   (from msprime founders, with `evaluation/simplify_intervals.py` and
+   `evaluation/horizon_schedule.py`):
+
+   - **Restricted simplification** keeps the tables small, which speeds up the simulation
+     itself, as well as each simplification: 100 generations of 50 diploids at 10 Mb took
+     14.5 s with restricted simplification every 10 generations, 16 s every 20, 18 s every 50,
+     and 23 s without simplifying until the end; simplifying fully every 10 generations instead
+     took 28 s. So every 10 to 20 generations is a reasonable start.
+   - **Full simplification** removes the parts of the founders' ancestry that are no longer
+     needed. Most founders' lineages are lost well before the `N` or so generations it takes to
+     lose almost all of them: a full simplification would remove 22% of the founders' ancestry
+     after 10 generations, and 50% after 50 (200 diploids, 1 Mb), and 73 to 89% after 50 (10 or
+     30 diploids, 10 Mb), leaving tables a third to a half of the size. But it costs 2 to 10
+     times as much as a restricted one, and the time it saves on later restricted
+     simplifications only repays it after many of them (an extra full simplification after 50
+     of 100 generations, above, cost more than it saved). So simplify fully rarely, e.g. every
+     10 to 20 restricted simplifications or less often, mainly to keep the tables from holding
+     more than they need. (A rule that adapts to the costs, simplifying fully once the
+     restricted simplifications since the last full one have cost as much as it did, would
+     need no tuning, but would make the tables depend on timings.)
+
+   Replacing the founders' ancestry with a flat genealogy (each founder inheriting
    directly from a single root, with its own variants as mutations) would be possible, but isn't
    worth it: with restricted simplification, the ancestry costs little each time, while a flat
    genealogy needs iedges for every variant of every founder (about 25,000 per founder at 50 Mb,

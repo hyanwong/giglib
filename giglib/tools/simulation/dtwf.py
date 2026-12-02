@@ -109,7 +109,7 @@ class DTWF_simulator:
         again each time; every 10 to 20 generations is a reasonable start. With
         ``full_simplify_interval``, they are also simplified fully (without a horizon)
         every this many generations, which removes what is no longer needed of the
-        founders' ancestry: every 5 to 10 restricted simplifications is recommended (see
+        founders' ancestry, but costs more, so is best done rarely (see
         :ref:`sec_tools_simulation_realistic_start`). If either is given, they are simplified fully at
         the end of each run, so the result only has the ancestry of the last generation.
 
