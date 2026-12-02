@@ -2623,7 +2623,7 @@ class Tables:
         if len(keep) < len(mutations):
             mutations._subset(keep)
 
-    def simplify(self, samples=None, *, horizon=None):
+    def simplify(self, samples=None, *, horizon=None, pass_through="remove"):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the position tree
@@ -2670,11 +2670,21 @@ class Tables:
         :param float horizon: The time back to which lineages are traced: nodes at least
             this old are kept unchanged, with their iedges and mutations. If None (default),
             lineages are traced to the roots.
+        :param str pass_through: What to do with the *pass-through regions* of a node that
+            is kept: the regions that are ancestral to the samples, but where lineages pass
+            through it without splitting or being copied. ``"remove"`` (default) bypasses
+            the node there, composing the iedges above and below it; ``"adjacent"`` keeps
+            the node where a lineage passing through it continues from a region where it is
+            kept (which gives fewer, longer iedges); ``"keep"`` keeps all its pass-through
+            regions. Nodes that are not kept anywhere are removed whatever the option (see
+            :ref:`sec_design_simplification_granularity`).
         :return: For each node of the original tables, its ID in the simplified tables, or
             ``NULL`` if it was removed
         :rtype: numpy.ndarray
         """
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
+        if pass_through not in ("remove", "adjacent", "keep"):
+            raise ValueError(f"pass_through must be 'remove', 'adjacent' or 'keep', not {pass_through!r}")
         # A mutation moved down to a node below its own is at least as old as that node,
         # and still younger than its parent there (the next kept ancestor, as old as its
         # original parent, or older), and moved mutations are added oldest first, so the
@@ -2782,6 +2792,9 @@ class Tables:
                 for chromosome in old_iedges.chromosomes_as_child(u):
                     passing_up[chromosome] = {(out, chromosome, identity): [(0, math.inf)]}
             else:
+                # First, for each lineage arriving at u (on each chromosome), where u keeps it,
+                # and where it passes through u
+                pieces = {}
                 for chromosome, keys in arriving.items():
                     sets = {key: interval_sets.normalise(intervals) for key, intervals in keys.items()}
                     # The positions of u that it inherits: lineages end at u elsewhere
@@ -2791,7 +2804,6 @@ class Tables:
                             for ie_id in old_iedges.ids_for_child(u, chromosome=chromosome)
                         ]
                     )
-                    here = collections.defaultdict(list)
                     # Where more than one lineage arrives, u is a branch point: keep u
                     # there, inherited by each of them. (Finding these positions by
                     # counting, then intersecting each lineage with them, rather than
@@ -2800,36 +2812,44 @@ class Tables:
                     # lineages meet, e.g. at a common ancestor of many genomes, there are
                     # many pieces, and each lineage would be cut at all of them.)
                     branch_points = interval_sets.covered_more_than_once(sets)
-                    if branch_points:
-                        out = output_node(u, is_sample=False)
-                        here[(out, chromosome, identity)].extend(branch_points)
+                    pieces[chromosome] = {}
                     for key, intervals in sets.items():
                         # Only the branch points (and inherited intervals) within the span
                         # of this lineage's intervals are compared with them, so that each
                         # lineage doesn't scan all those at u
                         span = (intervals[0][0], intervals[-1][1])
                         nearby = interval_sets.overlapping(branch_points, *span)
-                        if nearby:
-                            for left, right in interval_sets.intersect(intervals, nearby):
-                                add_iedge(key, out, chromosome, left, right)
                         alone = interval_sets.subtract(intervals, nearby)
-                        if not alone:
-                            continue
-                        # Where the lineage ends here without merging, keep u (like
-                        # tskit's keep_input_roots), as otherwise the positions would
-                        # have no iedge, and a sample could lose the end of its genome
-                        # (e.g. missing data at the end)
+                        # Where the lineage ends here without merging, u is also kept (like
+                        # tskit's keep_input_roots), as otherwise the positions would have
+                        # no iedge, and a sample could lose the end of its genome (e.g.
+                        # missing data at the end)
                         ended = interval_sets.subtract(alone, interval_sets.overlapping(inherited, *span))
-                        if ended:
+                        kept = interval_sets.normalise(interval_sets.intersect(intervals, nearby) + ended)
+                        # Elsewhere, the lineage passes through u
+                        pieces[chromosome][key] = (kept, interval_sets.subtract(alone, ended))
+                kept_somewhere = any(kept for keys in pieces.values() for kept, _ in keys.values())
+                # Then keep u in the pass-through regions given by pass_through, and bypass
+                # it elsewhere, passing the material straight up
+                for chromosome, keys in pieces.items():
+                    here = collections.defaultdict(list)
+                    for key, (kept, through) in keys.items():
+                        if pass_through == "keep" and kept_somewhere:
+                            kept, through = interval_sets.normalise(kept + through), []
+                        elif pass_through == "adjacent" and kept:
+                            # The pieces next to where u keeps this lineage, which continue
+                            # the same path through u
+                            ends = {x for interval in kept for x in interval}
+                            adjacent = [(left, right) for left, right in through if left in ends or right in ends]
+                            kept = interval_sets.normalise(kept + adjacent)
+                            through = interval_sets.subtract(through, adjacent)
+                        if kept:
                             out = output_node(u, is_sample=False)
-                            for left, right in ended:
+                            for left, right in kept:
                                 add_iedge(key, out, chromosome, left, right)
-                            here[(out, chromosome, identity)].extend(ended)
-                        # Elsewhere, not a branch point: bypass u, passing the material
-                        # straight up
-                        passed = interval_sets.subtract(alone, ended)
-                        if passed:
-                            here[key].extend(passed)
+                            here[(out, chromosome, identity)].extend(kept)
+                        if through:
+                            here[key].extend(through)
                     passing_up[chromosome] = {
                         key: interval_sets.normalise(intervals) for key, intervals in here.items()
                     }
