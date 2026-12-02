@@ -218,7 +218,7 @@ def case_genome_length(size):
     # listing every allowed crossover, for comparison
     converter = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=1000, max_gap=100)
     founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
-    loci = {u: converter.loci_of(u) for u in converter.loci}
+    loci = dict(converter.loci)
     start = time.perf_counter()
     converter.run_from_graph(founders, loci, 0, random_seed=1)
     fixed = time.perf_counter() - start
@@ -272,6 +272,81 @@ def case_genome_length(size):
         "value": time.perf_counter() - start,
         "iedges_before": len(gig.iedges),
         "iedges_after": len(tables.iedges),
+        **counts,
+    }
+
+
+def case_population_size(size):
+    """
+    Seconds for each stage of a forward simulation of ``size`` diploids with genomes of
+    50 Mb, with a microsatellite every 2 kb, starting from ``size`` diploid founders simulated
+    backward with msprime (with Ne = 10^4, and the realistic rate of 10^-4 changes per
+    microsatellite per generation, both backward and forward): simulating the founders,
+    converting them to a GIG, each generation of the forward simulation (5 generations,
+    continued with ``run_from_graph``, placing crossovers by sampling), and the same per
+    meiosis, and simplifying the result with respect to its last generation. This is what
+    limits realistic population sizes (see #294). As in ``genome_length``, each stage is timed
+    once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
+    the last; use ``--repeats`` for more measurements.
+    """
+    from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
+    from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+    length = 50_000_000
+    microsatellites = {x: 1 + i % 4 for i, x in enumerate(range(1000, length, 2000))}  # position: unit length
+    generations = 5
+    params = {"mutation_rate": 1e-4, "min_chain_length": 1000, "max_gap": 100, "sample_crossovers": True}
+
+    start = time.perf_counter()
+    ts = microsatellites_tree_sequence(
+        size,
+        length,
+        [(x, "N" * unit) for x, unit in microsatellites.items()],
+        max_units=20,
+        population_size=1e4,
+        recombination_rate=1e-8,
+        mutation_rate=1e-4,
+        random_seed=1,
+    )
+    counts = {"trees": ts.num_trees, "edges": ts.num_edges}
+    yield {"variant": "msprime", "size": size, "value": time.perf_counter() - start, **counts}
+
+    converter = DTWF_microsatellite_sim([], **params)
+    start = time.perf_counter()
+    founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
+    yield {
+        "variant": "conversion",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "iedges": len(founders.iedges),
+        **counts,
+    }
+    loci = dict(converter.loci)
+
+    # Only the generations are timed: the simulation is set up with no generations, and then
+    # run one generation at a time, as run_more() does (without its fixed costs of copying
+    # the tables and building the output graph, which are larger at this size)
+    sim = DTWF_microsatellite_sim([], **params)
+    sim.run_from_graph(founders, loci, 0, random_seed=1)
+    sim.tables.change_times(generations)
+    start = time.perf_counter()
+    for time_ago in reversed(range(generations)):
+        sim.new_population(time_ago, size=size)
+    per_generation = (time.perf_counter() - start) / generations
+    sim.tables.sort()
+    gig = sim.tables.graph()
+    yield {"variant": "simulation_per_generation", "size": size, "value": per_generation, **counts}
+    yield {"variant": "simulation_per_meiosis", "size": size, "value": per_generation / (2 * size), **counts}
+
+    samples = gig.sample_nodes(time=0).ids
+    start = time.perf_counter()
+    simplified = gig.simplify(samples)
+    yield {
+        "variant": "simplify",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "iedges_before": len(gig.iedges),
+        "iedges_after": len(simplified.iedges),
         **counts,
     }
 
@@ -425,6 +500,7 @@ CASES = {
     "microsatellites_population_size": (case_microsatellites_population_size, "ms", [10, 50, 100], [10]),
     "microsatellites_centromere": (case_microsatellites_centromere, "ms", [0, 10, 20, 40], [5]),
     "genome_length": (case_genome_length, "s", [1000, 5000], [100]),
+    "population_size": (case_population_size, "s", [10, 30, 100], [2]),
     "homology_single_origin": (case_homology_single_origin, "ms_per_pair", [100, 200, 400], [50]),
     "simplify_microsatellites": (case_simplify_microsatellites, "ms", [20, 40, 80], [10]),
     "simplify_single_origin": (case_simplify_single_origin, "ms", [100, 200, 400], [50]),
@@ -434,7 +510,7 @@ CASES = {
 }
 
 # Extra sizes, run with --large, for cases that are too slow to run at these sizes by default
-LARGE_SIZES = {"scaling_population": [3000], "scaling_depth": [540], "genome_length": [50000]}
+LARGE_SIZES = {"scaling_population": [3000], "scaling_depth": [540], "genome_length": [50000], "population_size": [300]}
 
 
 def main():

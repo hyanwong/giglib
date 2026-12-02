@@ -65,7 +65,7 @@ simulator = DTWF_microsatellite_sim(
 )
 gig = simulator.run(num_diploids=5, seq_lens=[400], gens=8, random_seed=1)
 # The centromere is the last locus in each genome
-print("Centromere sizes (units):", sorted(simulator.loci[u][-1][3] for u in gig.sample_nodes().ids))
+print("Centromere sizes (units):", sorted(simulator.loci[u][-1][2] for u in gig.sample_nodes().ids))
 ```
 
 A population with realistic variation at its microsatellites, simulated backward in time with

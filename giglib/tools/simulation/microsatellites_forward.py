@@ -3,6 +3,8 @@ A forward-time simulator with microsatellites (and optionally a centromere), whi
 crossovers using chains of homology (see :mod:`giglib.tools.homology`).
 """
 
+import collections.abc
+
 import numpy as np
 
 import giglib as gigl
@@ -28,7 +30,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     most ``max_gap`` positions (see :ref:`sec_design_homology`), and never inside a
     microsatellite. So crossovers are allelic, however many repeat units the parents
     carry. The simulator records where the microsatellites are in each genome (in
-    ``self.loci``), as it is what creates them.
+    :attr:`loci`), as it is what creates them.
 
     A *centromere* can also be given: a long array of repeat units, which (like the
     microsatellites) is excluded from crossovers, but changes by several units at a time,
@@ -40,7 +42,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     (and drawn again if it is too long). In the founders, every unit of the centromere is a
     copy of the same unit of their common ancestor (the grand MRCA, at time +inf, which is
     kept in the output), so all the units are homologous. The centromere is recorded with the
-    microsatellites in ``self.loci``, as the last locus. Tracking it in each genome is the
+    microsatellites in :attr:`loci`. Tracking it in each genome is the
     same as defining it on the founders and inheriting it through homology (see
     :ref:`sec_design_annotations`).
 
@@ -85,13 +87,13 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("centromere_mean_units must be at least 1")
         # The microsatellites in order, then the centromere (if any), so that the
         # centromere is the last locus
-        self.founder_loci = sorted(loci)
+        self._founder_loci = sorted(loci)
         if centromere is not None:
             if centromere[1] < 1 or centromere[2] < 1:
                 raise ValueError("A centromere must have at least one unit, of at least one position")
-            self.founder_loci.append(tuple(centromere))
+            self._founder_loci.append(tuple(centromere))
         self.has_centromere = centromere is not None
-        in_order = sorted(self.founder_loci)
+        in_order = sorted(self._founder_loci)
         if in_order and in_order[0][0] < 0:
             raise ValueError("Microsatellite loci must be within the sequence")
         for (position, unit, num), next_locus in zip(in_order, in_order[1:]):
@@ -103,21 +105,43 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.min_chain_length = min_chain_length
         self.max_gap = max_gap
         self.sample_crossovers = sample_crossovers
-        self.loci = {}  # node: list of [locus_id, start, unit_length, num_units], in order
-        self._intervals_of = {}  # node: (its loci, their intervals), see _loci_intervals
+        self._set_loci_order(self._founder_loci)
+        self._loci = {}  # node: (starts, numbers of units) of its loci, as arrays in order (see loci)
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         if set(seq_lens) != {0}:
             raise ValueError("This simulator only supports a single chromosome (0)")
-        if any(position + unit * num > seq_lens[0] for position, unit, num in self.founder_loci):
+        if any(position + unit * num > seq_lens[0] for position, unit, num in self._founder_loci):
             raise ValueError("Microsatellite loci must be within the sequence")
         pop = super().initialise_population(time, size, seq_lens, node_flags)
-        self.loci = {}
-        for nodes in pop.values():
-            for u in nodes:
-                # In order along the genome
-                self.loci[u] = sorted([[i, *locus] for i, locus in enumerate(self.founder_loci)], key=lambda x: x[1])
+        self._set_loci_order(self._founder_loci)
+        in_order = sorted(self._founder_loci)
+        starts = np.array([start for start, _, _ in in_order], dtype=np.int64)
+        nums = np.array([num for _, _, num in in_order], dtype=np.int64)
+        self._loci = {u: (starts, nums) for nodes in pop.values() for u in nodes}
         return pop
+
+    def _set_loci_order(self, founder_loci):
+        # Every genome has the same loci, in the same order along it (crossovers are allelic),
+        # with the same unit lengths: so the unit lengths, and which locus is the centromere
+        # (the last of founder_loci, if any), are kept once, for all genomes
+        in_order = sorted(founder_loci)
+        self._units = np.array([unit for _, unit, _ in in_order], dtype=np.int64)
+        self._centromere_index = in_order.index(founder_loci[-1]) if self.has_centromere else None
+
+    @property
+    def loci(self):
+        """
+        The microsatellites (and centromere, if any) of each genome of the simulation, as a
+        read-only mapping from its node ID to a list of ``(start, unit_length, num_units)``
+        tuples, in order along the genome. Every genome has the same loci, in the same
+        order (as crossovers are allelic), so the ``i``-th locus of each genome is the same
+        locus. To continue a simulation with :meth:`run_from_graph`, give it the loci of
+        the last generation (the founders must be at time 0), e.g.
+        ``{u: sim.loci[u] for u in gig.sample_nodes(time=0).ids}``; continuing doesn't
+        support a centromere yet.
+        """
+        return _LociView(self)
 
     def run_from_tree_sequence(self, ts, microsatellites, gens, *, num_diploids=None, random_seed=None):
         """
@@ -167,7 +191,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         single chromosome (0), and their ancestry (and
         mutations) are kept, so homology between them is found through it. A GIG doesn't
         record where the microsatellites are, so they are given in ``loci`` (e.g. from
-        :meth:`loci_of`, for the genomes of an earlier simulation). The microsatellite loci
+        :attr:`loci`, for the genomes of an earlier simulation). The microsatellite loci
         given to the constructor are ignored. A centromere isn't supported yet.
 
         :param giglib.Graph gig: The population to start from
@@ -189,6 +213,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("There must be at least one founder (in loci)")
         if len({len(founder_loci) for founder_loci in loci.values()}) > 1:
             raise ValueError("Each founder must have the same microsatellites, in the same order")
+        if len({tuple(unit for _, unit, _ in founder_loci) for founder_loci in loci.values()}) > 1:
+            raise ValueError("Each microsatellite must have the same unit length in every founder")
         # The children are added below the founders, one generation at a time
         if any(gig.tables.nodes.time[u] != 0 for u in founders):
             raise ValueError("The founders must be at time 0")
@@ -204,19 +230,18 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         if gigl.NULL in genomes or any(len(nodes) != 2 for nodes in genomes.values()):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
-        self.loci = {u: [[i, *locus] for i, locus in enumerate(loci[u])] for u in founders}
-        self.founder_loci = [tuple(locus) for locus in loci[founders[0]]]
+        self._founder_loci = [tuple(locus) for locus in loci[founders[0]]]
+        self._set_loci_order(self._founder_loci)
+        self._loci = {
+            u: (
+                np.array([start for start, _, _ in loci[u]], dtype=np.int64),
+                np.array([num for _, _, num in loci[u]], dtype=np.int64),
+            )
+            for u in founders
+        }
         if num_diploids is None:
             num_diploids = len(self.pop)
         return self.run_more(num_diploids, gens)
-
-    def loci_of(self, u):
-        """
-        The microsatellites of a genome of this simulation (a node ID), as a list of
-        ``(start, unit_length, num_units)`` tuples in order along it, e.g. to continue the
-        simulation's output with :meth:`run_from_graph`
-        """
-        return [tuple(locus[1:]) for locus in self.loci[u]]
 
     def add_founder_iedges(self, u, chromosome, length):
         """
@@ -227,7 +252,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         if not self.has_centromere:
             super().add_founder_iedges(u, chromosome, length)
             return
-        start, unit, num = self.founder_loci[-1]
+        start, unit, num = self._founder_loci[-1]
         end = start + unit * num
         pieces = [(0, start, 0)]  # (child_left, child_right, parent_left)
         pieces += [(start + k * unit, start + (k + 1) * unit, start) for k in range(num)]
@@ -244,9 +269,6 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                     child_chromosome=chromosome,
                     parent_chromosome=chromosome,
                 )
-
-    def _in_locus(self, u, x):
-        return any(start <= x < start + unit * num for _, start, unit, num in self.loci[u])
 
     def find_crossover(self, mum, dad):
         """
@@ -287,12 +309,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         return breaks
 
     def _loci_intervals(self, u):
-        # The loci of a genome are set when it is born, and are in order and don't overlap,
-        # so their intervals are found once, already normalised (as sample_crossover needs)
-        loci = self.loci[u]
-        if self._intervals_of.get(u, (None,))[0] is not loci:
-            self._intervals_of[u] = (loci, [(start, start + unit * num) for _, start, unit, num in loci])
-        return self._intervals_of[u][1]
+        # The loci are in order and don't overlap, so their intervals are already normalised
+        # (as sample_crossover needs). They are given as a view of the arrays, rather than
+        # as a list of tuples, which would be rebuilt for every crossover
+        starts, nums = self._loci[u]
+        return _Intervals(starts, starts + self._units * nums)
 
     def add_inheritance_paths(self, parent_nodes, child, _):
         mum, dad = parent_nodes
@@ -308,41 +329,39 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             for segment in ([left_parent, 0, left_break], [right_parent, right_break, right_length - right_break])
             if segment[2] > 0
         ]
-        # Loci to the left of the break come from the left parent, and to the right of it
-        # from the right parent (shifted to the child's coordinates), kept in order along
-        # the genome
-        loci = [list(locus) for locus in self.loci[left_parent] if locus[1] < left_break]
-        loci += [
-            [i, start - right_break + left_break, unit, num]
-            for i, start, unit, num in self.loci[right_parent]
-            if start >= right_break
-        ]
-        if sorted(locus[0] for locus in loci) != list(range(len(self.founder_loci))):
+        # The loci before the break come from the left parent, and those after it from the
+        # right parent (shifted to the child's coordinates). Crossovers are allelic, so both
+        # parents have the same number of loci before their breaks
+        left_starts, left_nums = self._loci[left_parent]
+        right_starts, right_nums = self._loci[right_parent]
+        k = int(np.searchsorted(left_starts, left_break))
+        if k != int(np.searchsorted(right_starts, right_break)):
             raise AssertionError("A crossover was not allelic: each microsatellite must be inherited once")
-        centromere_id = len(self.founder_loci) - 1 if self.has_centromere else None
-        shift = 0
-        for locus in loci:
-            locus[1] += shift
-            if locus[0] == centromere_id:
-                shift += self._mutate_centromere(segments, locus)
-                continue
-            # Mutations: gain or lose one repeat unit, at the end of the locus
-            _, start, unit, num = locus
-            if self.rng.random() < self.mutation_rate:
-                end = start + unit * num
-                if self.rng.random() < 0.5:  # expansion: copy the last unit from the parent
-                    parent, parent_start = _segment_source(segments, end - unit)
-                    i = _split_segments(segments, end)
-                    segments.insert(i, [parent, parent_start, unit])
-                    locus[3] += 1
-                    shift += unit
-                elif num > 1:  # contraction: delete the last unit
-                    i = _split_segments(segments, end - unit)
-                    j = _split_segments(segments, end)
-                    del segments[i:j]
-                    locus[3] -= 1
-                    shift -= unit
-        self.loci[child] = loci
+        starts = np.concatenate((left_starts[:k], right_starts[k:] - right_break + left_break))
+        nums = np.concatenate((left_nums[:k], right_nums[k:]))
+        # Mutations: the number of microsatellites that change is drawn at once (rather than
+        # testing each), and only those are visited, in order along the genome, with the
+        # centromere (which changes with its own probability)
+        num_loci = len(starts)
+        microsatellites = num_loci - (self._centromere_index is not None)
+        chosen = self.rng.choice(microsatellites, self.rng.binomial(microsatellites, self.mutation_rate), replace=False)
+        if self._centromere_index is not None:
+            chosen[chosen >= self._centromere_index] += 1  # skip over the centromere
+            chosen = np.append(chosen, self._centromere_index)
+        changes = np.zeros(num_loci, dtype=np.int64)  # the change in length at each locus
+        shift = 0  # the change in length before the current locus
+        for index in np.sort(chosen).tolist():
+            start, unit, num = int(starts[index]) + shift, int(self._units[index]), int(nums[index])
+            if index == self._centromere_index:
+                num_change = self._mutate_centromere(segments, start, unit, num)
+            else:
+                num_change = self._mutate_microsatellite(segments, start, unit, num)
+            nums[index] += num_change
+            changes[index] = num_change * unit
+            shift += num_change * unit
+        # Each locus moves by the changes in length of the loci before it
+        starts += np.cumsum(changes) - changes
+        self._loci[child] = (starts, nums)
         child_left = 0
         for parent, parent_start, length in _merge_segments(segments):
             self.add_iedge_row(
@@ -355,13 +374,31 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             )
             child_left += length
 
-    def _mutate_centromere(self, segments, locus):
+    def _mutate_microsatellite(self, segments, start, unit, num):
+        """
+        Gain or lose one repeat unit (with equal probability, but never the last), at the
+        end of the microsatellite at ``start`` (in ``segments``), and return the change in
+        its number of units. An expansion copies the last unit from the parent.
+        """
+        end = start + unit * num
+        if self.rng.random() < 0.5:
+            parent, parent_start = _segment_source(segments, end - unit)
+            i = _split_segments(segments, end)
+            segments.insert(i, [parent, parent_start, unit])
+            return 1
+        if num > 1:
+            i = _split_segments(segments, end - unit)
+            j = _split_segments(segments, end)
+            del segments[i:j]
+            return -1
+        return 0
+
+    def _mutate_centromere(self, segments, start, unit, num):
         """
         With probability ``centromere_rate``, copy or delete a run of units of the
-        centromere ``locus`` (in place, and in ``segments``), and return the change in
-        the genome's length
+        centromere at ``start`` (in ``segments``), and return the change in its number of
+        units
         """
-        _, start, unit, num = locus
         if self.rng.random() >= self.centromere_rate:
             return 0
         if self.rng.random() < 0.5:  # a tandem duplication of units j to j + k - 1
@@ -371,8 +408,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             i = _split_segments(segments, left)
             end = _split_segments(segments, right)
             segments[end:end] = [list(segment) for segment in segments[i:end]]
-            locus[3] += k
-            return k * unit
+            return k
         if num == 1:  # the last unit is never deleted
             return 0
         k = _geometric_at_most(self.rng, self.centromere_mean_units, num - 1)
@@ -380,8 +416,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         i = _split_segments(segments, start + j * unit)
         end = _split_segments(segments, start + (j + k) * unit)
         del segments[i:end]
-        locus[3] -= k
-        return -k * unit
+        return -k
 
 
 def _geometric_at_most(rng, mean, limit):
@@ -439,3 +474,42 @@ def _merge_segments(segments):
         else:
             merged.append([parent, parent_start, length])
     return merged
+
+
+class _Intervals(collections.abc.Sequence):
+    """
+    A read-only set of intervals (as in :mod:`giglib.intervals`), as a view of arrays of
+    their left and right ends, so that it can be searched (e.g. by bisection) without
+    making a list of tuples
+    """
+
+    def __init__(self, lefts, rights):
+        self._lefts, self._rights = lefts, rights
+
+    def __len__(self):
+        return len(self._lefts)
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return list(zip(self._lefts[index].tolist(), self._rights[index].tolist()))
+        return int(self._lefts[index]), int(self._rights[index])
+
+
+class _LociView(collections.abc.Mapping):
+    """
+    A read-only view of a simulation's loci, in the form described for
+    :attr:`DTWF_microsatellite_sim.loci`
+    """
+
+    def __init__(self, sim):
+        self._sim = sim
+
+    def __getitem__(self, u):
+        starts, nums = self._sim._loci[u]
+        return list(zip(starts.tolist(), self._sim._units.tolist(), nums.tolist()))
+
+    def __iter__(self):
+        return iter(self._sim._loci)
+
+    def __len__(self):
+        return len(self._sim._loci)

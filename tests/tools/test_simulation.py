@@ -458,7 +458,9 @@ class TestMicrosatelliteSim:
         sim, gig = self.simulate()
         lengths = set()
         for u in gig.sample_nodes().ids:
-            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u]]
+            # The founders' loci are those given, in order along the genome
+            founder = sorted(self.loci)
+            changes = [unit * (num - founder_num) for (_, unit, num), (_, _, founder_num) in zip(sim.loci[u], founder)]
             assert gig.sequence_length(u) == 200 + sum(changes)
             lengths.add(gig.sequence_length(u))
         assert len(lengths) > 1  # the microsatellites have mutated
@@ -524,9 +526,10 @@ class TestMicrosatelliteSim:
         sim, gig = self.simulate_with_centromere()
         centromere_sizes = set()
         for u in gig.sample_nodes().ids:
-            changes = [unit * (num - sim.founder_loci[i][2]) for i, _, unit, num in sim.loci[u]]
+            founder = sorted([*self.loci, (200, 10, 10)])  # the centromere is last
+            changes = [unit * (num - founder_num) for (_, unit, num), (_, _, founder_num) in zip(sim.loci[u], founder)]
             assert gig.sequence_length(u) == 400 + sum(changes)
-            centromere_sizes.add(sim.loci[u][-1][3])
+            centromere_sizes.add(sim.loci[u][-1][2])
         assert len(centromere_sizes) > 1  # the centromere has changed
 
     def test_centromere_changes_by_several_units(self):
@@ -534,16 +537,16 @@ class TestMicrosatelliteSim:
         sim, _ = self.simulate_with_centromere()
         steps = set()
         for child, loci in sim.loci.items():
-            _, start, unit, num = loci[-1]
+            start, unit, num = loci[-1]
             for ie in sim.tables.iedges:
                 if ie.child == child and ie.child_left <= start < ie.child_right and ie.parent in sim.loci:
-                    steps.add(abs(num - sim.loci[ie.parent][-1][3]))
+                    steps.add(abs(num - sim.loci[ie.parent][-1][2]))
         assert max(steps) > 1
 
     def test_no_crossovers_in_the_centromere(self):
         sim, _ = self.simulate_with_centromere()
         for child, loci in sim.loci.items():
-            _, start, unit, num = loci[-1]
+            start, unit, num = loci[-1]
             centromere_parents = {
                 ie.parent
                 for ie in sim.tables.iedges
@@ -568,9 +571,9 @@ class TestMicrosatelliteSim:
         # The loci are kept in order along the genome, wherever the centromere is
         sim, gig = self.simulate_with_centromere(centromere=(0, 2, 5))
         for u in gig.sample_nodes().ids:
-            starts = [start for _, start, _, _ in sim.loci[u]]
+            starts = [start for start, _, _ in sim.loci[u]]
             assert starts == sorted(starts)
-            assert sim.loci[u][0][0] == len(self.loci)  # the centromere's ID is the last
+            assert sim.loci[u][0][:2] == (0, 2)  # the centromere is first
 
     def test_centromere_overlapping_a_microsatellite(self):
         with pytest.raises(ValueError, match="must not overlap"):
@@ -698,14 +701,14 @@ class TestMicrosatellitesBackward:
             assert result.haplotype(u) == gig.haplotype(u)
         # The founders' microsatellites are where the simulation has them
         for u in gig.sample_nodes().ids:
-            assert [n for _, _, _, n in sim.loci[u]] == self.repeats(gig, u)
-            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+            assert [n for _, _, n in sim.loci[u]] == self.repeats(gig, u)
+            for (start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
                 assert gig.haplotype(u)[start : start + unit * n] == motif * n
         for u in result.sample_nodes().ids:
-            expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[u])
+            expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in sim.loci[u])
             assert result.sequence_length(u) == expected
             # The descendants have the founders' repeat bases at their microsatellites
-            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+            for (start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
                 assert result.haplotype(u)[start : start + unit * n] == motif * n
         # Every child of the forward simulation inherits from both genomes of its parent
         times = result.tables.nodes.time
@@ -735,9 +738,9 @@ class TestMicrosatellitesBackward:
         sim.run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
         for u in gig.sample_nodes().ids:
-            for (_, start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+            for (start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
                 assert gig.haplotype(u)[start : start + unit * n] == motif * n
-        expected = 1000 - len(self.loci) + sum(unit * n for _, _, unit, n in sim.loci[0]) - 3
+        expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in sim.loci[0]) - 3
         assert gig.sequence_length(0) == expected
 
     def test_continued_from_a_graph(self):
@@ -746,7 +749,7 @@ class TestMicrosatellitesBackward:
         params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40}
         converter = DTWF_microsatellite_sim([], **params)
         founders = converter.run_from_tree_sequence(ts, dict(self.loci), 0)
-        loci = {u: converter.loci_of(u) for u in founders.sample_nodes().ids}
+        loci = {u: converter.loci[u] for u in founders.sample_nodes().ids}
         from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
         from_ts = DTWF_microsatellite_sim([], **params).run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         assert from_graph.tables == from_ts.tables
@@ -757,24 +760,33 @@ class TestMicrosatellitesBackward:
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 3, random_seed=1)
         last = [int(u) for u in gig.sample_nodes(time=0).ids]
         more = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        result = more.run_from_graph(gig, {u: sim.loci_of(u) for u in last}, 2, random_seed=1)
+        result = more.run_from_graph(gig, {u: sim.loci[u] for u in last}, 2, random_seed=1)
         assert len(result.nodes) == len(gig.nodes) + 2 * len(last)
         for u in result.sample_nodes(time=0).ids:
-            expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci_of(u))
+            expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci[u])
             assert result.sequence_length(u) == expected
 
     def test_continued_from_a_graph_needs_the_same_loci(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
-        loci = {u: sim.loci_of(u) for u in gig.sample_nodes().ids}
+        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
         loci[0] = loci[0][1:]
         with pytest.raises(ValueError, match="same microsatellites"):
+            sim.run_from_graph(gig, loci, 1)
+
+    def test_continued_from_a_graph_needs_the_same_unit_lengths(self):
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
+        start, unit, num = loci[0][0]
+        loci[0] = [(start, unit + 1, num)] + loci[0][1:]
+        with pytest.raises(ValueError, match="same unit length"):
             sim.run_from_graph(gig, loci, 1)
 
     def test_continued_from_a_graph_needs_founders_at_time_0(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
-        loci = {u: sim.loci_of(u) for u in gig.sample_nodes().ids}
+        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
         tables = gig.dump_tables()
         tables.change_times(10)  # the founders are now at time 10
         with pytest.raises(ValueError, match="at time 0"):
@@ -791,7 +803,7 @@ class TestMicrosatellitesBackward:
         tables.iedges.add_row(founders[0], root, child_right=10, child_chromosome=1, parent_chromosome=1)
         tables.sort()
         with pytest.raises(ValueError, match="single chromosome"):
-            sim.run_from_graph(tables.graph(), {u: sim.loci_of(u) for u in founders}, 1)
+            sim.run_from_graph(tables.graph(), {u: sim.loci[u] for u in founders}, 1)
 
     def test_continued_forward_needs_pairs(self):
         ts = self.tree_sequence().simplify(samples=[0, 1, 2])
