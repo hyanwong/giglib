@@ -171,10 +171,14 @@ elsewhere is unrelated, so its colinear chain is only about as long as the eleme
 pass this test, as they do when listing (both are long colinear chains): telling them apart needs
 other information (see {ref}`sec_design_homology`).
 
-**Choosing `min_chain_length`.** So it should be longer than the longest paralogous repeat in the
-genome, not just than the homology a crossover needs (a few hundred positions to about 1 kb): in
-genomes full of LTR retrotransposons, such as maize, copies are up to about 10 to 20 kb long, so
-`min_chain_length` would be about 20 kb or more, rather than the 1 kb used so far. (A rule needing
+**Choosing `min_chain_length`.** So it should be longer than the longest stretch of paralogous
+sequence in the genome, not just than the homology a crossover needs (a few hundred positions to
+about 1 kb). That is the longest run of adjacent copies, in the same order, rather than the longest
+single copy, as the walk joins colinear blocks within `max_gap` of each other: two adjacent 10 kb
+copies of a TE (e.g. a tandem pair, or one nested in another) form a 20 kb chain with two adjacent
+copies elsewhere. In genomes full of LTR retrotransposons, such as maize, single copies are up to
+about 10 to 20 kb long, so `min_chain_length` would be about 20 kb or more (more where copies are
+often adjacent), rather than the 1 kb used so far. (A rule needing
 colinear, allelic sequence on both sides of a break, rather than a total length, would express this
 more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
 more: the walk takes one stab per block (and more to cross gaps), and blocks end wherever the
