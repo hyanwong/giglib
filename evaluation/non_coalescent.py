@@ -1,12 +1,12 @@
 """
-The effect of keeping the pass-through regions of kept nodes when simplifying
-(``simplify(pass_through=...)``: "remove", "adjacent" or "keep"; see the simplification
+The effect of keeping the non-coalescent regions of kept nodes when simplifying
+(``simplify(non_coalescent=...)``: "remove", "adjacent" or "keep"; see the simplification
 design note), on the result of a forward simulation from founders with an msprime-generated
 history: the time to simplify, the iedges and nodes kept, and the time and stabs to place a
 crossover between the two genomes of each individual in the simplified graph
 (``recombination.sample_crossover``), with chains of 1 kb and 20 kb.
 
-Usage: python evaluation/pass_through.py [NUM_DIPLOIDS [LENGTH [GENERATIONS]]]
+Usage: python evaluation/non_coalescent.py [NUM_DIPLOIDS [LENGTH [GENERATIONS]]]
 """
 
 import sys
@@ -59,12 +59,12 @@ def counted_block_at(*args):
 
 recombination._block_at = counted_block_at
 
-for pass_through in ("remove", "adjacent", "keep"):
+for non_coalescent in ("remove", "adjacent", "keep"):
     tables = gig.dump_tables()
     start = time.perf_counter()
-    tables.simplify(order, pass_through=pass_through)
+    tables.simplify(order, non_coalescent=non_coalescent)
     simplify_time = time.perf_counter() - start
-    line = f"{pass_through:>8}: simplify {simplify_time:5.2f} s, "
+    line = f"{non_coalescent:>8}: simplify {simplify_time:5.2f} s, "
     line += f"{len(tables.nodes):6d} nodes, {len(tables.iedges):7d} iedges"
     for min_chain_length in (1000, 20_000):
         rng = np.random.default_rng(1)

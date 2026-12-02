@@ -2641,7 +2641,7 @@ class Tables:
         if len(keep) < len(mutations):
             mutations._subset(keep)
 
-    def simplify(self, samples=None, *, horizon=None, pass_through="remove"):
+    def simplify(self, samples=None, *, horizon=None, non_coalescent="remove"):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the position tree
@@ -2688,12 +2688,12 @@ class Tables:
         :param float horizon: The time back to which lineages are traced: nodes at least
             this old are kept unchanged, with their iedges and mutations. If None (default),
             lineages are traced to the roots.
-        :param str pass_through: What to do with the *pass-through regions* of a node that
+        :param str non_coalescent: What to do with the *non-coalescent regions* of a node that
             is kept: the regions that are ancestral to the samples, but where lineages pass
             through it without splitting or being copied. ``"remove"`` (default) bypasses
             the node there, composing the iedges above and below it; ``"adjacent"`` keeps
             the node where a lineage passing through it continues from a region where it is
-            kept (which gives fewer, longer iedges); ``"keep"`` keeps all its pass-through
+            kept (which gives fewer, longer iedges); ``"keep"`` keeps all its non-coalescent
             regions. Nodes that are not kept anywhere are removed whatever the option (see
             :ref:`sec_design_simplification_granularity`).
         :return: For each node of the original tables, its ID in the simplified tables, or
@@ -2701,8 +2701,8 @@ class Tables:
         :rtype: numpy.ndarray
         """
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
-        if pass_through not in ("remove", "adjacent", "keep"):
-            raise ValueError(f"pass_through must be 'remove', 'adjacent' or 'keep', not {pass_through!r}")
+        if non_coalescent not in ("remove", "adjacent", "keep"):
+            raise ValueError(f"non_coalescent must be 'remove', 'adjacent' or 'keep', not {non_coalescent!r}")
         # A mutation moved down to a node below its own is at least as old as that node,
         # and still younger than its parent there (the next kept ancestor, as old as its
         # original parent, or older), and moved mutations are added oldest first, so the
@@ -2847,14 +2847,14 @@ class Tables:
                         # Elsewhere, the lineage passes through u
                         pieces[chromosome][key] = (kept, interval_sets.subtract(alone, ended))
                 kept_somewhere = any(kept for keys in pieces.values() for kept, _ in keys.values())
-                # Then keep u in the pass-through regions given by pass_through, and bypass
+                # Then keep u in the non-coalescent regions given by non_coalescent, and bypass
                 # it elsewhere, passing the material straight up
                 for chromosome, keys in pieces.items():
                     here = collections.defaultdict(list)
                     for key, (kept, through) in keys.items():
-                        if pass_through == "keep" and kept_somewhere:
+                        if non_coalescent == "keep" and kept_somewhere:
                             kept, through = interval_sets.normalise(kept + through), []
-                        elif pass_through == "adjacent" and kept:
+                        elif non_coalescent == "adjacent" and kept:
                             # The pieces next to where u keeps this lineage, which continue
                             # the same path through u
                             ends = {x for interval in kept for x in interval}

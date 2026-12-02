@@ -815,7 +815,7 @@ class Graph:
         new_tables.sample_resolve()
         return new_tables.graph()
 
-    def simplify(self, samples=None, *, horizon=None, pass_through="remove"):
+    def simplify(self, samples=None, *, horizon=None, non_coalescent="remove"):
         """
         Simplify a GIG, keeping only what is needed to describe the ancestry of the
         samples. This is identical to the :meth:`Tables.simplify` method (which describes
@@ -828,7 +828,7 @@ class Graph:
         :param float horizon: The time back to which lineages are traced, for restricted
             simplification: nodes at least this old are kept unchanged (see
             :meth:`Tables.simplify`). If None (default), lineages are traced to the roots.
-        :param str pass_through: Which pass-through regions of kept nodes to keep:
+        :param str non_coalescent: Which non-coalescent regions of kept nodes to keep:
             ``"remove"`` (default), ``"adjacent"`` or ``"keep"`` (see
             :meth:`Tables.simplify`)
         :return: A new GIG object
@@ -836,7 +836,7 @@ class Graph:
         """
         new_tables = self.dump_tables()
         new_tables.simplify(
-            None if samples is None else [as_id(u) for u in samples], horizon=horizon, pass_through=pass_through
+            None if samples is None else [as_id(u) for u in samples], horizon=horizon, non_coalescent=non_coalescent
         )
         return new_tables.graph()
 

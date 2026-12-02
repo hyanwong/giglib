@@ -44,12 +44,12 @@ def length_from_ancestry(tables, u, chromosome):
     return max(ends, default=0)
 
 
-def check_invariants(gig, samples, horizon=None, pass_through="remove"):
+def check_invariants(gig, samples, horizon=None, non_coalescent="remove"):
     """
     The invariants of simplify() (see its docstring), for these samples of a GIG
     """
     tables = gig.tables.copy()
-    node_map = tables.simplify(samples, horizon=horizon, pass_through=pass_through)
+    node_map = tables.simplify(samples, horizon=horizon, non_coalescent=non_coalescent)
     # The mutation flags that simplify keeps (rather than checking them) really hold
     assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
     tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
@@ -66,7 +66,7 @@ def check_invariants(gig, samples, horizon=None, pass_through="remove"):
     for mode in ["first_mrca", "closest_homologues", "all"]:
         check_homology_unchanged(gig.tables, tables, node_map, samples, mode)
     again = tables.copy()
-    again.simplify(horizon=horizon, pass_through=pass_through)
+    again.simplify(horizon=horizon, non_coalescent=non_coalescent)
     assert again == tables
 
 
@@ -498,13 +498,13 @@ class TestHorizon:
         assert len(simplified.mutations) == len(gig.mutations)
 
 
-def pass_through_example(isolated=False):
+def non_coalescent_example(isolated=False):
     """
     Samples 0, 1 and 2 (genomes of 20 positions, or 40 with ``isolated``): 1 and 2 coalesce
     in node 3 on 0-10, and 3 and 0 in node 4. On 10-20, 1 inherits from 4 through 3, where 3
-    is a pass-through node, next to where it is a branch point, while 2 inherits from 4
+    is not a branch point, next to where it is one, while 2 inherits from 4
     directly (as in Fig. 1 of Fritze et al. 2025). With ``isolated``, 1 inherits from 4
-    directly on 20-30, and through 3 again on 30-40, an isolated pass-through region of 3
+    directly on 20-30, and through 3 again on 30-40, an isolated non-coalescent region of 3
     """
     tables = gigl.Tables()
     for _ in range(3):
@@ -531,39 +531,39 @@ def iedge_set(tables):
     return {(ie.child, ie.parent, ie.child_left, ie.child_right) for ie in tables.iedges}
 
 
-class TestPassThrough:
+class TestNonCoalescent:
     """
-    Keeping or removing the pass-through regions of kept nodes, where lineages pass through
+    Keeping or removing the non-coalescent regions of kept nodes, where lineages pass through
     them without splitting or being copied
     """
 
     def test_remove(self):
         # Node 3 is bypassed on 10-20: 1 inherits from 4 directly there
-        tables = pass_through_example()
-        tables.simplify([0, 1, 2], pass_through="remove")
+        tables = non_coalescent_example()
+        tables.simplify([0, 1, 2], non_coalescent="remove")
         assert (1, 4, 10, 20) in iedge_set(tables)
         assert (1, 3, 0, 10) in iedge_set(tables)
 
-    @pytest.mark.parametrize("pass_through", ["adjacent", "keep"])
-    def test_adjacent_region_kept(self, pass_through):
+    @pytest.mark.parametrize("non_coalescent", ["adjacent", "keep"])
+    def test_adjacent_region_kept(self, non_coalescent):
         # Node 3 is kept on 10-20, next to where it is a branch point: one fewer iedge
-        tables = pass_through_example()
+        tables = non_coalescent_example()
         before = iedge_set(tables)
-        tables.simplify([0, 1, 2], pass_through=pass_through)
+        tables.simplify([0, 1, 2], non_coalescent=non_coalescent)
         assert iedge_set(tables) == before
-        removed = pass_through_example()
-        removed.simplify([0, 1, 2], pass_through="remove")
+        removed = non_coalescent_example()
+        removed.simplify([0, 1, 2], non_coalescent="remove")
         assert len(tables.iedges) == len(removed.iedges) - 1
 
     def test_isolated_region(self):
-        # On 30-40, node 3 is a pass-through node away from where it is a branch point:
+        # On 30-40, node 3 is not a branch point, away from where it is one:
         # only "keep" keeps it there
-        adjacent = pass_through_example(isolated=True)
-        adjacent.simplify([0, 1, 2], pass_through="adjacent")
+        adjacent = non_coalescent_example(isolated=True)
+        adjacent.simplify([0, 1, 2], non_coalescent="adjacent")
         assert (1, 3, 0, 20) in iedge_set(adjacent)
         assert (1, 4, 20, 40) in iedge_set(adjacent)
-        keep = pass_through_example(isolated=True)
-        keep.simplify([0, 1, 2], pass_through="keep")
+        keep = non_coalescent_example(isolated=True)
+        keep.simplify([0, 1, 2], non_coalescent="keep")
         assert (1, 3, 30, 40) in iedge_set(keep)
 
     def test_node_not_kept_anywhere(self):
@@ -576,35 +576,35 @@ class TestPassThrough:
         tables.iedges.add_row(1, 2, child_right=10)
         tables.sort()
         tables.validate()
-        tables.simplify([0], pass_through="keep")
+        tables.simplify([0], non_coalescent="keep")
         assert len(tables.nodes) == 2  # the sample, and the root where its lineage ends
 
     def test_bad_option(self):
-        with pytest.raises(ValueError, match="pass_through"):
-            pass_through_example().simplify([0, 1, 2], pass_through="unary")
+        with pytest.raises(ValueError, match="non_coalescent"):
+            non_coalescent_example().simplify([0, 1, 2], non_coalescent="unary")
 
-    @pytest.mark.parametrize("pass_through", ["adjacent", "keep"])
+    @pytest.mark.parametrize("non_coalescent", ["adjacent", "keep"])
     @pytest.mark.parametrize("seed", range(4))
-    def test_invariants_random_tables(self, pass_through, seed):
+    def test_invariants_random_tables(self, non_coalescent, seed):
         gig = random_tables(seed, recombination=0.3).graph()
-        check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], pass_through=pass_through)
-        check_invariants(gig, some_nodes(gig, seed), pass_through=pass_through)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], non_coalescent=non_coalescent)
+        check_invariants(gig, some_nodes(gig, seed), non_coalescent=non_coalescent)
 
-    @pytest.mark.parametrize("pass_through", ["adjacent", "keep"])
+    @pytest.mark.parametrize("non_coalescent", ["adjacent", "keep"])
     @pytest.mark.parametrize("seed", range(1, 4))
-    def test_invariants_simulations(self, pass_through, seed):
+    def test_invariants_simulations(self, non_coalescent, seed):
         loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
         sim = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20)
         gig = sim.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=seed)
-        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], pass_through=pass_through)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], non_coalescent=non_coalescent)
         gig = DTWF_one_break_no_rec_inversions_slow_sim().run(
             num_diploids=6, seq_lens=[100, 50], gens=10, random_seed=seed
         )
-        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], pass_through=pass_through)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], non_coalescent=non_coalescent)
         gig = sim_single_origin(6, 40, duplication_rate=0.1, deletion_rate=0.03, mean_length=5, random_seed=seed)
-        check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], pass_through=pass_through)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], non_coalescent=non_coalescent)
 
-    @pytest.mark.parametrize("pass_through", ["adjacent", "keep"])
-    def test_with_horizon(self, pass_through):
+    @pytest.mark.parametrize("non_coalescent", ["adjacent", "keep"])
+    def test_with_horizon(self, non_coalescent):
         gig = founders_continued()
-        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], horizon=3, pass_through=pass_through)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], horizon=3, non_coalescent=non_coalescent)

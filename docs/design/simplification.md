@@ -80,7 +80,7 @@ ancestral node where two or more lineages of sample positions merge, either
 
 **Simplification keeps exactly the branch points**, together with the samples. Like _tskit_'s
 `simplify()`, it works region by region: a node is kept in the regions where it is a branch point,
-and bypassed (by composing iedges) where it is not, unless its pass-through regions are kept
+and bypassed (by composing iedges) where it is not, unless its non-coalescent regions are kept
 (see {ref}`sec_design_simplification_granularity`). A node that is a branch point nowhere is
 removed. The ends of lineages that never merge are also kept (as with _tskit_'s
 `keep_input_roots=True`): a GIG has no separate record of a genome's length, which is known
@@ -222,22 +222,25 @@ A generalisation of _tskit_'s simplify algorithm (Kelleher et al. 2018), which p
 
 (sec_design_simplification_granularity)=
 
-## Pass-through regions: whole nodes or regions of nodes
+## Non-coalescent regions: whole nodes or regions of nodes
 
 A node that is kept is a branch point of the position tree in some regions (where lineages
 split, or are copied). Elsewhere it may still be ancestral to the samples, but with lineages
-passing straight through it: call these its *pass-through regions*. The term is used rather than
-"unary", as a node can be kept because of a duplication as well as a coalescence, and the
-coalescent vocabulary ("all-", "part-" and "non-coalescent" nodes) doesn't cover duplications.
-_tskit_'s `simplify()` keeps a node only where it is coalescent, bypassing it in its pass-through
-regions (Kelleher et al. 2018), and so did giglib's, until the `pass_through` option.
+passing straight through it: call these its *non-coalescent regions*. A duplication counts as
+a coalescence here: two sample positions whose lineages merge in one position of the node
+coalesce there, even if they are in the same genome. So the coalescent vocabulary carries over to
+GIGs: a node kept in some regions and not others is *part-coalescent*, and its non-coalescent
+regions are where it is not a branch point. (A "pass-through" node usually means one with a
+single parent and child in the whole graph, which is a different thing, and "unary" is avoided
+for the same reason.) _tskit_'s `simplify()` keeps a node only where it is coalescent, bypassing
+it in its non-coalescent regions (Kelleher et al. 2018), and so did giglib's, until the `non_coalescent` option.
 
 Fritze et al. ([2025](https://doi.org/10.1093/genetics/iyaf198)) show that keeping a node in
-pass-through regions next to where it is coalescent, continuing the same path, gives fewer edges
+non-coalescent regions next to where it is coalescent, continuing the same path, gives fewer edges
 (an edge on each side of the node can then cover both regions, rather than a third edge bypassing
 it), and faster algorithms: their "extend haplotypes" algorithm cut the number of edges by nearly
 half, and the time to compute Tajima's D by 10 to 20%, in ARGs simulated with msprime. They
-distinguish these *adjacent* pass-through regions from *isolated* ones (called "trapped unary
+distinguish these *adjacent* non-coalescent regions from *isolated* ones (called "trapped unary
 spans" by Wong et al. 2024), which are not next to where the node is coalescent, so don't merge
 any edges, but are large: about half the total span of nodes in their simulations of 1,000
 samples at 50 Mb. In inferred ARGs, adjacent regions can only be inferred, by parsimony; in a
@@ -246,20 +249,20 @@ simulation they are known exactly, as every genome's inheritance is recorded.
 For a GIG, it seemed that longer iedges would also mean longer blocks of homology, and so fewer
 stabs to walk a chain when placing crossovers (about 70% of the blocks walked end where a
 lineage's iedge ends, rather than at a shift in coordinates, see
-{ref}`sec_design_finding_homology`). So {meth}`~giglib.Tables.simplify` has a `pass_through`
+{ref}`sec_design_finding_homology`). So {meth}`~giglib.Tables.simplify` has a `non_coalescent`
 option, applied to the nodes that are kept (nodes that are never a branch point are removed
 whatever the option):
 
-- `"remove"` (the default): bypass the node in all its pass-through regions, as before;
+- `"remove"` (the default): bypass the node in all its non-coalescent regions, as before;
 - `"adjacent"`: keep the node where a lineage passing through it continues from a region where
   the node keeps that lineage (the same lineage, so the same path through the node); this is the
   exact equivalent of extending haplotypes;
-- `"keep"`: keep the node in all its pass-through regions, isolated ones too.
+- `"keep"`: keep the node in all its non-coalescent regions, isolated ones too.
 
 All three keep the invariants of simplification (haplotypes and homology unchanged, and
 simplifying again changes nothing), which are tested for each.
 
-**Measured** (`evaluation/pass_through.py`: 50 generations forward from founders with an
+**Measured** (`evaluation/non_coalescent.py`: 50 generations forward from founders with an
 msprime-generated history, at 10 Mb, then simplified with each option, one run each). With 20 and
 50 diploids, `"adjacent"` kept 4% and 10% fewer iedges than `"remove"` (69,167 against 71,769,
 and 93,139 against 103,296), while `"keep"` kept 4% more and about the same (the isolated regions
@@ -273,7 +276,7 @@ to the shared node, so merging the iedges on one side of a kept node doesn't len
 bypassing iedge it replaces had the same span). So `"remove"` stays the default while placing
 crossovers dominates the cost of a simulation. `"adjacent"` gives smaller graphs (e.g. to store or
 analyse a result), and may pay for itself once tracing is cheaper per node (a compiled lineage, or
-the homology index, which skips pass-through nodes anyway).
+the homology index, which skips non-coalescent regions anyway).
 
 (sec_design_simplification_mutations)=
 
@@ -324,7 +327,7 @@ nodes, so that detection methods can be checked against them.
 
 - **Time and peak memory** of simplifying, against population size, number of generations,
   genome length, and the rates of recombination and of each kind of structural variant.
-- **Size of the output** (numbers of nodes and iedges), for each way of treating pass-through
+- **Size of the output** (numbers of nodes and iedges), for each way of treating non-coalescent
   regions (see {ref}`sec_design_simplification_granularity`).
 - **Cost of finding duplication nodes:** detecting the easy case only, tracking pairs of copies,
   and using flags set by the simulator.
