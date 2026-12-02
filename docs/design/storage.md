@@ -228,10 +228,11 @@ Extrapolated to 100,000 genomes, at equilibrium, finding homology would take of 
 0.1 s per meiosis, or hours per generation: about four orders of magnitude over the budget. The
 rest is about 200 µs per meiosis, mostly simplifying. So, in order:
 
-1. **Finding homology must not grow with the depth of the graph:** the homology index
-   ({ref}`sec_design_homology_index`) makes it a lookup. Placing crossovers by sampling
-   ({ref}`sec_design_recombination_sampling`) cuts the work per crossover, but on its own leaves
-   it growing with depth, as all of the other genome is traced.
+1. **Finding homology must not grow with the depth of the graph:** placing crossovers by sampling
+   ({ref}`sec_design_recombination_sampling`), and stabbing single positions from a guess
+   ({ref}`sec_design_finding_homology`), traces single lineages rather than whole genomes, so the
+   depth that matters is that of one lineage, which simplifying often keeps short. The homology
+   index ({ref}`sec_design_homology_index`), which would make it a lookup, is deferred.
 2. **Then a compiled core,** to bring the remaining constant costs (tens of microseconds per
    meiosis in Python, mostly simplifying) down to a few.
 

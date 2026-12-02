@@ -350,8 +350,8 @@ validating again. This relies on the sorting that both methods do by default: wi
 `sample_resolve(sort=False)`, the ordering flags are not set, so call {meth}`~giglib.Tables.sort`
 before running algorithms that need them.
 
-Locating homologous positions efficiently is also the purpose of the proposed "homology index"
-({issue}`140`; see {ref}`sec_design_homology_index`), which would need the same guarantees.
+Locating homologous positions efficiently is also the purpose of the "homology index" (deferred:
+{issue}`140`; see {ref}`sec_design_homology_index`), which would need the same guarantees.
 
 (sec_validation_other)=
 

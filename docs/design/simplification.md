@@ -394,8 +394,10 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
 Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
-{ref}`sec_design_simplification_scaling`). **Next:** the homology index, which measurements show is
-needed ({pr}`272`), and the options in {issue}`244`.
+{ref}`sec_design_simplification_scaling`). **Next:** the options in {issue}`244`. (The homology
+index, which measurements in {pr}`272` showed would be needed if homology were found by tracing
+whole genomes, is deferred, now that crossovers are placed by stabbing single positions: see
+{ref}`sec_design_homology_index`.)
 
 ## Open questions
 
