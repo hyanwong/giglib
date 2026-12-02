@@ -546,10 +546,10 @@ So it is a useful restricted test case:
 | Case | Homology between `u` and `v` | Effect |
 |---|---|---|
 | Microsatellites, centromeric repeats that change length | Many small shifts | Allelic chains stay long; crossovers are unaffected |
-| TE copies at different places | Short blocks, far off the diagonal | No crossovers between copies; gene conversion allowed |
+| TE copies at different places | Short blocks, far off the diagonal | No crossovers between copies, if `L` is longer than the longest copy (e.g. about 20 kb for LTR retrotransposons, see {ref}`sec_design_finding_homology`); gene conversion allowed |
 | Large segmental duplications | Long paralogous blocks | Non-allelic crossovers possible, if `L` allows them (e.g. at a lower rate) |
 | Copy-number variants (e.g. tandem copies) | A grid of parallel blocks; the allelic pairing of copies is ambiguous | Allelic crossovers through one pairing; unequal crossovers (other pairings) change copy number |
-| Heterozygous inversion | A reversed block | Breaks the chain; crossovers within it are excluded by requiring the same orientation as the allelic chain |
+| Heterozygous inversion | A reversed block | Breaks the chain if longer than `g` in either genome (otherwise the chain can continue past it); crossovers within it are excluded either way, by requiring the same orientation as the allelic chain |
 | Large heterozygous insertion or deletion | A step longer than `g` | Breaks the chain, so fewer crossovers nearby |
 | Different chromosome numbers (e.g. after a fusion) | One chromosome's chain continues on two chromosomes of the other | Crossovers within each part of the chain; the rule for linking blocks across chromosomes needs deciding |
 | A centromere (or other region where crossovers are suppressed) | Allelic chains through it, as elsewhere | Crossovers suppressed by an annotation inherited from the founders; gene conversion allowed |

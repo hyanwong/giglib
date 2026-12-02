@@ -218,10 +218,13 @@ def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap):
     """
     The next block along the chain from ``block``, to the right in ``u`` (``direction`` 1)
     or to the left (-1): the first block found within ``max_gap`` positions of its end in
-    ``u``, if it is colinear with it (not reversed, and after it in ``v`` too, within
-    ``max_gap``), otherwise None
+    ``u`` that is colinear with it (not reversed, and after it in ``v`` too, within
+    ``max_gap``), otherwise None. Blocks that aren't colinear with it (e.g. a paralogous
+    repeat unit, where ``u`` has more units than ``v``) are skipped, as part of the gap, as
+    the longest paths of :func:`allowed_crossovers` skip them
     """
-    for gap in range(max_gap + 1):
+    gap = 0
+    while gap <= max_gap:
         if direction == 1:
             x = block.u.right + gap
             guess = block.v.right + gap  # the same offset, as a guess
@@ -232,14 +235,14 @@ def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap):
             return None
         following = _block_at(tables, u, v, x, guess, v_length)
         if following is None:
+            gap += 1
             continue
-        if following.is_reversed:
-            return None
         if direction == 1:
             u_gap, v_gap = following.u.left - block.u.right, following.v.left - block.v.right
         else:
             u_gap, v_gap = block.u.left - following.u.right, block.v.left - following.v.right
-        if 0 <= u_gap <= max_gap and 0 <= v_gap <= max_gap:
+        if not following.is_reversed and 0 <= u_gap <= max_gap and 0 <= v_gap <= max_gap:
             return following
-        return None
+        # Skip past it (it contains x, so this moves on)
+        gap = following.u.right - block.u.right if direction == 1 else block.u.left - following.u.left
     return None

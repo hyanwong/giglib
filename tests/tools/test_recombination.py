@@ -97,6 +97,21 @@ class TestSampleCrossover:
         tables = two_samples([(0, 30, 0, 30)], [(0, 10, 0, 10), (10, 20, 20, 10), (20, 30, 20, 30)])
         assert sampled(tables, max_gap=10) == all_breaks(allowed(tables, max_gap=10))
 
+    def test_chain_across_a_paralogous_block(self, monkeypatch):
+        # u has an extra copy of the root's 0-2 after its 10th position (as when u has more
+        # repeat units than v): the copy's block isn't colinear with the blocks either side,
+        # so the chain skips it, as part of a gap of 2, and is 20 long. The breaks are found
+        # by walking the chain, without falling back to listing every allowed crossover
+        tables = two_samples([(0, 10, 0, 10), (10, 12, 0, 2), (12, 22, 10, 20)], [(0, 20, 0, 20)])
+        expected = all_breaks(allowed(tables, min_chain_length=20))
+        assert expected == {(x, x) for x in range(1, 10)} | {(x, x - 2) for x in range(13, 22)}
+
+        def no_fall_back(*args, **kwargs):
+            raise AssertionError("fell back to allowed_crossovers")
+
+        monkeypatch.setattr(recombination, "allowed_crossovers", no_fall_back)
+        assert sampled(tables, min_chain_length=20) == expected
+
     def test_chain_too_short(self):
         tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
         assert sampled(tables, min_chain_length=21) == {None}
