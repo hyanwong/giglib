@@ -136,7 +136,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         read-only mapping from its node ID to a list of ``(start, unit_length, num_units)``
         tuples, in order along the genome. Every genome has the same loci, in the same
         order (as crossovers are allelic), so the ``i``-th locus of each genome is the same
-        locus. This can be given to :meth:`run_from_graph`, to continue a simulation.
+        locus. To continue a simulation with :meth:`run_from_graph`, give it the loci of
+        the last generation (the founders must be at time 0), e.g.
+        ``{u: sim.loci[u] for u in gig.sample_nodes(time=0).ids}``; continuing doesn't
+        support a centromere yet.
         """
         return _LociView(self)
 
@@ -210,6 +213,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("There must be at least one founder (in loci)")
         if len({len(founder_loci) for founder_loci in loci.values()}) > 1:
             raise ValueError("Each founder must have the same microsatellites, in the same order")
+        if len({tuple(unit for _, unit, _ in founder_loci) for founder_loci in loci.values()}) > 1:
+            raise ValueError("Each microsatellite must have the same unit length in every founder")
         # The children are added below the founders, one generation at a time
         if any(gig.tables.nodes.time[u] != 0 for u in founders):
             raise ValueError("The founders must be at time 0")

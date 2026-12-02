@@ -285,7 +285,9 @@ def case_population_size(size):
     converting them to a GIG, each generation of the forward simulation (5 generations,
     continued with ``run_from_graph``, placing crossovers by sampling), and the same per
     meiosis, and simplifying the result with respect to its last generation. This is what
-    limits realistic population sizes (see #294).
+    limits realistic population sizes (see #294). As in ``genome_length``, each stage is timed
+    once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
+    the last; use ``--repeats`` for more measurements.
     """
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
     from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim

@@ -774,6 +774,15 @@ class TestMicrosatellitesBackward:
         with pytest.raises(ValueError, match="same microsatellites"):
             sim.run_from_graph(gig, loci, 1)
 
+    def test_continued_from_a_graph_needs_the_same_unit_lengths(self):
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
+        start, unit, num = loci[0][0]
+        loci[0] = [(start, unit + 1, num)] + loci[0][1:]
+        with pytest.raises(ValueError, match="same unit length"):
+            sim.run_from_graph(gig, loci, 1)
+
     def test_continued_from_a_graph_needs_founders_at_time_0(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
