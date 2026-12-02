@@ -341,13 +341,14 @@ genomes. The trees are the compressed form of the founders' variation (shared an
 each variant once), and they keep the founders' genealogy, and which homologues are closer. So
 the past should be kept, but not re-traced.
 
-**The idea:** a time `horizon`, given to `simplify`: lineages are traced from the samples up to
-the horizon, and no further. Nodes older than the horizon, their iedges and their mutations, are
-kept unchanged (renumbered, but copied as whole columns, which is as fast as copying arrays), and
-nodes at the horizon are kept whole (all their positions, whether or not they are ancestral to
-the samples), so that the iedges above them still fit. Below the horizon, the output is as it
-would be from a full simplification that kept the nodes at the horizon as samples. With no
-horizon (the default), simplification is as now.
+**The idea** (implemented in {pr}`325`, as the `horizon` argument of
+{meth}`~giglib.Tables.simplify`): lineages are traced from the samples up to the horizon, and no
+further. Nodes at or above the horizon (as old as it, or older), their iedges and their mutations,
+are kept unchanged (renumbered, but copied as whole columns, which is as fast as copying arrays),
+so they are kept whole (all their positions, whether or not they are ancestral to the samples),
+and the iedges above them still fit. Below the horizon, the output is as it would be from a full
+simplification that kept the nodes at or above the horizon as samples (which is tested). With no
+horizon (the default), simplification is as before.
 
 **Where to set it:** for a simulation started from msprime founders, at the founders, so that the
 msprime ancestry is never re-traced, and the cost of each simplification depends only on the
@@ -365,9 +366,16 @@ adopted, as the cost seemed mostly Python, which a compiled `simplify` ({issue}`
 But re-tracing an unchanged past is wasted work in any language, and with the past needed for
 homology, it can't be avoided by recapitation as in _tskit_, so it is worth having.
 
-**To measure:** in case `population_size`, `simplify` with the horizon at the founders against a
-full `simplify`, at 10 and 50 Mb; and how the cost of simplification then grows with the
-population size and the time between simplifications.
+**Measured** ({pr}`325`, case `population_size`, 50 Mb, medians of 3 runs): with the horizon at
+the founders, `simplify` takes 1.1, 1.4 and 2.0 s for 10, 30 and 100 diploids, against 13.5, 18.3
+and 26.2 s for a full `simplify` before (12 to 13 times faster). The rest is mostly work over whole
+tables (rebuilding indexes, and building the `Graph`), which grows with the size of the founders'
+ancestry, but is cheap per row. Keeping the founders' ancestry whole keeps up to 26% more iedges
+(727,000 against 577,000 for 10 diploids), and 1% for 100. Merging adjacent iedges
+({meth}`~giglib.tables.IEdgeTable.squash`) with whole columns, rather than row by row, also made
+a full `simplify` about 16% faster. Still to measure: how the cost grows with the time between
+simplifications, and how often a full simplification is worth it (which needs the forward
+simulators to simplify as they go).
 
 ### Checks of correctness
 

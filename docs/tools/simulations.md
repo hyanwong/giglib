@@ -54,6 +54,37 @@ population's real ancestry instead.
   :members:
 ```
 
+### Starting from a realistic population
+
+A forward simulation started from identical founders needs a long burn-in to reach realistic
+levels of variation. There are two ways to avoid it:
+
+1. **Simulate forward from identical founders, and add the past afterwards** (as is usual with
+   _tskit_, e.g. with SLiM): the founders are trivially homologous, as they share all their
+   coordinates, so their common ancestor can later be replaced by a genealogy simulated
+   backward with msprime (*recapitation*), and neutral variation, such as microsatellites and
+   small indels, can then be laid on the whole genealogy (e.g. with msprime, and with
+   {func}`~giglib.tools.simulation.indels_backward.add_indels`), and converted with
+   {func}`giglib.tools.indels.from_tree_sequence`. This is cheap, but it only works for
+   variation that doesn't affect the genealogy (crossovers mustn't fall within it, and it mustn't
+   change where they can happen), and laying indels this way needs the result to be colinear (a
+   tree sequence), so not after inversions, duplications or transpositions in the forward
+   simulation. The forward simulation never sees founders that differ, so this is no use for
+   testing how homology is found between genomes whose coordinates differ.
+2. **Start from founders simulated backward with msprime** (e.g. with `run_from_tree_sequence()`
+   in the {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`), with
+   their variation and ancestry: the forward simulation then places crossovers between genomes
+   whose coordinates differ, as in real populations. The founders' ancestry is needed throughout,
+   as it is what makes them homologous, so can't be added afterwards. But it doesn't change, so
+   there is no need to trace through it again at every simplification: simplify with a `horizon`
+   at the founders' time (see {meth}`~giglib.Tables.simplify`, and
+   {ref}`sec_design_simplification_horizon`), which keeps everything at or above it unchanged,
+   and only simplifies the generations simulated since. If the founders are at time 0, and the
+   forward generations at negative times, the horizon can simply be 0 throughout; otherwise it
+   moves back as the times of existing nodes are increased. As the founders' ancestry is then
+   never trimmed, simplify fully (without a horizon) at the end, and perhaps occasionally during
+   a long simulation, once many founders have no descendants left.
+
 ## Backward-time simulators
 
 Changes in the length of genomes, such as indels, don't affect where crossovers can happen
