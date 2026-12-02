@@ -3224,23 +3224,43 @@ class Tables:
         )
         if position < 0:
             raise ValueError("position must be non-negative")
-        identity = PositionMap(1, 0)
-        start_chromosome = chromosome
-        span, to_node = (0, math.inf), identity
-        steps = [LineageStep(u, position, chromosome, NULL, Segment(*span, start_chromosome), to_node)]
-        while (ie_id := self.iedges.id_for_child_at(u, position, chromosome=chromosome)) != NULL:
+        return self._lineage(u, position, chromosome)
+
+    def _lineage(self, u, position, chromosome, cache=None):
+        """
+        As :meth:`lineage` (without its checks). With a ``cache`` (a dict mapping a genome
+        and chromosome to the lineage last traced from it, which this updates), the steps
+        of the last lineage from ``u`` whose spans contain ``position`` are reused: every
+        iedge up to them contains it too, so only the rest of the lineage is traced
+        """
+        steps = []
+        if cache is not None:
+            for step in cache.get((u, chromosome), ()):
+                if not step.span.left <= position < step.span.right:
+                    break
+                steps.append(step._replace(position=step.to_node.position(position)))
+        if not steps:
+            identity = PositionMap(1, 0)
+            steps = [LineageStep(u, position, chromosome, NULL, Segment(0, math.inf, chromosome), identity)]
+        node, x, node_chromosome, _, span, to_node = steps[-1]
+        span = (span.left, span.right)
+        while (ie_id := self.iedges.id_for_child_at(node, x, chromosome=node_chromosome)) != NULL:
             ie = self.iedges[ie_id]
             # The part of the traced genome that goes through this iedge too
             ends = to_node.inverse().interval(ie.child_left, ie.child_right)
             span = (max(span[0], min(ends)), min(span[1], max(ends)))
             to_parent = PositionMap.from_iedge(ie)
             to_node = to_node.then(to_parent)
-            position = to_parent.position(position)
-            u, chromosome = ie.parent, ie.parent_chromosome
-            steps.append(LineageStep(u, position, chromosome, ie_id, Segment(*span, start_chromosome), to_node))
+            x = to_parent.position(x)
+            node, node_chromosome = ie.parent, ie.parent_chromosome
+            steps.append(LineageStep(node, x, node_chromosome, ie_id, Segment(*span, chromosome), to_node))
+        if cache is not None:
+            cache[(u, chromosome)] = steps
         return steps
 
-    def find_homology_block(self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20):
+    def find_homology_block(
+        self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20, cache=None
+    ):
         """
         Find a block of homology between genomes ``u`` and ``v`` that contains a single
         ``position`` of ``u``: the stretch around it that reaches a common ancestor of
@@ -3273,12 +3293,27 @@ class Tables:
         :param int v_chromosome: The chromosome of ``v`` (default 0)
         :param int max_steps: The most guesses to try, when searching from a guess
             (default 20)
+        :param dict cache: A dict in which to keep the last lineage traced from each
+            genome, to reuse the part of it that a later call shares (e.g. when walking
+            along a chain of blocks between the same genomes): pass the same dict to the
+            calls, and an empty one to begin with. The results are the same, but only the
+            part of each lineage that differs is traced. If None (default), every lineage
+            is traced in full
         :return: The block, or None if no homologue is found
         :rtype: Homology
         """
         if u == v and u_chromosome == v_chromosome:
             raise ValueError("u and v must be different genomes, or different chromosomes of one genome")
-        x_path = self.lineage(u, position, chromosome=u_chromosome)
+        self._require_iedge_flags(
+            ValidFlags.IEDGES_FOR_TRACING
+            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "find_homology_block()",
+            validated_rows=True,
+        )
+        if position < 0:
+            raise ValueError("position must be non-negative")
+        x_path = self._lineage(u, position, u_chromosome, cache)
         x_steps = {(step.node, step.chromosome): step for step in x_path}
         if guess is None:
             records = self.find_homology(
@@ -3293,7 +3328,7 @@ class Tables:
             if len(records) == 0:
                 return None
             h = min(records, key=lambda h: (h.v.chromosome, h.map.position(position)))
-            y_path = self.lineage(v, h.map.position(position), chromosome=h.v.chromosome)
+            y_path = self._lineage(v, h.map.position(position), h.v.chromosome, cache)
             y_step = next(s for s in y_path if (s.node, s.chromosome) == (h.mrca, h.mrca_segment.chromosome))
             return self._lineages_block(x_steps[(h.mrca, h.mrca_segment.chromosome)], y_step)
 
@@ -3305,7 +3340,7 @@ class Tables:
         y = guess
         for _ in range(max_steps):
             seen.add(y)
-            y_path = self.lineage(v, y, chromosome=v_chromosome)
+            y_path = self._lineage(v, y, v_chromosome, cache)
             shared = next((step for step in y_path if (step.node, step.chromosome) in x_steps), None)
             if shared is None:
                 if len(x_path) == 1:
@@ -3330,7 +3365,7 @@ class Tables:
             homologue = shared.to_node.inverse().position(x_step.position)
             if shared.span.left <= homologue < shared.span.right:
                 if homologue != y:
-                    y_path = self.lineage(v, homologue, chromosome=v_chromosome)
+                    y_path = self._lineage(v, homologue, v_chromosome, cache)
                     shared = next(s for s in y_path if (s.node, s.chromosome) == (shared.node, shared.chromosome))
                 return self._lineages_block(x_step, shared)
             if homologue < 0 or homologue in seen:

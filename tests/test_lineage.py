@@ -169,3 +169,18 @@ class TestFindHomologyBlockSimulated:
             assert (h.mrca, h.map.position(x)) in {(r.mrca, r.map.position(x)) for r in closest}
             guess = x * gig.sequence_length(v) // gig.sequence_length(u)
             assert gig.find_homology_block(u, v, x, guess=guess) == h
+
+    @pytest.mark.parametrize("in_order", [True, False])
+    def test_cache(self, gig, in_order):
+        # Reusing the lineages traced by earlier searches (in order along u, as when walking
+        # along a chain, or in any order) gives the same blocks as tracing them in full
+        u, v = (int(s) for s in gig.sample_nodes().ids[:2])
+        positions = list(range(0, gig.sequence_length(u), 7))
+        if not in_order:
+            np.random.default_rng(1).shuffle(positions)
+        cache = {}
+        for x in positions:
+            guess = x * gig.sequence_length(v) // gig.sequence_length(u)
+            assert gig.find_homology_block(u, v, x, guess=guess, cache=cache) == gig.find_homology_block(
+                u, v, x, guess=guess
+            )
