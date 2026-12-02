@@ -815,6 +815,18 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         # (see Tables.validate)
         self._nodes_version = None
 
+    def _require_traceable(self, u):
+        """
+        Raise a ValueError unless the iedges of child ``u`` can be used to trace its
+        lineage (as in :meth:`id_for_child_at`)
+        """
+        self._require_flags_for_child(
+            u,
+            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
+            "then by left position, and non-overlapping",
+        )
+
     def _require_flags_for_child(self, u, flags, message):
         """
         Raise a ValueError unless the given flags hold for all the iedges of child
@@ -1098,12 +1110,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
             :ref:`validated rows<sec_validation_validated_rows>`, if they include all of
             ``u``'s iedges)
         """
-        self._require_flags_for_child(
-            u,
-            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
-            "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
-            "then by left position, and non-overlapping",
-        )
+        self._require_traceable(u)
         try:
             start, end = self._id_range_for_child[u][chromosome]
         except KeyError:
@@ -3239,6 +3246,11 @@ class Tables:
                 if not step.span.left <= position < step.span.right:
                     break
                 steps.append(step._replace(position=step.to_node.position(position)))
+            if self.iedges.num_validated < len(self.iedges):
+                # Rows added since may not be valid: check the nodes whose steps are reused,
+                # as tracing would (the last is checked when tracing continues from it)
+                for step in steps[:-1]:
+                    self.iedges._require_traceable(step.node)
         if not steps:
             identity = PositionMap(1, 0)
             steps = [LineageStep(u, position, chromosome, NULL, Segment(0, math.inf, chromosome), identity)]
@@ -3299,7 +3311,8 @@ class Tables:
             calls, and an empty one to begin with. The results are the same, but only the
             part of each lineage that differs is traced. The cache is emptied if existing
             rows of the tables have changed since it was last used (rows added since are
-            fine). If None (default), every lineage is traced in full
+            fine, and are checked for validity as without the cache). If None (default),
+            every lineage is traced in full
         :return: The block, or None if no homologue is found
         :rtype: Homology
         """
@@ -3319,7 +3332,8 @@ class Tables:
             # replaced (e.g. by simplifying, which renumbers nodes), or is that of other
             # tables, or if existing nodes have changed (as recorded for the mutations'
             # validity). Rows added since are fine: in valid tables, a new iedge can only add
-            # a parent where a lineage ended, and tracing continues from the last step reused.
+            # a parent where a lineage ended, and tracing continues from the last step reused
+            # (and rows that haven't been validated are checked as tracing would, see _lineage).
             # (Sorting can change the IDs of the iedges in reused steps, which blocks don't use.)
             version = (self.iedges._serial, self.nodes._version)
             if cache.get(None) != version:

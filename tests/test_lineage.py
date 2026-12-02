@@ -214,6 +214,19 @@ class TestFindHomologyBlockSimulated:
         assert found == block(tables, 5, guess=5)
         assert found.mrca == ancestor
 
+    def test_cache_after_adding_unvalidated_rows(self):
+        # An overlapping iedge is added above sample 1 without validating: a cached search
+        # mustn't use the steps through it, but raise, as a search without the cache does
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        cache = {}
+        block(tables, 5, guess=5, cache=cache)
+        other = tables.nodes.add_row(2)
+        tables.iedges.add_row(1, other, child_right=20)
+        with pytest.raises(ValueError, match="not been validated"):
+            block(tables, 5, guess=5)
+        with pytest.raises(ValueError, match="not been validated"):
+            block(tables, 5, guess=5, cache=cache)
+
     @pytest.mark.parametrize("in_order", [True, False])
     def test_cache(self, gig, in_order):
         # Reusing the lineages traced by earlier searches (in order along u, as when walking

@@ -90,6 +90,9 @@ subtle errors, so:
   discard it, if the rule for reusing it covers them: e.g. in valid tables, a new iedge can only
   add a parent where a lineage ended, and tracing continues from the last step reused, so a cache
   of lineages stays valid as a simulation adds rows;
+- don't let reuse skip the checks that recomputing would make (e.g. that the rows used have been
+  validated): repeat them for the reused part (if only when something may have changed, such as
+  when there are rows that haven't been validated), or make sure they can't have changed;
 - keep its scope explicit and short (e.g. a cache passed in by the caller, one per crossover), so
   that it can't outlive the tables it describes;
 - measure the gain, and record what still grows with the size of the data.
