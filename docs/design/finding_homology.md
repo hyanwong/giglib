@@ -170,6 +170,20 @@ elsewhere is unrelated, so its colinear chain is only about as long as the eleme
 pass this test, as they do when listing (both are long colinear chains): telling them apart needs
 other information (see {ref}`sec_design_homology`).
 
+**Choosing `min_chain_length`.** So it should be longer than the longest paralogous repeat in the
+genome, not just than the homology a crossover needs (a few hundred positions to about 1 kb): in
+genomes full of LTR retrotransposons, such as maize, copies are up to about 10 to 20 kb long, so
+`min_chain_length` would be about 20 kb or more, rather than the 1 kb used so far. (A rule needing
+colinear, allelic sequence on both sides of a break, rather than a total length, would express this
+more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
+more: the walk takes about one stab per block, so about `min_chain_length` divided by the length of
+a block, and blocks end wherever the coordinates of `u` and `v` shift (e.g. at a microsatellite that
+differs) or a lineage's iedge ends (at a recombination breakpoint). With blocks of about 2 kb, as
+measured so far, 20 kb would be about 10 stabs (about 1 ms) per accepted break, and 100 kb about 50
+(about 5 ms), with shorter blocks where genomes differ more. A longer chain also rejects more breaks
+where chains are broken by large insertions (e.g. TEs present in only one genome), which means more
+proposals, and more often the fall-back.
+
 **Differences from listing every allowed crossover:**
 
 - **Which homologue:** the stab finds *a* homologue along the chain the guess starts on, not
@@ -219,6 +233,13 @@ against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are abou
 - **The homology index, or caching by span across meioses,** if lineages get deep (e.g. in long
   simulations that aren't simplified often).
 - **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
+- **Cheaper long chains,** if `min_chain_length` is large: cross blocks with the same offset in one
+  step, by finding where the next shift or the end of a lineage's iedge is, rather than stabbing
+  each block (most blocks may end at recombination breakpoints, not at shifts); or stab only at the
+  ends of the chain (`min_chain_length / 2` either side of the break) and accept if both are
+  colinear with the break, with offsets differing by no more than the gaps allowed between them,
+  plus a few stabs in between to catch an inversion or a paralogous insertion. The second takes a
+  constant number of stabs, but can miss a short interruption between them.
 
 ## Experiments
 
@@ -230,6 +251,9 @@ against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are abou
    allowed by `allowed_crossovers` (1,600 crossovers).
 4. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
    allowed breaks, and how often searches give up (see above).
+5. **The cost of a longer chain** (to do): the time per crossover with `min_chain_length` of 1, 10
+   and 100 kb, and how many of the blocks walked end at recombination breakpoints rather than at
+   shifts, which says whether crossing same-offset blocks in one step is worth doing.
 
 **Simulations to test them on**, from what exists now to what would need building:
 
