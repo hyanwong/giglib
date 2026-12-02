@@ -26,7 +26,8 @@ def microsatellites_tree_sequence(
     result can be converted to a GIG with :func:`giglib.tools.indels.from_tree_sequence`
     (with ``microsatellites``), or continued forward in time with
     :meth:`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`.
-    Other sites (e.g. indels, as alleles with gaps) can be added to it first.
+    Other sites (e.g. indels, as alleles with gaps) can be added to it, e.g. small indels
+    with :func:`~giglib.tools.simulation.indels_backward.add_indels`.
 
     This needs msprime, which is not a requirement of giglib itself.
 

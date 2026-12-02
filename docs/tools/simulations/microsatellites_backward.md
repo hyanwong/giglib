@@ -76,7 +76,8 @@ given where each founder's microsatellites are (a GIG doesn't record them, but a
 see {attr}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.loci`).
 
 The tree sequence can have other indels too (as sites whose alleles have gaps, see
-{ref}`sec_tools_indels`). The conversion is {func}`giglib.tools.indels.from_tree_sequence`, with
+{ref}`sec_tools_indels`), e.g. small indels added with
+{func}`~giglib.tools.simulation.indels_backward.add_indels`. The conversion is {func}`giglib.tools.indels.from_tree_sequence`, with
 its `microsatellites` option, which can also be used directly, e.g. with msprime's other
 microsatellite mutation models (`msprime.TPM` or `msprime.EL2`).
 
