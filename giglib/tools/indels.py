@@ -399,7 +399,8 @@ def _from_alignment_tree_sequence(ts, expanded=None):
                     elif char != GAP and ancestral_char == GAP:
                         filled_gaps[u].append(position + j)
             if position in microsatellites:
-                unparented_units.extend(_unparented_units(tree, states, position, microsatellites[position]))
+                mutated = {sites.node[m] for m in sites.mutations[site]}
+                unparented_units.extend(_unparented_units(tree, states, mutated, position, microsatellites[position]))
 
     def num_gaps_before(u, coordinate):
         return (
@@ -518,21 +519,24 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     return tables.graph()
 
 
-def _unparented_units(tree, states, position, motif):
+def _unparented_units(tree, states, mutated, position, motif):
     """
     The repeat units of the microsatellite at reference coordinate ``position`` (with
     the given ``motif``) that have no parent, as ``(node, position, unit_coordinate)``,
-    given the state of each node in the tree: all the units of a root (that isn't
-    isolated), and the units that a node has beyond those of its parent (gained by
-    mutation). Repeats are written out before the gaps (see
-    :func:`_expand_microsatellites`), so a node's units are the first ones.
+    given the state of each node in the tree, and the nodes with a mutation at the site
+    (``mutated``): all the units of a root, and the units that a node has beyond those of
+    its parent (gained by mutation). An isolated node (with no parent or children in the
+    tree) is like a root if it has a mutation at the site, which gives its number of
+    repeats, but otherwise its state is unknown, so it has no units to connect. Repeats
+    are written out before the gaps (see :func:`_expand_microsatellites`), so a node's
+    units are the first ones.
     """
     unit = len(motif)
     result = []
     for u, state in states.items():
         parent = tree.parent(u)
-        if parent == tskit.NULL and tree.num_children(u) == 0:
-            continue  # isolated: its state is unknown
+        if parent == tskit.NULL and tree.num_children(u) == 0 and u not in mutated:
+            continue  # isolated, with no recorded state: unknown
         num_units = (len(state) - state.count(GAP)) // unit
         first = 0 if parent == tskit.NULL else (len(states[parent]) - states[parent].count(GAP)) // unit
         result.extend((u, position, position + k * unit) for k in range(first, num_units))

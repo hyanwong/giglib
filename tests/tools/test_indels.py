@@ -620,6 +620,28 @@ class TestMicrosatellites:
         assert {h.mrca for h in gained} == {len(gig.nodes) - 2}  # the repeat ancestor of AT
         assert {h.v.left for h in gained} == {5, 7}
 
+    @pytest.mark.parametrize("mutated", [True, False])
+    def test_isolated_sample(self, mutated):
+        # Sample 3 is isolated (with no edges): with a mutation at the microsatellite at 12
+        # (from 3 repeats to 2) it has 2 repeats of CAG, both from the repeat ancestor of CAG;
+        # without one, its state there is unknown, so it has none
+        tables = self.tree_sequence().dump_tables()
+        tables.edges.replace_with(tables.edges[tables.edges.child != 3])
+        if mutated:
+            site = next(i for i, site in enumerate(tables.sites) if site.position == 12)
+            tables.mutations.add_row(site=site, node=3, derived_state="2")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        cag_ancestor = len(gig.nodes) - 1
+        units = [ie for ie in gig.iedges if ie.child == 3 and ie.parent == cag_ancestor]
+        if mutated:
+            assert "CAGCAG" in gig.haplotype(3)
+            assert "CAGCAGCAG" not in gig.haplotype(3)
+            assert len(units) == 2
+        else:
+            assert "CAG" not in gig.haplotype(3)
+            assert units == []
+
     def test_unit_lengths(self):
         # Without motifs, the repeats are of unknown bases
         ts = self.tree_sequence()
