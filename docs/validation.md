@@ -53,7 +53,7 @@ that rely on it are to keep giving correct answers.
   {ref}`sec_validation_incremental`). Adding rows makes no checks (apart from refusing
   non-integer values).
 
-The flags currently only concern the iedges table, as that is where the important guarantees
+The flags concern the iedges and the mutations tables, as that is where the important guarantees
 are (see {ref}`sec_validation_other` for the other checks).
 
 ## The flags
@@ -77,10 +77,27 @@ Each flag records one guarantee about the iedges table:
 The first five define what a GIG *is*. The others define a canonical order of the iedges, which
 algorithms rely on for efficiency (e.g. to find the iedges above a node quickly).
 
+And each of these records one guarantee about the mutations table ({issue}`182`):
+
+| Flag | Guarantees | Needs node times? |
+|---|---|---|
+| `MUTATIONS_NODE_TIMES` | Each mutation's node exists, and a known time is finite and at least the time of its node | yes |
+| `MUTATIONS_PARENT_TIMES` | A known time is younger than the parent of its node at its position, if any (so it also needs the iedges) | yes |
+| `MUTATIONS_TIME_ORDERED` | Among the mutations at the same node, chromosome and position (a "stack"), those with known times are oldest first in table order, which says which came first | |
+| `MUTATIONS_POSITIONS` | Positions are non-negative | |
+| `MUTATIONS_FOR_NODE_ADJACENT` | The mutations above each node are next to each other in the table | |
+| `MUTATIONS_FOR_NODE_ORDER_CHR_ASC` | ... and ordered by chromosome | |
+| `MUTATIONS_FOR_NODE_ORDER_POS_ASC` | ... and then by position | |
+
+The last three ({data}`~giglib.ValidFlags.MUTATIONS_WITHIN_NODE_SORTED`), needed to find the
+mutations above a node (e.g. to decode alleles), are always up to date: the index of the mutations
+above each node records them as rows are added. There is no requirement on the order of the nodes
+in the mutations table.
+
 Some useful combinations are also defined, such as:
 
-- {data}`~giglib.ValidFlags.GIG` (the same as `IEDGES_ALL`): everything, as needed to create a
-  `Graph`.
+- {data}`~giglib.ValidFlags.GIG` (`IEDGES_ALL | MUTATIONS_ALL`): everything, as needed to create
+  a `Graph`.
 - {data}`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED`: the iedges for each child are adjacent,
   and ordered by chromosome and then position. Needed e.g. by
   {meth}`~giglib.tables.IEdgeTable.squash`.
@@ -111,7 +128,7 @@ from giglib import ValidFlags
 tables = gigl.Tables()
 parent = tables.nodes.add_row(1)
 child = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
-print(tables.iedges.flags == ValidFlags.GIG)  # an empty table satisfies everything
+print(tables.iedges.flags == ValidFlags.IEDGES_ALL)  # an empty table satisfies everything
 ```
 
 **Adding a row** makes no checks (apart from refusing non-integer values), so the table can no
@@ -127,7 +144,7 @@ all of them), setting the flag of each, and raising an error for the first that 
 
 ```{code-cell}
 tables.validate()
-print(tables.iedges.flags == ValidFlags.GIG)
+print(tables.iedges.flags == ValidFlags.IEDGES_ALL)
 
 tables.iedges.add_row(child, parent, child_left=50, child_right=150)  # overlaps the first
 try:
@@ -202,6 +219,12 @@ kind of requirement:
 Operations that reorder or change existing iedges, such as {meth}`~giglib.Tables.sort`,
 {meth}`~giglib.tables.IEdgeTable.squash` or {meth}`~giglib.tables.IEdgeTable.clear`, set the
 flags that they guarantee for all the rows.
+
+**Mutations** are validated in the same way, with one difference: as well as the node times,
+`MUTATIONS_PARENT_TIMES` depends on the *iedges*, as adding an iedge can give an existing
+mutation a younger parent. So the mutations record which iedges they were checked against, and if
+iedges have been added, or the iedge table replaced, since then, that requirement is checked again
+for all the mutations (by bisection of the iedges above each node, about 2 µs per mutation).
 
 **Adding nodes** doesn't break any requirement either: it doesn't change the times of existing
 nodes, or which node an existing ID refers to, and the node table has no order of its own. But
@@ -316,6 +339,11 @@ positions), with node times unchanged. An example is that parents are older than
 they keep any of these flags that the input had ({issue}`181`). Those that depend on node times
 are rechecked first if the node table has changed since they were checked.
 
+They also keep the mutation flags, as their output is valid by construction:
+`sample_resolve()` keeps mutations above the same nodes, whose parents are unchanged, and
+`simplify()` moves a mutation down to a descendant node, below the same parent or an older one.
+So a `Graph` made from their output needn't check the mutations again.
+
 So, given valid tables, they give valid tables, and algorithms such as
 {meth}`~giglib.Tables.find_homology` can be run straight after simplifying, without
 validating again. This relies on the sorting that both methods do by default: with
@@ -329,13 +357,9 @@ Locating homologous positions efficiently is also the purpose of the proposed "h
 
 ## Other checks
 
-Some properties have no flag yet, and are always checked when creating a `Graph`. Flags for
-mutations are planned ({issue}`182`):
-
-- The mutations refer to existing nodes, and are grouped by node and ordered by chromosome and
-  position (as after {meth}`~giglib.Tables.sort`). See {ref}`sec_design_mutations`.
-- Multi-character alleles that cannot be complemented are flagged with a warning, if the GIG has
-  inversions (see {ref}`sec_design_mutations`).
+One property has no flag, and is always checked when creating a `Graph`: multi-character alleles
+that cannot be complemented are flagged with a warning, if the GIG has inversions (see
+{ref}`sec_design_mutations`).
 
 (sec_validation_improvements)=
 
@@ -343,7 +367,9 @@ mutations are planned ({issue}`182`):
 
 - **Keeping flags through future table algorithms:** like `sample_resolve()` and `decapitate()`,
   node-removing simplification should keep the flags that its output satisfies by construction.
-- **More flags:** for mutations ({issue}`182`), e.g. that their times are valid and in order,
-  and that they are grouped and ordered by node. And perhaps an optional flag for code that never
-  creates insertions, requiring the iedges of each child to cover its chromosomes without gaps
-  (inserted material is allowed to have no parent: see {ref}`sec_design_insertions`).
+- **Rechecking fewer mutations when iedges are added:** only those above the children of the new
+  iedges can be given a younger parent, which the index of mutations by node could find, rather
+  than checking all the mutations again.
+- **More flags:** perhaps an optional flag for code that never creates insertions, requiring the
+  iedges of each child to cover its chromosomes without gaps (inserted material is allowed to have
+  no parent: see {ref}`sec_design_insertions`).

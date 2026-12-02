@@ -688,6 +688,16 @@ class TestSampleResolving:
         new_gig = gig.sample_resolve()  # Shouldn't make any changes
         assert gig.tables == new_gig.tables
 
+    def test_sample_resolve_keeps_mutation_flags(self):
+        # The mutations kept are above the same nodes, with the same parents, so their flags
+        # are kept rather than checked, and really hold
+        ts = msprime.sim_ancestry(5, sequence_length=100, recombination_rate=0.01, random_seed=1)
+        ts = msprime.sim_mutations(ts, rate=0.01, random_seed=1)
+        tables = gigl.Graph.from_tree_sequence(ts).dump_tables()
+        tables.sample_resolve()
+        assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
+        tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
+
     def test_sample_resolve_no_edges(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
@@ -1099,6 +1109,19 @@ class TestMutations:
         else:
             with pytest.raises(ValueError, match="not younger than the parent"):
                 tables.graph()
+
+    def test_one_invalid_among_many(self):
+        # Valid mutations on several nodes and positions (some above the root, with no
+        # parent), and one too old for its parent: the error names that one
+        tables = self.make_tables()
+        for node, time in ((0, 0.5), (1, 0.5), (3, 7)):
+            for position in range(0, 10, 2):
+                tables.mutations.add_row(node, position, "A", time=time)
+        tables.mutations.add_row(1, 3, "C", time=1.5)  # node 1's parent at 3 is node 2 (time 1)
+        tables.sort()
+        bad = next(i for i, m in enumerate(tables.mutations) if m.derived_state == "C")
+        with pytest.raises(ValueError, match=f"Mutation {bad} has time 1.5, which is not younger than the parent"):
+            tables.graph()
 
     def test_time_equal_to_parent_invalid(self):
         tables = self.make_tables()

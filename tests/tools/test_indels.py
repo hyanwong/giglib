@@ -595,10 +595,59 @@ class TestMicrosatellites:
                 assert gig.haplotype(u)[start : start + unit_length * num_units] == motif * num_units
             assert gig.sequence_length(u) == 20 - 2 + sum(unit * n for _, unit, n in sample_loci)
 
+    def test_repeat_ancestors(self):
+        # An extra node at time +inf for each microsatellite, in order, with one unit
+        gig = indels.from_tree_sequence(self.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        at, cag = len(gig.nodes) - 2, len(gig.nodes) - 1
+        assert gig.nodes[at].time == gig.nodes[cag].time == np.inf
+        assert gig.haplotype(at) == "AT"
+        assert gig.haplotype(cag) == "CAG"
+        assert gig.nodes[at].metadata == {"microsatellite": {"position": 5, "motif": "AT", "unit_length": 2}}
+        assert gig.nodes[cag].metadata == {"microsatellite": {"position": 12, "motif": "CAG", "unit_length": 3}}
+
+    def test_repeats_are_homologous(self):
+        # Sample 0 has 4 repeats of AT at 5, where sample 1 has 2: the 2 it gained are
+        # copies of the same unit, so every position of its repeats has a homologue in
+        # sample 1, as do those of the repeats of CAG (3 in each, so with no gaps)
+        gig = indels.from_tree_sequence(self.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        homology = gig.find_homology(0, 1, mode="closest_homologues_of_u")
+        found = {x for h in homology for x in range(h.u.left, h.u.right)}
+        assert set(range(5, 13)) <= found  # AT x 4
+        assert set(range(19, 28)) <= found  # CAG x 3
+        # The gained repeats' closest homologues are sample 1's repeats, through the unit
+        # ancestor
+        gained = [h for h in homology if 9 <= h.u.left < 13]
+        assert {h.mrca for h in gained} == {len(gig.nodes) - 2}  # the repeat ancestor of AT
+        assert {h.v.left for h in gained} == {5, 7}
+
+    @pytest.mark.parametrize("mutated", [True, False])
+    def test_isolated_sample(self, mutated):
+        # Sample 3 is isolated (with no edges): with a mutation at the microsatellite at 12
+        # (from 3 repeats to 2) it has 2 repeats of CAG, both from the repeat ancestor of CAG;
+        # without one, its state there is unknown, so it has none
+        tables = self.tree_sequence().dump_tables()
+        tables.edges.replace_with(tables.edges[tables.edges.child != 3])
+        if mutated:
+            site = next(i for i, site in enumerate(tables.sites) if site.position == 12)
+            tables.mutations.add_row(site=site, node=3, derived_state="2")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence(), microsatellites={5: "AT", 12: "CAG"})
+        cag_ancestor = len(gig.nodes) - 1
+        units = [ie for ie in gig.iedges if ie.child == 3 and ie.parent == cag_ancestor]
+        if mutated:
+            assert "CAGCAG" in gig.haplotype(3)
+            assert "CAGCAGCAG" not in gig.haplotype(3)
+            assert len(units) == 2
+        else:
+            assert "CAG" not in gig.haplotype(3)
+            assert units == []
+
     def test_unit_lengths(self):
         # Without motifs, the repeats are of unknown bases
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: 2, 12: 3})
+        assert gig.haplotype(len(gig.nodes) - 2) == "NN"
+        assert gig.haplotype(len(gig.nodes) - 1) == "NNN"
         assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
         _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: 2, 12: 3})
         assert loci == indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})[1]

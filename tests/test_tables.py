@@ -166,7 +166,7 @@ class TestCopy:
 
     def test_iedges_flags_in_equality(self, trivial_gig):
         tables = trivial_gig.tables
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         tables_copy = tables.copy()
         assert tables_copy.iedges == tables.iedges
         tables_copy.iedges.flags = ValidFlags.NONE
@@ -301,7 +301,7 @@ class TestIEdgeTable:
         tables.iedges.add_row(1, 0, child_right=10)
         tables.iedges.add_row(1, 0, child_left=10, child_right=15, parent_left=5, parent_right=0)
         tables.validate()
-        assert tables.iedges.has_all_bitflags(ValidFlags.GIG)
+        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_ALL)
         assert list(tables.iedges.parent_left) == [0, 5]
         assert list(tables.iedges.parent_right) == [10, 0]
 
@@ -352,27 +352,27 @@ class TestIEdgeTable:
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         tables.iedges.add_row(0, 1, child_right=1)
-        assert tables.iedges.flags != ValidFlags.GIG
+        assert tables.iedges.flags != ValidFlags.IEDGES_ALL
 
     def test_validate_after_add_row(self):
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         tables.iedges.add_row(1, 0, child_right=1)
         assert tables.iedges.flags == 0
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         # Make a valid addition but simply assume that it's valid
         tables.iedges.add_row(1, 0, child_left=1, child_right=2)
-        tables.iedges.set_bitflag(ValidFlags.GIG)
-        assert tables.iedges.flags == ValidFlags.GIG
+        tables.iedges.set_bitflag(ValidFlags.IEDGES_ALL)
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
 
     def test_child_iterator(self, all_sv_types_2re_gig):
         tables = all_sv_types_2re_gig.tables
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         seen = set()
         for ie_row in tables.iedges:
             if ie_row.child not in seen:
@@ -421,10 +421,10 @@ class TestIEdgeTable:
     def test_clear(self, trivial_gig):
         tables = trivial_gig.tables.copy()
         tables.iedges.add_row(0, 4, child_left=10, child_right=20)
-        assert tables.iedges.flags != ValidFlags.GIG
+        assert tables.iedges.flags != ValidFlags.IEDGES_ALL
         assert len(tables.iedges) > 0
         tables.iedges.clear()
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         assert len(tables.iedges) == 0
         assert len(tables.iedges.ids_for_child(0)) == 0
 
@@ -632,7 +632,7 @@ class TestIedgesAddRow:
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.GIG  # an empty table is valid
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL  # an empty table is valid
         tables.iedges.add_row(1, 0, child_right=1)
         assert tables.iedges.flags == 0
         tables.validate(ValidFlags.IEDGES_INTERVALS)
@@ -645,7 +645,7 @@ class TestFromTreeSequenceFlags:
         tables = gigl.Tables.from_tree_sequence(ts)
         assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FROM_TSKIT)
         # Integer coordinates are checked, and sorting gives the ordering flags
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
 
 
 class TestValidate:
@@ -660,7 +660,7 @@ class TestValidate:
         tables = self.valid_tables()
         assert tables.iedges.flags == 0
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         tables.graph()
 
     def test_subset(self):
@@ -672,7 +672,7 @@ class TestValidate:
         tables = gigl.Tables()
         tables.iedges.unset_bitflag(ValidFlags.IEDGES_ALL)
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
 
     def test_from_tree_sequence_rechecks(self):
         ts = msprime.sim_ancestry(5, sequence_length=100, recombination_rate=0.01, random_seed=1)
@@ -695,7 +695,7 @@ class TestValidate:
         tables.nodes.add_row(0)
         tables.iedges.add_row(1, 0, child_right=1)
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.GIG
+        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
         tables.nodes.clear()
         tables.nodes.add_row(0)
         tables.nodes.add_row(1)  # now the parent is younger than the child
@@ -1011,10 +1011,10 @@ class TestFlagsKeptByTableAlgorithms:
     @pytest.mark.parametrize("name", ["sample_resolve", "decapitate"])
     def test_valid_input_keeps_all_flags(self, name, all_sv_types_2re_gig):
         for tables in (self.ts_tables(), all_sv_types_2re_gig.tables.copy()):
-            assert tables.iedges.flags == ValidFlags.GIG
+            assert tables.iedges.flags == ValidFlags.IEDGES_ALL
             self.run(name, tables)
             assert len(tables.iedges) > 0
-            assert tables.iedges.flags == ValidFlags.GIG
+            assert tables.iedges.flags == ValidFlags.IEDGES_ALL
             tables.validate(recheck=True)  # the flags are correct
 
     def test_find_homology_after_sample_resolve(self):

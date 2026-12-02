@@ -627,7 +627,81 @@ class BaseExtraTable(BaseTable):
         return self._RowClass(*self._data[index].tolist(), *self._extra_data[index])
 
 
-class IEdgeTable(BaseTable):
+_iedge_table_serials = itertools.count()  # a new number for each iedge table (see IEdgeTable.clear)
+
+
+class _ValidityFlags:
+    """
+    The record of which validity flags hold for a table, shared by the tables that have
+    flags (iedges and mutations): the flags guaranteed for its first ``_num_validated``
+    rows (its validated rows), and so for the whole table once all its rows are validated.
+    A table can also have flags derived from its index (see ``_derived_flags``), which
+    always hold for all its rows.
+    """
+
+    def _derived_flags(self):
+        return ValidFlags.NONE
+
+    @property
+    def flags(self):
+        """
+        The :class:`~giglib.ValidFlags` guaranteed for the whole table (see
+        :ref:`sec_validation`). Adding a row removes the flags (other than any kept up to
+        date as rows are added), until :meth:`~giglib.Tables.validate` checks the new rows.
+        """
+        # Internally, _flags are guaranteed for the first _num_validated rows
+        return ValidFlags(self._flags if self._num_validated == len(self) else 0) | self._derived_flags()
+
+    @flags.setter
+    def flags(self, value):
+        self._flags = ValidFlags(value)
+        self._num_validated = len(self)
+
+    @property
+    def num_validated(self):
+        """
+        The number of :ref:`validated rows<sec_validation_validated_rows>`: the first
+        rows of the table, which were checked when :meth:`~giglib.Tables.validate` was
+        last called (or marked as valid with :meth:`set_bitflag`). Rows added since then
+        are not validated. Some methods, such as :meth:`~giglib.tables.IEdgeTable.ids_for_child`, only need the
+        rows they read to be validated.
+        """
+        return self._num_validated
+
+    def set_bitflag(self, flags):
+        """
+        Mark the given validity flags as guaranteed for the whole table, including any
+        rows added since it was last validated. The flags are trusted without being
+        checked, so this avoids the cost of checking (see :ref:`sec_validation_choosing`).
+        To check them instead, use :meth:`~giglib.Tables.validate`.
+
+        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        """
+        self.flags = self.flags | flags
+
+    def unset_bitflag(self, flags):
+        """
+        Mark the given validity flags as no longer guaranteed for this table.
+
+        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        """
+        self._flags &= ~flags
+
+    def has_all_bitflags(self, flags):
+        """
+        Check whether this table is guaranteed to satisfy *all* of the given validity
+        flags. For example,
+        ``iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_CHILD_ADJACENT | ValidFlags.IEDGES_INTERVALS)``
+        returns ``True`` only if both flags are set. Passing ``0`` (no flags) returns ``True``.
+
+        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        :return: ``True`` if every bit in ``flags`` is set for this table, otherwise ``False``
+        :rtype: bool
+        """
+        return (self.flags & flags) == flags
+
+
+class IEdgeTable(_ValidityFlags, BaseTable):
     """
     A table containing the iedges. This contains more complex logic than other
     GIG tables as we want to store and check various forms of
@@ -710,36 +784,14 @@ class IEdgeTable(BaseTable):
         # each of which is mapped to an IEdgeRange
         self._id_range_for_child = {}
         super().clear()
-        self.flags = ValidFlags.GIG  # an empty table satisfies all the requirements
+        self.flags = ValidFlags.IEDGES_ALL  # an empty table satisfies all the requirements
+        # A new serial number whenever the table is created or cleared, so that the
+        # mutations can tell whether the iedges they were checked against have been
+        # replaced (see Tables.validate)
+        self._serial = next(_iedge_table_serials)
         # The version of the node table that the node-time flags were checked against
         # (see Tables.validate)
         self._nodes_version = None
-
-    @property
-    def flags(self):
-        """
-        The :class:`~giglib.ValidFlags` guaranteed for the whole table (see
-        :ref:`sec_validation`). Adding a row removes all the flags, until
-        :meth:`~giglib.Tables.validate` checks the new rows.
-        """
-        # Internally, _flags are guaranteed for the first _num_validated rows
-        return ValidFlags(self._flags if self._num_validated == len(self) else 0)
-
-    @flags.setter
-    def flags(self, value):
-        self._flags = ValidFlags(value)
-        self._num_validated = len(self)
-
-    @property
-    def num_validated(self):
-        """
-        The number of :ref:`validated rows<sec_validation_validated_rows>`: the first
-        rows of the table, which were checked when :meth:`~giglib.Tables.validate` was
-        last called (or marked as valid with :meth:`set_bitflag`). Rows added since then
-        are not validated. Some methods, such as :meth:`ids_for_child`, only need the
-        rows they read to be validated.
-        """
-        return self._num_validated
 
     def _require_flags_for_child(self, u, flags, message):
         """
@@ -762,38 +814,6 @@ class IEdgeTable(BaseTable):
         if self._id_range_for_child != other._id_range_for_child:
             return False
         return super().__eq__(other)
-
-    def set_bitflag(self, flags):
-        """
-        Mark the given validity flags as guaranteed for the whole table, including any
-        rows added since it was last validated. The flags are trusted without being
-        checked, so this avoids the cost of checking (see :ref:`sec_validation_choosing`).
-        To check them instead, use :meth:`~giglib.Tables.validate`.
-
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
-        """
-        self.flags = self.flags | flags
-
-    def unset_bitflag(self, flags):
-        """
-        Mark the given validity flags as no longer guaranteed for this table.
-
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
-        """
-        self._flags &= ~flags
-
-    def has_all_bitflags(self, flags):
-        """
-        Check whether this table is guaranteed to satisfy *all* of the given validity
-        flags. For example,
-        ``iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_CHILD_ADJACENT | ValidFlags.IEDGES_INTERVALS)``
-        returns ``True`` only if both flags are set. Passing ``0`` (no flags) returns ``True``.
-
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
-        :return: ``True`` if every bit in ``flags`` is set for this table, otherwise ``False``
-        :rtype: bool
-        """
-        return (self.flags & flags) == flags
 
     def _increment_id_range_for_child(self, child, child_chromosome, rownum):
         # Update internal data structures
@@ -1307,7 +1327,7 @@ class IndividualTable(BaseExtraTable):
         return self.add_row(**{k: v for k, v in self.to_dict(obj).items() if k in self._RowClass._fields})
 
 
-class MutationTable(BaseExtraTable):
+class MutationTable(_ValidityFlags, BaseExtraTable):
     """
     A table of mutations. Each mutation lies above a node, at a single position in
     that node's own coordinates (there is no sites table). See
@@ -1326,6 +1346,19 @@ class MutationTable(BaseExtraTable):
     def __init__(self, initial_size=None):
         super().__init__(initial_size=initial_size)
         self._reset_index()
+        self._reset_flags()
+
+    def _reset_flags(self):
+        self.flags = ValidFlags.MUTATIONS_ALL & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED  # (none to check)
+        # What the flags that depend on other tables were checked against: the version of
+        # the node table, and the iedge table's serial number and number of rows (as adding
+        # iedges can give a mutation a younger parent). See Tables.validate.
+        self._nodes_version = None
+        self._iedges_seen = None
+
+    def _derived_flags(self):
+        # The order of the mutations is recorded by the index, as rows are added
+        return ValidFlags.MUTATIONS_WITHIN_NODE_SORTED if self._node_ranges_valid else ValidFlags.NONE
 
     def _reset_index(self):
         # As for the iedges table, maintain an index of {node: {chromosome: [start, end]}}
@@ -1418,10 +1451,13 @@ class MutationTable(BaseExtraTable):
     def clear(self):
         super().clear()
         self._reset_index()
+        self._reset_flags()
 
     def copy(self):
         copy = super().copy()
         copy._rebuild_index()
+        copy._flags, copy._num_validated = self._flags, self._num_validated
+        copy._nodes_version, copy._iedges_seen = self._nodes_version, self._iedges_seen
         return copy
 
     def __eq__(self, other):
@@ -1441,14 +1477,19 @@ class MutationTable(BaseExtraTable):
 
     def _subset(self, ids):
         """
-        Replace the rows of the table with the rows with the given IDs, in that order
+        Replace the rows of the table with the rows with the given IDs, in that order,
+        which must keep the order of the mutations in each stack (at the same node,
+        chromosome and position), e.g. by sorting stably, or by removing some rows. The
+        flags that held for the whole table still hold (with the same node times).
         """
         self._check_not_frozen()
+        flags = self.flags
         ids = np.asarray(ids, dtype=np.int64)
         self._datastore[0 : len(ids)] = self._data[ids]  # indexing makes a copy
         self._data = self._datastore[0 : len(ids)]
         self._extra_data = [self._extra_data[i] for i in ids]
         self._rebuild_index()
+        self._flags, self._num_validated = flags, len(ids)
 
     def ids_for_node(self, u, *, chromosome=None):
         """
@@ -1601,6 +1642,12 @@ class Tables:
         # checked against this node table also hold for the copy
         if self.iedges._nodes_version == self.nodes._version:
             copy.iedges._nodes_version = copy.nodes._version
+        # Likewise for the mutations, which were also checked against the iedges
+        mutations = self.mutations
+        if mutations._nodes_version == self.nodes._version:
+            copy.mutations._nodes_version = copy.nodes._version
+        if mutations._iedges_seen == (self.iedges._serial, len(self.iedges)):
+            copy.mutations._iedges_seen = (copy.iedges._serial, len(copy.iedges))
         copy.time_units = self.time_units
         copy.allele_complements = dict(self.allele_complements)
         return copy
@@ -1739,6 +1786,8 @@ class Tables:
         """
         if flags is None:
             flags = ValidFlags.GIG
+        mutation_flags = ValidFlags(flags & ValidFlags.MUTATIONS_ALL)
+        flags = ValidFlags(flags & ValidFlags.IEDGES_ALL)
         iedges = self.iedges
         num_rows = len(iedges)
         self._recheck_node_flags(flags)
@@ -1755,10 +1804,184 @@ class Tables:
         if start == num_rows:
             new = (new[0] | known, *new[1:])
         current = (iedges._flags, iedges._num_validated, iedges._nodes_version)
-        if current != new:
-            if self._frozen and current[:2] == new[:2]:
-                return  # only the node table version would change, which needn't be recorded
+        if current != new and not (self._frozen and current[:2] == new[:2]):
+            # (for frozen tables, only the node table version can differ, which needn't be
+            # recorded: their node table can't change)
             iedges._flags, iedges._num_validated, iedges._nodes_version = new  # (fails if frozen)
+        if mutation_flags:
+            self._validate_mutations(mutation_flags, recheck=recheck)
+
+    def _current_mutation_flags(self):
+        """
+        The mutation flags (other than those of their order, which are always up to date)
+        that hold for the whole table, and are still current: those that depend on the
+        node times or the iedges are only current if these haven't changed since they were
+        checked
+        """
+        mutations = self.mutations
+        flags = mutations.flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        if mutations._nodes_version != self.nodes._version:
+            flags &= ~ValidFlags.MUTATIONS_COMBO_NODE_TABLE
+        if mutations._iedges_seen != (self.iedges._serial, len(self.iedges)):
+            flags &= ~ValidFlags.MUTATIONS_PARENT_TIMES
+        return flags
+
+    def _validate_mutations(self, flags, *, recheck=False):
+        """
+        The mutations part of :meth:`validate`: as for the iedges, incremental, except that
+        the flags that depend on the node times, or on the iedges (a mutation can be given a
+        younger parent by adding iedges), are checked for all the rows if these have changed
+        since they were checked
+        """
+        mutations = self.mutations
+        # Their order is recorded by the index as rows are added, so only needs checking
+        self._check_mutations(flags & ValidFlags.MUTATIONS_WITHIN_NODE_SORTED)
+        flags &= ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        num_rows = len(mutations)
+        start = mutations._num_validated
+        known = mutations._flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        if mutations._nodes_version != self.nodes._version:
+            known &= ~ValidFlags.MUTATIONS_COMBO_NODE_TABLE
+        if mutations._iedges_seen != (self.iedges._serial, len(self.iedges)):
+            known &= ~ValidFlags.MUTATIONS_PARENT_TIMES
+        if recheck:
+            self._check_mutations(flags)
+        else:
+            self._check_mutations(flags & ~known)  # all rows
+            self._check_mutations(flags & known, start=start)  # only the new rows
+        if self._frozen:
+            return  # (the checks are all that's needed: frozen tables can't change)
+        new_flags = flags | known if start == num_rows else flags
+        mutations._flags, mutations._num_validated = ValidFlags(new_flags), num_rows
+        mutations._nodes_version = self.nodes._version
+        mutations._iedges_seen = (self.iedges._serial, len(self.iedges))
+
+    def _keep_mutation_flags(self, flags):
+        """
+        Set the given mutation flags (e.g. those kept by a table algorithm) for the whole
+        table, as checked against the current node table and iedges
+        """
+        mutations = self.mutations
+        mutations._flags, mutations._num_validated = ValidFlags(flags), len(mutations)
+        mutations._nodes_version = self.nodes._version
+        mutations._iedges_seen = (self.iedges._serial, len(self.iedges))
+
+    def _check_mutations(self, flags, start=0, stop=None):
+        """
+        Raise a ValueError if the rows of the mutations table from ``start`` onwards (up to,
+        but not including, ``stop``, if given) do not satisfy each of the requirements in
+        ``flags``, given that the earlier rows do. This is the only implementation of the
+        validity rules for mutations. Checks are made on whole columns.
+        """
+        mutations = self.mutations
+        if flags & ValidFlags.MUTATIONS_WITHIN_NODE_SORTED and not mutations._node_ranges_valid:
+            raise ValueError(
+                "Mutations are not in the required order (grouped by node, then by chromosome and "
+                "position): call tables.sort() first"
+            )
+        stop = len(mutations) if stop is None else stop
+        if start >= stop or not flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED:
+            return
+        node, position, time = mutations.node[start:stop], mutations.position[start:stop], mutations.time[start:stop]
+        known = ~is_unknown_time(time)
+        node_time = self.nodes.time
+        if flags & ValidFlags.MUTATIONS_POSITIONS and np.any(position < 0):
+            raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
+        if flags & ValidFlags.MUTATIONS_NODE_TIMES:
+            missing = (node < 0) | (node >= len(self.nodes))
+            if np.any(missing):
+                raise ValueError(
+                    f"Mutations {start + np.flatnonzero(missing)} refer to nodes that are not in the node table"
+                )
+            if not np.all(np.isfinite(time[known])):
+                bad = start + np.flatnonzero(known & ~np.isfinite(time))
+                raise ValueError(f"Mutations {bad} have times that are neither finite nor UNKNOWN_TIME")
+            too_young = known & (time < node_time[node])
+            if np.any(too_young):
+                i = np.argmax(too_young)
+                raise ValueError(
+                    f"Mutation {start + i} has time {time[i]}, younger than its node ({node_time[node[i]]})"
+                )
+        if flags & ValidFlags.MUTATIONS_TIME_ORDERED:
+            self._check_mutation_time_order(start, stop)
+        if flags & ValidFlags.MUTATIONS_PARENT_TIMES:
+            self._check_mutation_parent_times(start, stop)
+
+    def _check_mutation_time_order(self, start, stop):
+        """
+        Check that, in each stack (mutations at the same node, chromosome and position),
+        known times are oldest first, for the stacks of the rows from ``start`` to ``stop``
+        """
+        mutations = self.mutations
+        if mutations._node_ranges_valid:
+            # Each stack is a run of rows: include the rows of the first one before start
+            first = (mutations.node[start], mutations.chromosome[start], mutations.position[start])
+            while (
+                start > 0
+                and (
+                    mutations.node[start - 1],
+                    mutations.chromosome[start - 1],
+                    mutations.position[start - 1],
+                )
+                == first
+            ):
+                start -= 1
+            ids = np.arange(start, stop)
+        else:
+            # Gather the rows of the stacks of the new rows (all the rows of their nodes),
+            # keeping their order in the table: a new row can only break its own stack
+            ids = np.flatnonzero(np.isin(mutations.node, mutations.node[start:stop]))
+            ids = ids[np.lexsort((ids, mutations.position[ids], mutations.chromosome[ids], mutations.node[ids]))]
+        ids = ids[~is_unknown_time(mutations.time[ids])]
+        node, chromosome = mutations.node[ids], mutations.chromosome[ids]
+        position, time = mutations.position[ids], mutations.time[ids]
+        same_stack = (node[1:] == node[:-1]) & (chromosome[1:] == chromosome[:-1]) & (position[1:] == position[:-1])
+        out_of_order = same_stack & (time[1:] > time[:-1])
+        if np.any(out_of_order):
+            i = ids[1 + np.argmax(out_of_order)]
+            raise ValueError(
+                f"Mutation {i} has time {mutations.time[i]}, older than a previous mutation at the same "
+                "node and position: mutations at the same position must be in time order"
+            )
+
+    def _check_mutation_parent_times(self, start, stop):
+        """
+        Check that each mutation from ``start`` to ``stop`` with a known time is younger
+        than the parent of its node at its position, if any. The iedges above the mutations
+        in each run on the same chromosome of a node are found together, by bisection of the
+        node's iedges, so this needs those to be sorted and non-overlapping.
+        """
+        self._require_iedge_flags(
+            ValidFlags.IEDGES_FOR_TRACING
+            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            "Checking the times of mutations against their parents",
+            validated_rows=True,
+        )
+        mutations, iedges, node_time = self.mutations, self.iedges, self.nodes.time
+        ids = start + np.flatnonzero(~is_unknown_time(mutations.time[start:stop]))
+        if len(ids) == 0:
+            return
+        node, chromosome = mutations.node[ids], mutations.chromosome[ids]
+        position, time = mutations.position[ids], mutations.time[ids]
+        same_node = (node[1:] == node[:-1]) & (chromosome[1:] == chromosome[:-1])
+        run_starts = np.flatnonzero(np.concatenate(([True], ~same_node))).tolist()
+        for first, end in zip(run_starts, [*run_starts[1:], len(ids)]):
+            above = iedges.ids_for_child(int(node[first]), chromosome=int(chromosome[first]))
+            if len(above) == 0:
+                continue
+            positions = position[first:end]
+            j = np.searchsorted(iedges.child_left[above], positions, side="right") - 1
+            covered = (j >= 0) & (positions < iedges.child_right[above[np.maximum(j, 0)]])
+            parent_time = node_time[iedges.parent[above[j[covered]]]]
+            too_old = time[first:end][covered] >= parent_time
+            if np.any(too_old):
+                k = np.argmax(too_old)
+                i = ids[first + np.flatnonzero(covered)[k]]
+                raise ValueError(
+                    f"Mutation {i} has time {mutations.time[i]}, which is not younger than the parent "
+                    f"of node {mutations.node[i]} at that position (time {parent_time[k]})"
+                )
 
     def _recheck_node_flags(self, flags):
         """
@@ -2275,6 +2498,9 @@ class Tables:
         #    squash adjacent edges together. It should therefore preserve
         #    "recombination diamonds". This could be useful for some applications,
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "sample_resolve()")
+        # The mutations kept stay above the same nodes, with the same parents (as the
+        # iedges are only trimmed), so their flags still hold
+        kept_mutation_flags = self._current_mutation_flags()
 
         stack = {c: collections.defaultdict(list) for c in reversed(np.argsort(self.nodes.time))}
         old_iedges = self.iedges
@@ -2327,6 +2553,7 @@ class Tables:
         if sort:
             self.sort()
         self._keep_iedge_flags(kept_flags)
+        self._keep_mutation_flags(kept_mutation_flags)
 
     def _remove_non_ancestral_mutations(self, ancestral_regions):
         """
@@ -2386,6 +2613,11 @@ class Tables:
         :rtype: numpy.ndarray
         """
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
+        # A mutation moved down to a node below its own is at least as old as that node,
+        # and still younger than its parent there (the next kept ancestor, as old as its
+        # original parent, or older), and moved mutations are added oldest first, so the
+        # mutations' flags still hold
+        kept_mutation_flags = self._current_mutation_flags()
         if samples is None:
             samples = self.sample_nodes()
         old_nodes, old_iedges, old_mutations = self.nodes, self.iedges, self.mutations
@@ -2571,6 +2803,7 @@ class Tables:
         self.nodes, self.iedges, self.mutations = nodes, iedges, mutations
         self.sort()
         self.iedges.squash()
+        self._keep_mutation_flags(kept_mutation_flags)
         self.validate()
         return node_map
 
