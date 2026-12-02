@@ -156,8 +156,9 @@ only the homology near a proposed break, rather than listing every allowed cross
    block is found by stabbing just past the end of the last (trying up to `max_gap` positions to
    cross a gap), with the last block's offset as the guess, so usually in one step. It must be
    colinear with the last: the same orientation, after it in both genomes, with gaps of at most
-   `max_gap` in each. Accept the break once the blocks cover `min_chain_length` positions, and
-   reject it if the chain ends first.
+   `max_gap` in each. A block that isn't (e.g. a paralogous repeat unit, where `u` has more units
+   of a microsatellite than `v`) is skipped, as part of the gap. Accept the break once the blocks
+   cover `min_chain_length` positions, and reject it if the chain ends first.
 4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
    crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
    when most of `u` is excluded).
@@ -176,13 +177,26 @@ genomes full of LTR retrotransposons, such as maize, copies are up to about 10 t
 `min_chain_length` would be about 20 kb or more, rather than the 1 kb used so far. (A rule needing
 colinear, allelic sequence on both sides of a break, rather than a total length, would express this
 more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
-more: the walk takes about one stab per block, so about `min_chain_length` divided by the length of
-a block, and blocks end wherever the coordinates of `u` and `v` shift (e.g. at a microsatellite that
-differs) or a lineage's iedge ends (at a recombination breakpoint). With blocks of about 2 kb, as
-measured so far, 20 kb would be about 10 stabs (about 1 ms) per accepted break, and 100 kb about 50
-(about 5 ms), with shorter blocks where genomes differ more. A longer chain also rejects more breaks
-where chains are broken by large insertions (e.g. TEs present in only one genome), which means more
-proposals, and more often the fall-back.
+more: the walk takes one stab per block (and more to cross gaps), and blocks end wherever the
+coordinates of `u` and `v` shift (e.g. at a microsatellite that differs) or a lineage's iedge ends
+(at a recombination breakpoint), so it grows in proportion to `min_chain_length`. Measured at 10 Mb
+(10 diploids from msprime, a microsatellite every 2 kb, `evaluation/chain_length.py`), the blocks
+walked are about 1 kb long, about 70% of them ending at a recombination breakpoint rather than a
+shift, and a crossover takes:
+
+| `min_chain_length` | Stabs | Time |
+|---|---|---|
+| 1 kb | 1.4 | 0.26 ms |
+| 10 kb | 16 | 2.5 ms |
+| 20 kb | 33 | 4.8 ms |
+| 100 kb | 180 | 26 ms |
+
+with almost every proposed break accepted (1.02 proposals per crossover). Before {pr}`324`, the walk
+ended at the first block that wasn't colinear, usually a paralogous repeat unit within a
+microsatellite, so long chains were rarely found: 20 kb took 3.4 proposals per crossover, and 100 kb
+took 47, falling back to listing in 31% of crossovers (0.4 s each). A longer chain still rejects
+more breaks where chains are broken by large insertions (e.g. TEs present in only one genome),
+which means more proposals, and more often the fall-back.
 
 **Differences from listing every allowed crossover:**
 
@@ -197,6 +211,10 @@ proposals, and more often the fall-back.
   as greedy chains could ({issue}`313`).
 - **Several offsets** at one break (a region with several copies in `v`) give the one found from the
   guess, rather than any of them.
+- **The walk is greedy:** it takes the first colinear block it finds. If that is a paralogous copy
+  that happens to be colinear with the last block (e.g. an extra repeat unit of `u` lined up with
+  the end of `v`'s units), and the allelic block beyond it is not colinear with it, the chain ends,
+  where the longest path would have skipped the copy instead.
 
 **When a search fails, and the limits used.** Two limits are not principled: a search from a guess
 gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
@@ -219,8 +237,8 @@ a row, so doesn't correct it. Two things to do:
    fails because a search gave up, which should be about never.
 
 **Cost** ({pr}`314`, {pr}`319`): about 1 ms per meiosis at 50 Mb, whatever the population size,
-against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are about 2 kb, so with
-`min_chain_length` of 1,000 most breaks are accepted from the first block, with no walk.
+against about 2.4 s when listing; a stab costs about 0.1 ms, so with `min_chain_length` of 1,000
+a break takes about 1.4 stabs (see above for longer chains).
 
 **Faster still,** roughly in order of payoff:
 
@@ -235,7 +253,8 @@ against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are abou
 - **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
 - **Cheaper long chains,** if `min_chain_length` is large: cross blocks with the same offset in one
   step, by finding where the next shift or the end of a lineage's iedge is, rather than stabbing
-  each block (most blocks may end at recombination breakpoints, not at shifts); or stab only at the
+  each block (about 70% of blocks end at recombination breakpoints, not at shifts, so this would
+  take about a third as many stabs); or stab only at the
   ends of the chain (`min_chain_length / 2` either side of the break) and accept if both are
   colinear with the break, with offsets differing by no more than the gaps allowed between them,
   plus a few stabs in between to catch an inversion or a paralogous insertion. The second takes a
@@ -251,9 +270,9 @@ against about 2.4 s when listing; a stab costs about 0.1 ms, and blocks are abou
    allowed by `allowed_crossovers` (1,600 crossovers).
 4. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
    allowed breaks, and how often searches give up (see above).
-5. **The cost of a longer chain** (to do): the time per crossover with `min_chain_length` of 1, 10
-   and 100 kb, and how many of the blocks walked end at recombination breakpoints rather than at
-   shifts, which says whether crossing same-offset blocks in one step is worth doing.
+5. **The cost of a longer chain** (done, {pr}`324`, `evaluation/chain_length.py`): in proportion to
+   `min_chain_length`, about 1.7 stabs per kb (see above); about 70% of the blocks walked end at
+   recombination breakpoints, so crossing same-offset blocks in one step would save most stabs.
 
 **Simulations to test them on**, from what exists now to what would need building:
 
