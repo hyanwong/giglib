@@ -827,6 +827,62 @@ CROSSOVER_PARAMS = {
 }
 
 
+def last_generation_haplotypes(sim, gig):
+    # The haplotypes of the last generation, in the order of the simulation's population
+    return [gig.haplotype(u) for nodes in sim.pop.values() for u in nodes]
+
+
+class TestSimplifyingAsItGoes:
+    """
+    The forward simulators can simplify every few generations (with a horizon at the
+    founders), and fully: this doesn't change the last generation, which, with the same
+    seed, is the same as without simplifying
+    """
+
+    def microsatellite_sim(self, **kwargs):
+        loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
+        return DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20, **kwargs)
+
+    @pytest.mark.parametrize(
+        "intervals", [{"simplify_interval": 3}, {"simplify_interval": 2, "full_simplify_interval": 5}]
+    )
+    def test_microsatellites(self, intervals):
+        plain = self.microsatellite_sim()
+        expected = last_generation_haplotypes(plain, plain.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1))
+        sim = self.microsatellite_sim(**intervals)
+        gig = sim.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == expected
+        # Only the ancestry of the last generation is kept, and it is the samples
+        assert [int(u) for u in gig.sample_nodes().ids] == list(range(10))
+        assert len(gig.nodes) < len(plain.tables.nodes)
+
+    def test_inversions(self):
+        plain = DTWF_one_break_no_rec_inversions_slow_sim()
+        expected = last_generation_haplotypes(plain, plain.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1))
+        sim = DTWF_one_break_no_rec_inversions_slow_sim(simplify_interval=2, full_simplify_interval=6)
+        gig = sim.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == expected
+
+    def test_continued_from_a_tree_sequence(self):
+        # The founders' ancestry (from msprime) is above the horizon, so is kept by the
+        # simplifications with a horizon, and trimmed by the full one at the end
+        backward = TestMicrosatellitesBackward()
+        ts = backward.tree_sequence()
+        loci = dict(backward.loci)
+        params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40}
+        plain = DTWF_microsatellite_sim([], **params)
+        expected = last_generation_haplotypes(plain, plain.run_from_tree_sequence(ts, loci, 6, random_seed=1))
+        sim = DTWF_microsatellite_sim([], simplify_interval=2, **params)
+        gig = sim.run_from_tree_sequence(ts, loci, 6, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == expected
+        assert sim.horizon == 6
+
+    @pytest.mark.parametrize("intervals", [{"simplify_interval": 0}, {"full_simplify_interval": 0}])
+    def test_bad_intervals(self, intervals):
+        with pytest.raises(ValueError, match="at least 1"):
+            self.microsatellite_sim(**intervals)
+
+
 class TestIndelsBackward:
     """
     Small indels laid on a genealogy simulated with msprime (see issue 216)

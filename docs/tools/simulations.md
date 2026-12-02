@@ -54,7 +54,9 @@ population's real ancestry instead.
   :members:
 ```
 
-### Starting from a realistic population
+(sec_tools_simulation_realistic_start)=
+
+### Starting from a realistic population, and simplifying
 
 A forward simulation started from identical founders needs a long burn-in to reach realistic
 levels of variation. There are two ways to avoid it, and a third starting point for testing:
@@ -76,23 +78,34 @@ levels of variation. There are two ways to avoid it, and a third starting point 
    their variation and ancestry: the forward simulation then places crossovers between genomes
    whose coordinates differ, as in real populations. The founders' ancestry is needed throughout,
    as it is what makes them homologous, so can't be added afterwards. But it doesn't change, so
-   there is no need to trace through it again at every simplification: simplify with a `horizon`
-   at the founders' time (see {meth}`~giglib.Tables.simplify`, and
+   there is no need to trace through it again at every simplification: use *restricted
+   simplification*, with a `horizon` at the founders' time (see {meth}`~giglib.Tables.simplify`, and
    {ref}`sec_design_simplification_horizon`), which keeps everything at or above it unchanged,
    and only simplifies the generations simulated since. If the founders are at time 0, and the
    forward generations at negative times, the horizon can simply be 0 throughout; otherwise it
    moves back as the times of existing nodes are increased. As the founders' ancestry is then
-   never trimmed, simplify fully (without a horizon) at the end, and perhaps occasionally during
-   a long simulation, once many founders have no descendants left. A full simplification costs
-   about as much as ten with a horizon (at 50 Mb), but there is little to trim until the
-   founders' lineages have been lost, which takes of the order of `N` generations for `N`
-   diploids, so full simplifications are probably best spaced in proportion to `N`, rather than
-   every few simplifications (this is still to be measured). Replacing the founders' ancestry
-   with a flat genealogy (each founder inheriting directly from a single root, with its own
-   variants as mutations) would be possible, but isn't worth it: with a horizon, the ancestry
-   costs little at each simplification, while a flat genealogy needs iedges for every variant
-   of every founder (about 25,000 per founder at 50 Mb, with a microsatellite every 2 kb), and
-   would make homology between founders unrealistically easy to find.
+   never trimmed, also simplify fully (without a horizon) from time to time, and at the end. The
+   forward simulators here do both, given `simplify_interval` (for restricted simplification, e.g.
+   every 10 to 20 generations, which hasn't been tuned) and `full_simplify_interval` (see
+   {class}`~giglib.tools.simulation.dtwf.DTWF_simulator`). Fairly often, it turns out: although
+   it takes of the order of `N` generations for `N` diploids to lose all but a few of the
+   founders' lineages, most are lost much sooner (the number of founders ancestral to a position
+   falls roughly as `4N / t` after `t` generations). In simulations from msprime founders
+   (`evaluation/horizon_schedule.py`), a full simplification would remove 22% of the founders'
+   ancestry after 10 generations, and 50% after 50, with 200 diploids at 1 Mb, and 73 to 89%
+   after 50 generations with 10 or 30 diploids at 10 Mb, while costing only 2 to 3 times as much
+   as one with a horizon with 200 diploids (0.5 to 0.7 s, against 0.2 to 0.3 s), and about 10
+   times with 10 or 30 (1.6 to 2.1 s, against 0.14 to 0.3 s). Removing it also makes each later
+   simplification cheaper. So simplify fully every 5 to 10 restricted simplifications (e.g. every
+   50 to 100 generations, with restricted simplification every 10), whatever `N`. (A rule that
+   adapts to the costs, simplifying fully once the restricted simplifications since the last
+   full one have cost as much as it did, would need no tuning, but would make the tables depend
+   on timings.) Replacing the founders' ancestry with a flat genealogy (each founder inheriting
+   directly from a single root, with its own variants as mutations) would be possible, but isn't
+   worth it: with restricted simplification, the ancestry costs little each time, while a flat
+   genealogy needs iedges for every variant of every founder (about 25,000 per founder at 50 Mb,
+   with a microsatellite every 2 kb), and would make homology between founders unrealistically
+   easy to find.
 3. **For testing the algorithms on hard cases,** at small scale, the
    {ref}`single-origin simulator <sec_tools_simulation_single_origin>`, in which every position
    is homologous to every other: the hardest case for finding homology, and for placing

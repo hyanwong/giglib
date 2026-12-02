@@ -53,7 +53,10 @@ print(len(gig.nodes), "nodes and", len(gig.iedges), "iedges")
 
 Since no coordinates are given to `tables.iedges.add_row(child, parent)`, each iedge covers
 position 0 only (as for the default sequence length of 1 in _msprime_). Every node is marked as a
-sample, so that all of them are kept.
+sample, so that all of them are kept. For simplicity, this example doesn't simplify the tables as
+it goes, which most forward simulations would want to do every few generations (see
+{meth}`~giglib.Tables.simplify`, and {ref}`sec_tools_simulation_realistic_start` for how the
+simulators in `giglib.tools` do it).
 
 Each position in a genome has at most one parent, so we can trace the lineage of a genome back
 through the generations by following the iedges above it:
