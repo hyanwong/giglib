@@ -281,7 +281,8 @@ def case_population_size(size):
     Seconds for each stage of a forward simulation of ``size`` diploids with genomes of
     50 Mb, with a microsatellite every 2 kb, starting from ``size`` diploid founders simulated
     backward with msprime (with Ne = 10^4, and the realistic rate of 10^-4 changes per
-    microsatellite per generation, both backward and forward): simulating the founders,
+    microsatellite per generation, both backward and forward), with small indels at 10^-9 per
+    position per generation (``add_indels``, with its default lengths): simulating the founders,
     converting them to a GIG, each generation of the forward simulation (5 generations,
     continued with ``run_from_graph``, placing crossovers by sampling), and the same per
     meiosis, and simplifying the result with respect to its last generation. This is what
@@ -289,6 +290,7 @@ def case_population_size(size):
     once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
     the last; use ``--repeats`` for more measurements.
     """
+    from giglib.tools.simulation.indels_backward import add_indels
     from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
     from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
@@ -308,7 +310,8 @@ def case_population_size(size):
         mutation_rate=1e-4,
         random_seed=1,
     )
-    counts = {"trees": ts.num_trees, "edges": ts.num_edges}
+    ts = add_indels(ts, 1e-9, microsatellites=microsatellites, random_seed=1)
+    counts = {"trees": ts.num_trees, "edges": ts.num_edges, "sites": ts.num_sites}
     yield {"variant": "msprime", "size": size, "value": time.perf_counter() - start, **counts}
 
     converter = DTWF_microsatellite_sim([], **params)
