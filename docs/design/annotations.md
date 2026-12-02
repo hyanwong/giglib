@@ -42,6 +42,31 @@ genomes inherit them through the iedges, as they inherit alleles.
   better found from alleles, which {class}`~giglib.Graph` can decode from mutations, or set by the
   simulator directly.
 
+## Microsatellites: annotated at their node of origin
+
+A microsatellite is a natural case. Its repeat units are copies of one another, so it can be
+annotated where the copying started: an interval of its *node of origin* (the interval of its first
+unit), and found in any genome as the positions that descend from that interval:
+
+- **A microsatellite with no recorded history**, e.g. one converted from msprime with
+  {func}`giglib.tools.indels.from_tree_sequence`, has a *microsatellite repeat ancestor*: a node at
+  time +inf whose genome is a single repeat unit, of which all its units are copies. Its metadata
+  says which microsatellite it is (its position in the original tree sequence, and its motif).
+- **A microsatellite that arises in a simulation** (*de novo*, e.g. by the expansion of a short
+  motif) has as its node of origin the genome in which it arose, and the annotated interval is that
+  of the motif there, which a simulator could record in the same way. The forward microsatellite
+  simulator doesn't model these yet.
+
+Either way, a genome's microsatellites are the positions that descend from the annotated interval
+of a node of origin: not all the positions homologous to it (the rest of a de novo origin's genome
+has homologues too, and so may the motif in genomes older than the microsatellite), but those whose
+lineages pass through that interval. So they could be found from the graph alone, by tracing,
+rather than having to be recorded alongside it (as
+the simulators do now, e.g. to continue a simulation from a GIG with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`).
+The annotation is on a node of origin, rather than on the anchors: unlike the anchors, it doesn't
+depend on which genomes the simulation started from.
+
 ## Annotations of positions, and of breaks
 
 Some annotations are of *positions* (e.g. whether a position is in a centromere, or its mutation
