@@ -284,7 +284,8 @@ def case_population_size(size):
     microsatellite per generation, both backward and forward): simulating the founders,
     converting them to a GIG, each generation of the forward simulation (5 generations,
     continued with ``run_from_graph``, placing crossovers by sampling), and the same per
-    meiosis, and simplifying the result with respect to its last generation. This is what
+    meiosis, and simplifying the result with respect to its last generation, both fully and with
+    a horizon at the founders (so that their ancestry isn't re-traced). This is what
     limits realistic population sizes (see #294). As in ``genome_length``, each stage is timed
     once per repeat, rather than with ``best_time``, as the stages are slow and each depends on
     the last; use ``--repeats`` for more measurements.
@@ -343,6 +344,17 @@ def case_population_size(size):
     simplified = gig.simplify(samples)
     yield {
         "variant": "simplify",
+        "size": size,
+        "value": time.perf_counter() - start,
+        "iedges_before": len(gig.iedges),
+        "iedges_after": len(simplified.iedges),
+        **counts,
+    }
+    # With a horizon at the founders, so that their msprime ancestry isn't re-traced
+    start = time.perf_counter()
+    simplified = gig.simplify(samples, horizon=generations)
+    yield {
+        "variant": "simplify_horizon",
         "size": size,
         "value": time.perf_counter() - start,
         "iedges_before": len(gig.iedges),

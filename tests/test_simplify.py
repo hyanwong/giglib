@@ -44,12 +44,12 @@ def length_from_ancestry(tables, u, chromosome):
     return max(ends, default=0)
 
 
-def check_invariants(gig, samples):
+def check_invariants(gig, samples, horizon=None):
     """
     The invariants of simplify() (see its docstring), for these samples of a GIG
     """
     tables = gig.tables.copy()
-    node_map = tables.simplify(samples)
+    node_map = tables.simplify(samples, horizon=horizon)
     # The mutation flags that simplify keeps (rather than checking them) really hold
     assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
     tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
@@ -66,7 +66,7 @@ def check_invariants(gig, samples):
     for mode in ["first_mrca", "closest_homologues", "all"]:
         check_homology_unchanged(gig.tables, tables, node_map, samples, mode)
     again = tables.copy()
-    again.simplify()
+    again.simplify(horizon=horizon)
     assert again == tables
 
 
@@ -378,3 +378,102 @@ class TestSimplify:
         gig = tables.graph()
         assert gig.sequence_length(0) == 10
         assert gig.haplotype(0) == haplotype
+
+
+def founders_continued(gens=3, seed=1):
+    """
+    A forward simulation of a few generations, from founders simulated with msprime (whose
+    ancestry is the past above the founders, at time ``gens``)
+    """
+    from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
+
+    loci = ((200, "AT"), (500, "CAG"), (800, "GATA"))
+    ts = microsatellites_tree_sequence(
+        5, 1000, loci, max_units=10, population_size=1e4, recombination_rate=1e-6, mutation_rate=1e-3, random_seed=seed
+    )
+    sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+    return sim.run_from_tree_sequence(ts, dict(loci), gens, random_seed=seed)
+
+
+def iedges_by_original_ids(tables, node_map):
+    """The iedges of simplified tables, with their nodes given by their original IDs"""
+    original = {int(new): old for old, new in enumerate(node_map) if new != gigl.NULL}
+    return {
+        (original[ie.child], original[ie.parent], ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
+        for ie in tables.iedges
+    }
+
+
+class TestHorizon:
+    """
+    Simplifying with a horizon: lineages are only traced back to it, and nodes at or
+    above it are kept unchanged
+    """
+
+    @pytest.mark.parametrize("seed", range(1, 4))
+    def test_invariants(self, seed):
+        gig = founders_continued(seed=seed)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes(time=0).ids], horizon=3)
+        check_invariants(gig, some_nodes(gig, seed), horizon=3)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_invariants_random_tables(self, seed):
+        gig = random_tables(seed, recombination=0.3).graph()
+        horizon = np.median(gig.tables.nodes.time)
+        check_invariants(gig, [int(u) for u in gig.sample_nodes().ids], horizon=horizon)
+
+    def test_past_unchanged(self):
+        # The founders' msprime ancestry (at or above time 3) is kept: every node, and every
+        # iedge between them
+        gig = founders_continued()
+        tables = gig.tables.copy()
+        node_map = tables.simplify(gig.sample_nodes(time=0).ids, horizon=3)
+        past = np.flatnonzero(gig.tables.nodes.time >= 3)
+        assert np.all(node_map[past] != gigl.NULL)
+        assert np.all(tables.nodes.time[node_map[past]] == gig.tables.nodes.time[past])
+        before = {
+            (ie.child, ie.parent, ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
+            for ie in gig.tables.iedges
+            if gig.tables.nodes.time[ie.child] >= 3
+        }
+        after = {iedge for iedge in iedges_by_original_ids(tables, node_map) if gig.tables.nodes.time[iedge[0]] >= 3}
+        assert after == before
+
+    def test_as_if_the_past_were_samples(self):
+        # Below the horizon, the result is that of a full simplification keeping the nodes
+        # at or above it as samples
+        gig = founders_continued()
+        samples = [int(u) for u in gig.sample_nodes(time=0).ids]
+        with_horizon = gig.tables.copy()
+        node_map = with_horizon.simplify(samples, horizon=3)
+        full = gig.tables.copy()
+        past = [int(u) for u in np.flatnonzero(gig.tables.nodes.time >= 3)]
+        full_node_map = full.simplify(samples + past)
+        times = gig.tables.nodes.time
+
+        def below(iedges):
+            return {iedge for iedge in iedges if times[iedge[0]] < 3}
+
+        assert below(iedges_by_original_ids(with_horizon, node_map)) == below(
+            iedges_by_original_ids(full, full_node_map)
+        )
+        assert len(below(iedges_by_original_ids(with_horizon, node_map))) > 0
+
+    def test_only_the_samples_are_flagged(self):
+        gig = founders_continued()
+        samples = [int(u) for u in gig.sample_nodes(time=0).ids]
+        simplified = gig.simplify(samples, horizon=3)
+        assert [int(u) for u in simplified.sample_nodes().ids] == list(range(len(samples)))
+
+    def test_horizon_above_every_node(self):
+        # (random tables have no nodes at time +inf, which would be at or above any horizon)
+        gig = random_tables(1, recombination=0.3).graph()
+        horizon = gig.tables.nodes.time.max() + 1
+        assert gig.simplify(horizon=horizon).tables == gig.simplify().tables
+
+    def test_horizon_below_every_node(self):
+        # Everything is in the past, so nothing is removed
+        gig = founders_continued()
+        simplified = gig.simplify(horizon=0)
+        assert len(simplified.nodes) == len(gig.nodes)
+        assert len(simplified.mutations) == len(gig.mutations)

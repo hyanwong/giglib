@@ -815,7 +815,7 @@ class Graph:
         new_tables.sample_resolve()
         return new_tables.graph()
 
-    def simplify(self, samples=None):
+    def simplify(self, samples=None, *, horizon=None):
         """
         Simplify a GIG, keeping only what is needed to describe the ancestry of the
         samples. This is identical to the :meth:`Tables.simplify` method (which describes
@@ -825,11 +825,14 @@ class Graph:
         :param list samples: The node IDs (or :class:`~giglib.graph.Node` objects) of the
             samples to simplify with respect to. If None (default), use the current
             sample nodes.
+        :param float horizon: The time back to which lineages are traced: nodes at least
+            this old are kept unchanged (see :meth:`Tables.simplify`). If None (default),
+            lineages are traced to the roots.
         :return: A new GIG object
         :rtype: Graph
         """
         new_tables = self.dump_tables()
-        new_tables.simplify(None if samples is None else [as_id(u) for u in samples])
+        new_tables.simplify(None if samples is None else [as_id(u) for u in samples], horizon=horizon)
         return new_tables.graph()
 
     def find_homology(
