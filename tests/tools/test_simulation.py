@@ -11,6 +11,7 @@ from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
+from tests.gigutil import homologous_positions
 
 INVERTED_CHILD_FLAG = 1 << 17
 
@@ -832,6 +833,18 @@ def last_generation_haplotypes(sim, gig):
     return [gig.haplotype(u) for nodes in sim.pop.values() for u in nodes]
 
 
+def last_generation_homology(sim, gig):
+    # The homology between the first genome of the last generation and each of the others,
+    # as homologous positions with the time of their MRCA (node times, unlike node IDs, are
+    # kept by simplifying), so that a wrong parent or a wrong remap would change it
+    genomes = [u for nodes in sim.pop.values() for u in nodes]
+    times = gig.tables.nodes.time
+    return [
+        {(x, y, times[mrca], z) for x, y, mrca, z in homologous_positions(gig.find_homology(genomes[0], v))}
+        for v in genomes[1:]
+    ]
+
+
 class TestSimplifyingAsItGoes:
     """
     The forward simulators can simplify every few generations (with a horizon at the
@@ -849,19 +862,24 @@ class TestSimplifyingAsItGoes:
     def test_microsatellites(self, intervals):
         plain = self.microsatellite_sim()
         expected = last_generation_haplotypes(plain, plain.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1))
+        plain_gig = plain.output_graph()
         sim = self.microsatellite_sim(**intervals)
         gig = sim.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1)
         assert last_generation_haplotypes(sim, gig) == expected
+        assert last_generation_homology(sim, gig) == last_generation_homology(plain, plain_gig)
         # Only the ancestry of the last generation is kept, and it is the samples
         assert [int(u) for u in gig.sample_nodes().ids] == list(range(10))
         assert len(gig.nodes) < len(plain.tables.nodes)
 
     def test_inversions(self):
+        # (without mutations, the haplotypes only show the genomes' lengths, so the homology
+        # is compared too)
         plain = DTWF_one_break_no_rec_inversions_slow_sim()
-        expected = last_generation_haplotypes(plain, plain.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1))
+        plain_gig = plain.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1)
         sim = DTWF_one_break_no_rec_inversions_slow_sim(simplify_interval=2, full_simplify_interval=6)
         gig = sim.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1)
-        assert last_generation_haplotypes(sim, gig) == expected
+        assert last_generation_haplotypes(sim, gig) == last_generation_haplotypes(plain, plain_gig)
+        assert last_generation_homology(sim, gig) == last_generation_homology(plain, plain_gig)
 
     def test_continued_from_a_tree_sequence(self):
         # The founders' ancestry (from msprime) is above the horizon, so is kept by the

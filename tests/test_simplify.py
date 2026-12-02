@@ -465,6 +465,25 @@ class TestHorizon:
         simplified = gig.simplify(samples, horizon=3)
         assert [int(u) for u in simplified.sample_nodes().ids] == list(range(len(samples)))
 
+    def test_history_iedges_not_merged(self):
+        # Node 1 (at the horizon) inherits from its parent through two touching iedges that
+        # could be merged: they are kept as they are
+        tables = gigl.Tables()
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # 0
+        tables.nodes.add_row(3)  # 1
+        tables.nodes.add_row(4)  # 2
+        tables.iedges.add_row(0, 1, child_right=10)
+        tables.iedges.add_row(1, 2, child_right=5)
+        tables.iedges.add_row(1, 2, child_left=5, child_right=10, parent_left=5, parent_right=10)
+        tables.sort()
+        tables.validate()
+        node_map = tables.simplify([0], horizon=3)
+        rows = [tables.iedges[i] for i in tables.iedges.ids_for_child(int(node_map[1]))]
+        assert [(ie.child_left, ie.child_right, ie.parent_left, ie.parent_right) for ie in rows] == [
+            (0, 5, 0, 5),
+            (5, 10, 5, 10),
+        ]
+
     def test_horizon_above_every_node(self):
         # (random tables have no nodes at time +inf, which would be at or above any horizon)
         gig = random_tables(1, recombination=0.3).graph()

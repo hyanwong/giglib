@@ -991,6 +991,13 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         chromosome and then position, e.g. as after :meth:`~giglib.Tables.sort`
         (i.e. the :data:`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED` flags).
         """
+        self._squash()
+
+    def _squash(self, mergeable=None):
+        """
+        As :meth:`squash`, but only merging the rows for which ``mergeable`` (a boolean
+        array, one value per row) is True, if given
+        """
         self._check_not_frozen()
         if not self.has_all_bitflags(ValidFlags.IEDGES_WITHIN_CHILD_SORTED):
             raise ValueError(
@@ -1000,8 +1007,10 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         data = self._data
         if len(data) == 0:
             return
-        # Whether each iedge continues the one before it (as whole columns, for speed)
-        is_inversion = (data["parent_right"] - data["parent_left"]) * (data["child_right"] - data["child_left"]) < 0
+        # Whether each iedge continues the one before it (as whole columns, for speed).
+        # Orientation is compared by sign, rather than by multiplying the spans, which could
+        # overflow for very large coordinates
+        is_inversion = (data["parent_right"] < data["parent_left"]) != (data["child_right"] < data["child_left"])
         continues = np.zeros(len(data), dtype=bool)
         continues[1:] = (
             (data["child"][1:] == data["child"][:-1])
@@ -1013,6 +1022,8 @@ class IEdgeTable(_ValidityFlags, BaseTable):
             & (data["child_left"][1:] == data["child_right"][:-1])
             & (data["parent_left"][1:] == data["parent_right"][:-1])
         )
+        if mergeable is not None:
+            continues[1:] &= mergeable[1:] & mergeable[:-1]
         if not np.any(continues):
             return
         # Each run of iedges that continue each other becomes its first iedge, extended
@@ -2902,7 +2913,12 @@ class Tables:
             mutations._append_rows(rows, [list(old_mutations._extra_data[i]) for i in ids.tolist()])
         self.nodes, self.iedges, self.mutations = nodes, iedges, mutations
         self.sort()
-        self.iedges.squash()
+        if horizon is None:
+            self.iedges.squash()
+        else:
+            # Only the iedges below the horizon are merged: those at or above it are kept as
+            # they were (node times are unchanged by simplifying)
+            self.iedges._squash(mergeable=self.nodes.time[self.iedges.child] < horizon)
         self._keep_mutation_flags(kept_mutation_flags)
         self.validate()
         return node_map

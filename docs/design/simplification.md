@@ -331,10 +331,11 @@ crossovers while the simulation runs. This is part of the general question of ho
    be replaced by a flat genealogy: a single root at +inf whose genome is the alignment, each
    founder inheriting the runs of it where it has no gap, with its own states as mutations.
 
-But a flat genealogy doesn't scale: each founder needs its own iedges wherever it differs from the
-root, about every 2 kb at 50 Mb with microsatellites, so about 25,000 per founder, or 500 million
-for 20,000 founders, against about a million for the msprime-generated history of a few hundred
-genomes. The trees are the compressed form of the founders' variation (shared ancestry records each
+But a flat genealogy doesn't scale: each founder needs its own iedges wherever its coordinates
+differ from the root's (at each indel or microsatellite where it differs; a SNP only needs a
+mutation), about every 2 kb at 50 Mb with microsatellites, so about 25,000 per founder, or 500
+million for 20,000 founders, against about a million for the msprime-generated history of a few
+hundred genomes (and each founder needs its own mutations for all its variants, SNPs included). The trees are the compressed form of the founders' variation (shared ancestry records each
 variant once), and they also keep the founders' genealogy, and which homologues are closer. So the
 history should be kept, but not re-traced.
 
