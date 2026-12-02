@@ -149,10 +149,13 @@ def sample_crossover(
     """
     # Each genome needs two positions to have a break between them
     if u_length > 1 and v_length > 1:
+        # The lineages last traced from u and v, so that each stab only traces the part of
+        # them that differs from the last (most, when walking along a chain)
+        lineages = {}
         for _ in range(max_tries):
             u_break = int(rng.integers(1, u_length))
             v_break = _allowed_break(
-                tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded
+                tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded, lineages
             )
             if v_break is not None:
                 return u_break, v_break
@@ -162,15 +165,17 @@ def sample_crossover(
     return random_crossover(allowed, rng)
 
 
-def _block_at(tables, u, v, x, guess, v_length):
+def _block_at(tables, u, v, x, guess, v_length, lineages):
     """
     The block of homology containing position ``x`` of ``u``, searched for from ``guess``
     (kept within ``v``), or None
     """
-    return tables.find_homology_block(u, v, x, guess=min(max(guess, 0), v_length - 1))
+    return tables.find_homology_block(u, v, x, guess=min(max(guess, 0), v_length - 1), cache=lineages)
 
 
-def _allowed_break(tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded):
+def _allowed_break(
+    tables, u, v, u_break, u_length, v_length, min_chain_length, max_gap, u_excluded, v_excluded, lineages
+):
     """
     If a crossover is allowed at ``u_break`` (between positions ``u_break - 1`` and
     ``u_break`` of ``u``), by the rules of :func:`sample_crossover`, the break in ``v``,
@@ -178,13 +183,13 @@ def _allowed_break(tables, u, v, u_break, u_length, v_length, min_chain_length, 
     """
     if intervals.contains(u_excluded, u_break - 1) or intervals.contains(u_excluded, u_break):
         return None
-    block = _block_at(tables, u, v, u_break, u_break * v_length // u_length, v_length)
+    block = _block_at(tables, u, v, u_break, u_break * v_length // u_length, v_length, lineages)
     if block is None or block.is_reversed:
         return None
     if block.u.left == u_break:
         # The break is at the start of the block: allowed if the previous block continues
         # with the same map (e.g. through a different ancestor)
-        before = _block_at(tables, u, v, u_break - 1, block.map.position(u_break) - 1, v_length)
+        before = _block_at(tables, u, v, u_break - 1, block.map.position(u_break) - 1, v_length, lineages)
         if before is None or before.map != block.map:
             return None
     v_break = block.map.position(u_break)
@@ -192,12 +197,12 @@ def _allowed_break(tables, u, v, u_break, u_length, v_length, min_chain_length, 
         return None
     if intervals.contains(v_excluded, v_break - 1) or intervals.contains(v_excluded, v_break):
         return None
-    if _chain_length(tables, u, v, block, u_length, v_length, min_chain_length, max_gap) < min_chain_length:
+    if _chain_length(tables, u, v, block, u_length, v_length, min_chain_length, max_gap, lineages) < min_chain_length:
         return None
     return v_break
 
 
-def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap):
+def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap, lineages):
     """
     The number of positions in the colinear blocks found by walking from ``block`` (which
     isn't reversed) in both directions, stopping once it is at least ``enough``
@@ -206,7 +211,7 @@ def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap):
     for direction in (1, -1):
         current = block
         while total < enough:
-            following = _next_block(tables, u, v, current, direction, u_length, v_length, max_gap)
+            following = _next_block(tables, u, v, current, direction, u_length, v_length, max_gap, lineages)
             if following is None:
                 break
             total += following.length
@@ -214,7 +219,7 @@ def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap):
     return total
 
 
-def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap):
+def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap, lineages):
     """
     The next block along the chain from ``block``, to the right in ``u`` (``direction`` 1)
     or to the left (-1): the first block found within ``max_gap`` positions of its end in
@@ -233,7 +238,7 @@ def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap):
             guess = block.v.left - 1 - gap
         if not 0 <= x < u_length:
             return None
-        following = _block_at(tables, u, v, x, guess, v_length)
+        following = _block_at(tables, u, v, x, guess, v_length, lineages)
         if following is None:
             gap += 1
             continue

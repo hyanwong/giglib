@@ -15,10 +15,21 @@ kernelspec:
 
 # The homology index
 
-**Status: Proposed.** Not implemented, but tried as experiments outside the library, whose
-results are below. Measurements show that something like it is needed for large simulations:
-finding homology by tracing grows with the depth of the graph, and would dominate (see
-{ref}`sec_design_storage_target`). Discussion: {issue}`140` (which also covers {issue}`210`).
+**Status: Deferred.** Proposed when crossovers were placed by finding the homology of whole
+genomes, which measurements showed would grow with the depth of the graph, and dominate large
+simulations. Since then, crossovers are placed by stabbing single positions, from a guess
+({ref}`sec_design_finding_homology`), which takes about a millisecond per meiosis at 50 Mb and
+traces only single lineages, which simplifying often keeps short. So it isn't needed for now. It
+was never built in the library, only tried as experiments outside it, whose results are below. It
+may be worth reviving:
+
+- to tell allelic from paralogous homology directly (e.g. between copies of a transposable
+  element), rather than relying on the length of chains of homology
+  ({ref}`sec_design_recombination`);
+- for analyses that need homology over whole genomes, or between many pairs of genomes;
+- if graphs stay deep (e.g. long simulations that aren't simplified).
+
+Discussion: {issue}`140` (which also covers {issue}`210`).
 Related: {ref}`sec_design_simplification` (which composes iedges in the same way),
 {ref}`sec_design_homology`, {ref}`sec_design_recombination`, {ref}`sec_design_storage` (cached
 indexes), {ref}`sec_design_mutations` (reference sequences).

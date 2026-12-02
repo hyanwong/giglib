@@ -295,7 +295,7 @@ plt.show()
 
 ## The homology index, as a cache
 
-Finding homology traces genomes up through the graph. {ref}`sec_design_homology_index`
+Finding homology traces genomes up through the graph. {ref}`sec_design_homology_index` (deferred)
 would be a cache that maps genomes directly to a few kept
 ancestors, so that blocks of homology, and homologous positions (e.g. to place crossovers), are
 found without tracing. It is optional: it must not change the answers, only how quickly they are

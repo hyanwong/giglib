@@ -378,10 +378,11 @@ crossovers while the simulation runs. This is part of the general question of ho
    be replaced by a flat genealogy: a single root at +inf whose genome is the alignment, each
    founder inheriting the runs of it where it has no gap, with its own states as mutations.
 
-But a flat genealogy doesn't scale: each founder needs its own iedges wherever it differs from the
-root, about every 2 kb at 50 Mb with microsatellites, so about 25,000 per founder, or 500 million
-for 20,000 founders, against about a million for the msprime-generated history of a few hundred
-genomes. The trees are the compressed form of the founders' variation (shared ancestry records each
+But a flat genealogy doesn't scale: each founder needs its own iedges wherever its coordinates
+differ from the root's (at each indel or microsatellite where it differs; a SNP only needs a
+mutation), about every 2 kb at 50 Mb with microsatellites, so about 25,000 per founder, or 500
+million for 20,000 founders, against about a million for the msprime-generated history of a few
+hundred genomes (and each founder needs its own mutations for all its variants, SNPs included). The trees are the compressed form of the founders' variation (shared ancestry records each
 variant once), and they also keep the founders' genealogy, and which homologues are closer. So the
 history should be kept, but not re-traced.
 
@@ -465,8 +466,10 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
 Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
-{ref}`sec_design_simplification_scaling`). **Next:** the homology index, which measurements show is
-needed ({pr}`272`), and the options in {issue}`244`.
+{ref}`sec_design_simplification_scaling`). **Next:** the options in {issue}`244`. (The homology
+index, which measurements in {pr}`272` showed would be needed if homology were found by tracing
+whole genomes, is deferred, now that crossovers are placed by stabbing single positions: see
+{ref}`sec_design_homology_index`.)
 
 ## Open questions
 

@@ -7,6 +7,7 @@ population, and simplifying" section of the simulations docs). The founders are 
 and the forward generations at negative times, so the horizon stays at 0.
 
 Usage: python evaluation/horizon_schedule.py NUM_DIPLOIDS GENERATIONS [LENGTH [FULL_EVERY]]
+(FULL_EVERY must be a positive multiple of 10)
 """
 
 import sys
@@ -23,6 +24,10 @@ num_diploids, generations = int(sys.argv[1]), int(sys.argv[2])
 length = int(sys.argv[3]) if len(sys.argv) > 3 else 10_000_000
 interval = 10
 full_every = int(sys.argv[4]) if len(sys.argv) > 4 else 50
+if full_every <= 0 or full_every % interval != 0:
+    raise ValueError(
+        f"FULL_EVERY must be a positive multiple of {interval}, the interval between restricted simplifications"
+    )
 microsatellites = {x: 1 + i % 4 for i, x in enumerate(range(1000, length, 2000))}
 ts = microsatellites_tree_sequence(
     num_diploids,

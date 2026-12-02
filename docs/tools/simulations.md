@@ -114,9 +114,9 @@ levels of variation. There are two ways to avoid it, and a third starting point 
    Replacing the history with a flat genealogy (each founder inheriting directly from a
    single root, with its own variants as mutations) would be possible, but isn't worth it: with
    restricted simplification, the history costs little each time, while a flat genealogy needs
-   iedges for every variant of every founder (about 25,000 per founder at 50 Mb, with a
-   microsatellite every 2 kb), and would make homology between founders unrealistically easy to
-   find.
+   iedges wherever a founder's coordinates differ from the root's, at every indel and
+   microsatellite where it differs (about 25,000 per founder at 50 Mb, with a microsatellite every
+   2 kb), and would make homology between founders unrealistically easy to find.
 3. **For testing the algorithms on hard cases,** at small scale, the
    {ref}`single-origin simulator <sec_tools_simulation_single_origin>`, in which every position
    is homologous to every other: the hardest case for finding homology, and for placing
