@@ -5,6 +5,7 @@ import pytest
 import tskit
 
 from giglib.tools import homology, indels
+from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
@@ -824,6 +825,83 @@ CROSSOVER_PARAMS = {
     "min_chain_length": 10,
     "max_gap": 5,
 }
+
+
+class TestIndelsBackward:
+    """
+    Small indels laid on a genealogy simulated with msprime (see issue 216)
+    """
+
+    loci = ((200, "AT"), (500, "CAG"), (800, "GATA"))
+
+    def genealogy(self):
+        import msprime
+
+        return msprime.sim_ancestry(
+            10, sequence_length=1000, population_size=1e4, recombination_rate=1e-6, random_seed=1
+        )
+
+    def new_sites(self, before, after):
+        old = {site.position for site in before.sites()}
+        return [site for site in after.sites() if site.position not in old]
+
+    def test_indel_sites(self):
+        ts = self.genealogy()
+        result = add_indels(ts, 1e-6, max_length=10, random_seed=1)
+        sites = self.new_sites(ts, result)
+        assert len(sites) > 10
+        breakpoints = list(ts.breakpoints())
+        previous_end = 0
+        for site in sites:
+            (mutation,) = site.mutations
+            num = len(site.ancestral_state)
+            assert 1 <= num <= 10
+            assert {site.ancestral_state, mutation.derived_state} == {"N" * num, "-" * num}
+            start, end = int(site.position), int(site.position) + num
+            assert start >= previous_end  # no overlaps
+            assert not any(start < b < end for b in breakpoints)  # within one tree
+            assert end <= ts.sequence_length
+            previous_end = end
+
+    def test_deletions_and_insertions(self):
+        ts = self.genealogy()
+        deletions = add_indels(ts, 1e-6, deletion_fraction=1, random_seed=1)
+        assert all(set(site.ancestral_state) == {"N"} for site in deletions.sites())
+        insertions = add_indels(ts, 1e-6, deletion_fraction=0, random_seed=1)
+        assert all(set(site.ancestral_state) == {"-"} for site in insertions.sites())
+
+    def test_no_indels(self):
+        ts = self.genealogy()
+        assert add_indels(ts, 0, random_seed=1).num_sites == 0
+
+    def test_reproducible(self):
+        ts = self.genealogy()
+        assert add_indels(ts, 1e-6, random_seed=3).tables == add_indels(ts, 1e-6, random_seed=3).tables
+
+    def test_converted_genomes(self):
+        # Each genome of the GIG is its alignment without the gaps
+        ts = add_indels(self.genealogy(), 1e-6, random_seed=1)
+        gig = indels.from_tree_sequence(ts)
+        for u, alignment in zip(ts.samples(), indels.alignments(ts)):
+            assert gig.haplotype(u) == alignment.replace("-", "")
+
+    def test_with_microsatellites(self):
+        # The microsatellites' sites are kept, and no indel overlaps them
+        ts = microsatellites_tree_sequence(
+            10, 1000, self.loci, max_units=10, population_size=1e4, recombination_rate=1e-6, mutation_rate=1e-3
+        )
+        result = add_indels(ts, 1e-6, random_seed=1)
+        for site in self.new_sites(ts, result):
+            assert not any(site.position <= p < site.position + len(site.ancestral_state) for p, _ in self.loci)
+        assert {p for p, _ in self.loci} <= {site.position for site in result.sites()}
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        continued = sim.run_from_tree_sequence(result, dict(self.loci), 3, random_seed=1)
+        assert len(continued.sample_nodes(time=0)) == 2 * ts.num_individuals
+
+    @pytest.mark.parametrize("params", [{"deletion_fraction": 1.5}, {"max_length": 0}])
+    def test_bad_parameters(self, params):
+        with pytest.raises(ValueError):
+            add_indels(self.genealogy(), 1e-6, **params)
 
 
 class TestSingleOrigin:
