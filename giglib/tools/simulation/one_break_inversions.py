@@ -47,6 +47,12 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
                     self.add_founder_iedges(u, chrom, L)
         return temp_pop
 
+    def _remap_nodes(self, node_map, current):
+        super()._remap_nodes(node_map, current)
+        if self.grand_mrca is not None:
+            new_id = int(node_map[self.grand_mrca])
+            self.grand_mrca = None if new_id == gigl.NULL else new_id
+
     def add_founder_iedges(self, u, chromosome, length):
         """
         Add the iedges by which founder ``u`` inherits a chromosome of the given length
@@ -111,9 +117,8 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
             seq_lens=seq_lens,
             node_flags=initial_node_flags,
         )
-        while gens > 0:
-            gens -= 1
-            self.new_population(gens, size=num_diploids[-gens - 1], node_flags=further_node_flags)
+        self.horizon, self._generations_done = gens, 0
+        self._run_generations(gens, num_diploids, node_flags=further_node_flags)
         return self.output_graph()
 
     def run_more(self, num_diploids, gens, random_seed=None):
@@ -128,9 +133,8 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         if isinstance(num_diploids, int):
             num_diploids = [num_diploids] * (gens)
         self.tables.change_times(gens)
-        while gens > 0:
-            gens -= 1
-            self.new_population(gens, size=num_diploids[-gens - 1])
+        self.horizon += gens
+        self._run_generations(gens, num_diploids)
         return self.output_graph()
 
     def find_comparable_points(self, tables, parent_nodes, parent_chroms):

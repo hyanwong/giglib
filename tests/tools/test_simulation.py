@@ -11,6 +11,7 @@ from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
+from tests.gigutil import homologous_positions
 
 INVERTED_CHILD_FLAG = 1 << 17
 
@@ -825,6 +826,79 @@ CROSSOVER_PARAMS = {
     "min_chain_length": 10,
     "max_gap": 5,
 }
+
+
+def last_generation_haplotypes(sim, gig):
+    # The haplotypes of the last generation, in the order of the simulation's population
+    return [gig.haplotype(u) for nodes in sim.pop.values() for u in nodes]
+
+
+def last_generation_homology(sim, gig):
+    # The homology between the first genome of the last generation and each of the others,
+    # as homologous positions with the time of their MRCA (node times, unlike node IDs, are
+    # kept by simplifying), so that a wrong parent or a wrong remap would change it
+    genomes = [u for nodes in sim.pop.values() for u in nodes]
+    times = gig.tables.nodes.time
+    return [
+        {(x, y, times[mrca], z) for x, y, mrca, z in homologous_positions(gig.find_homology(genomes[0], v))}
+        for v in genomes[1:]
+    ]
+
+
+class TestSimplifyingAsItGoes:
+    """
+    The forward simulators can simplify every few generations (with a horizon at the
+    founders), and fully: this doesn't change the last generation, which, with the same
+    seed, is the same as without simplifying
+    """
+
+    def microsatellite_sim(self, **kwargs):
+        loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
+        return DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20, **kwargs)
+
+    @pytest.mark.parametrize(
+        "intervals", [{"simplify_interval": 3}, {"simplify_interval": 2, "full_simplify_interval": 5}]
+    )
+    def test_microsatellites(self, intervals):
+        plain = self.microsatellite_sim()
+        expected = last_generation_haplotypes(plain, plain.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1))
+        plain_gig = plain.output_graph()
+        sim = self.microsatellite_sim(**intervals)
+        gig = sim.run(num_diploids=5, seq_lens=[200], gens=12, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == expected
+        assert last_generation_homology(sim, gig) == last_generation_homology(plain, plain_gig)
+        # Only the ancestry of the last generation is kept, and it is the samples
+        assert [int(u) for u in gig.sample_nodes().ids] == list(range(10))
+        assert len(gig.nodes) < len(plain.tables.nodes)
+
+    def test_inversions(self):
+        # (without mutations, the haplotypes only show the genomes' lengths, so the homology
+        # is compared too)
+        plain = DTWF_one_break_no_rec_inversions_slow_sim()
+        plain_gig = plain.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1)
+        sim = DTWF_one_break_no_rec_inversions_slow_sim(simplify_interval=2, full_simplify_interval=6)
+        gig = sim.run(num_diploids=6, seq_lens=[100], gens=10, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == last_generation_haplotypes(plain, plain_gig)
+        assert last_generation_homology(sim, gig) == last_generation_homology(plain, plain_gig)
+
+    def test_continued_from_a_tree_sequence(self):
+        # The founders' ancestry (from msprime) is above the horizon, so is kept by the
+        # simplifications with a horizon, and trimmed by the full one at the end
+        backward = TestMicrosatellitesBackward()
+        ts = backward.tree_sequence()
+        loci = dict(backward.loci)
+        params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40}
+        plain = DTWF_microsatellite_sim([], **params)
+        expected = last_generation_haplotypes(plain, plain.run_from_tree_sequence(ts, loci, 6, random_seed=1))
+        sim = DTWF_microsatellite_sim([], simplify_interval=2, **params)
+        gig = sim.run_from_tree_sequence(ts, loci, 6, random_seed=1)
+        assert last_generation_haplotypes(sim, gig) == expected
+        assert sim.horizon == 6
+
+    @pytest.mark.parametrize("intervals", [{"simplify_interval": 0}, {"full_simplify_interval": 0}])
+    def test_bad_intervals(self, intervals):
+        with pytest.raises(ValueError, match="at least 1"):
+            self.microsatellite_sim(**intervals)
 
 
 class TestIndelsBackward:

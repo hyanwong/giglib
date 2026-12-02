@@ -900,6 +900,26 @@ class TestSquash:
         tables.iedges.squash()
         assert list(tables.iedges) == list(original.iedges)
 
+    @pytest.mark.parametrize("inverted", [False, True])
+    def test_large_coordinates(self, inverted):
+        # Two touching iedges over 2**32 positions each: merged only if they have the same
+        # orientation (comparing orientations mustn't overflow)
+        length = 2**32
+        tables = gigl.Tables()
+        tables.nodes.add_row(0)
+        tables.nodes.add_row(1)
+        tables.iedges.add_row(0, 1, child_left=0, child_right=length, parent_left=0, parent_right=length)
+        if inverted:
+            # (touching in the parent too, at position 2**32)
+            tables.iedges.add_row(0, 1, child_left=length, child_right=2 * length, parent_left=length, parent_right=0)
+        else:
+            tables.iedges.add_row(
+                0, 1, child_left=length, child_right=2 * length, parent_left=length, parent_right=2 * length
+            )
+        tables.sort()
+        tables.iedges.squash()
+        assert len(tables.iedges) == (2 if inverted else 1)
+
     def test_single_position_iedges(self):
         # e.g. from a single-site simulation: these can't be split, and are unchanged
         tables = gigl.Tables()

@@ -66,6 +66,12 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         (:func:`~giglib.tools.recombination.sample_crossover`), rather than by finding all
         the homology between the parents and choosing from every allowed crossover
         (:func:`~giglib.tools.recombination.allowed_crossovers`), which is the default
+    :param int simplify_interval: If given, simplify the tables every this many
+        generations, with a horizon at the founders, so that their ancestry isn't traced
+        again each time (see
+        :class:`~giglib.tools.simulation.dtwf.DTWF_simulator`), and fully at the end
+    :param int full_simplify_interval: If given, simplify the tables fully every this
+        many generations (and at the end)
     """
 
     def __init__(
@@ -81,8 +87,15 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         sample_crossovers=False,
         skip_validate=False,
         initial_sizes=None,
+        simplify_interval=None,
+        full_simplify_interval=None,
     ):
-        super().__init__(skip_validate=skip_validate, initial_sizes=initial_sizes)
+        super().__init__(
+            skip_validate=skip_validate,
+            initial_sizes=initial_sizes,
+            simplify_interval=simplify_interval,
+            full_simplify_interval=full_simplify_interval,
+        )
         if centromere_mean_units < 1:
             raise ValueError("centromere_mean_units must be at least 1")
         # The microsatellites in order, then the centromere (if any), so that the
@@ -120,6 +133,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         nums = np.array([num for _, _, num in in_order], dtype=np.int64)
         self._loci = {u: (starts, nums) for nodes in pop.values() for u in nodes}
         return pop
+
+    def _remap_nodes(self, node_map, current):
+        super()._remap_nodes(node_map, current)
+        # Only the current population's loci are needed for the next generation
+        self._loci = {int(node_map[u]): self._loci[u] for u in current}
 
     def _set_loci_order(self, founder_loci):
         # Every genome has the same loci, in the same order along it (crossovers are allelic),
@@ -230,6 +248,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         if gigl.NULL in genomes or any(len(nodes) != 2 for nodes in genomes.values()):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
+        self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
         self._founder_loci = [tuple(locus) for locus in loci[founders[0]]]
         self._set_loci_order(self._founder_loci)
         self._loci = {

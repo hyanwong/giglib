@@ -518,6 +518,28 @@ class BaseTable:
         # has a variable accessing the old array
         del old
 
+    def _append_rows(self, rows, extra_data=None):
+        """
+        Append many rows at once, given as a structured array of this table's columns
+        (e.g. some rows of another table of the same class, with node IDs mapped), and,
+        for a table with extra data, a list of each row's extra data. This is for table
+        code that copies many rows, as whole columns rather than row by row. Like
+        ``add_row``, no checks are made: the new rows are checked by the next
+        ``validate()``. Returns the ID of the first new row.
+        """
+        self._check_not_frozen()
+        start = len(self._data)
+        end = start + len(rows)
+        if len(self._datastore) < end:
+            datastore = np.empty_like(self._datastore, shape=max(end, 2 * len(self._datastore) + 1))
+            datastore[:start] = self._data
+            self._datastore = datastore
+        self._datastore[start:end] = rows
+        self._data = self._datastore[0:end]
+        if extra_data is not None:
+            self._extra_data.extend(extra_data)
+        return start
+
     def __len__(self):
         return len(self._data)
 
@@ -922,6 +944,15 @@ class IEdgeTable(_ValidityFlags, BaseTable):
 
         return num_rows
 
+    def _append_rows(self, rows, extra_data=None):
+        start = super()._append_rows(rows, extra_data)
+        new_rows = self._data[start:]
+        for i, (child, child_chromosome) in enumerate(
+            zip(new_rows["child"].tolist(), new_rows["child_chromosome"].tolist()), start=start
+        ):
+            self._increment_id_range_for_child(child, child_chromosome, i)
+        return start
+
     def _from_tskit(self, kwargs):
         new_kw = {}
         for side in ("left", "right"):
@@ -960,32 +991,51 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         chromosome and then position, e.g. as after :meth:`~giglib.Tables.sort`
         (i.e. the :data:`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED` flags).
         """
+        self._squash()
+
+    def _squash(self, mergeable=None):
+        """
+        As :meth:`squash`, but only merging the rows for which ``mergeable`` (a boolean
+        array, one value per row) is True, if given
+        """
         self._check_not_frozen()
         if not self.has_all_bitflags(ValidFlags.IEDGES_WITHIN_CHILD_SORTED):
             raise ValueError(
                 "Squashing requires the iedges for each child to be adjacent, and ordered by chromosome and "
                 "position (e.g. by sorting the tables)"
             )
-        merged = []
-        for row in self:
-            if merged:
-                prev = merged[-1]
-                if (
-                    (row.child, row.parent, row.child_chromosome, row.parent_chromosome, row.edge)
-                    == (prev.child, prev.parent, prev.child_chromosome, prev.parent_chromosome, prev.edge)
-                    and row.is_inversion() == prev.is_inversion()
-                    and row.child_left == prev.child_right
-                    and row.parent_left == prev.parent_right
-                ):
-                    merged[-1] = prev._replace(child_right=row.child_right, parent_right=row.parent_right)
-                    continue
-            merged.append(row)
-        if len(merged) == len(self):
+        data = self._data
+        if len(data) == 0:
             return
+        # Whether each iedge continues the one before it (as whole columns, for speed).
+        # Orientation is compared by sign, rather than by multiplying the spans, which could
+        # overflow for very large coordinates
+        is_inversion = (data["parent_right"] < data["parent_left"]) != (data["child_right"] < data["child_left"])
+        continues = np.zeros(len(data), dtype=bool)
+        continues[1:] = (
+            (data["child"][1:] == data["child"][:-1])
+            & (data["parent"][1:] == data["parent"][:-1])
+            & (data["child_chromosome"][1:] == data["child_chromosome"][:-1])
+            & (data["parent_chromosome"][1:] == data["parent_chromosome"][:-1])
+            & (data["edge"][1:] == data["edge"][:-1])
+            & (is_inversion[1:] == is_inversion[:-1])
+            & (data["child_left"][1:] == data["child_right"][:-1])
+            & (data["parent_left"][1:] == data["parent_right"][:-1])
+        )
+        if mergeable is not None:
+            continues[1:] &= mergeable[1:] & mergeable[:-1]
+        if not np.any(continues):
+            return
+        # Each run of iedges that continue each other becomes its first iedge, extended
+        # to the end of its last
+        first = np.flatnonzero(~continues)
+        last = np.append(first[1:] - 1, len(data) - 1)
+        merged = data[first]  # (a copy)
+        merged["child_right"] = data["child_right"][last]
+        merged["parent_right"] = data["parent_right"][last]
         flags, nodes_version = self.flags, self._nodes_version
         self.clear()
-        for row in merged:
-            self.add_row(**row._asdict())
+        self._append_rows(merged)
         # merging adjacent iedges keeps all the guarantees
         self.flags, self._nodes_version = flags, nodes_version
 
@@ -1384,6 +1434,16 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
             chrom_ranges[chromosome][1] = row + 1
         else:
             chrom_ranges[chromosome] = [row, row + 1]
+
+    def _append_rows(self, rows, extra_data=None):
+        start = super()._append_rows(rows, extra_data)
+        new_rows = self._data[start:]
+        for i, (node, chromosome, position) in enumerate(
+            zip(new_rows["node"].tolist(), new_rows["chromosome"].tolist(), new_rows["position"].tolist()),
+            start=start,
+        ):
+            self._update_index(node, chromosome, position, i)
+        return start
 
     def _rebuild_index(self):
         self._reset_index()
@@ -2574,7 +2634,7 @@ class Tables:
         if len(keep) < len(mutations):
             mutations._subset(keep)
 
-    def simplify(self, samples=None):
+    def simplify(self, samples=None, *, horizon=None):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the position tree
@@ -2605,9 +2665,22 @@ class Tables:
         inversions), and mutations at positions with no descendant samples are removed.
         The individuals table is unchanged.
 
+        With a ``horizon`` (*restricted simplification*), lineages are only traced back to
+        it: the nodes at or above the horizon (as old as it, or older) are kept unchanged,
+        with their iedges and mutations, and material arriving at them from below is
+        inherited from them, as from a sample. So below the horizon, the result is as if
+        they were samples, and above it, nothing is removed. This avoids re-tracing a
+        history that doesn't change, such as the msprime-generated history of the founders
+        of a forward simulation, which is needed for their homology (see
+        :ref:`sec_design_simplification_horizon`): set the horizon at the founders' time,
+        and simplify fully (without one) from time to time, and at the end.
+
         :param list samples: The node IDs of the samples to simplify with respect to. In
             the result, these are the first nodes, in this order, and are the only nodes
             flagged as samples. If None (default), use the current sample nodes.
+        :param float horizon: The time back to which lineages are traced: nodes at least
+            this old are kept unchanged, with their iedges and mutations. If None (default),
+            lineages are traced to the roots.
         :return: For each node of the original tables, its ID in the simplified tables, or
             ``NULL`` if it was removed
         :rtype: numpy.ndarray
@@ -2628,7 +2701,9 @@ class Tables:
             if not 0 <= u < len(old_nodes):
                 raise ValueError(f"Sample {u} is not a node ID")
         node_map = np.full(len(old_nodes), NULL, dtype=np.int64)
-        nodes = NodeTable()
+        # The output tables start as large as the input ones, which they replace, so that
+        # they rarely need to grow (with a horizon, they are about as large)
+        nodes = NodeTable(initial_size=old_nodes._num_preallocated_rows)
 
         def output_node(u, is_sample):
             # The ID of node u in the simplified tables, adding it if needed
@@ -2640,6 +2715,19 @@ class Tables:
 
         for u in samples:
             output_node(u, is_sample=True)
+
+        # Nodes at or above the horizon are kept unchanged, copied as whole columns, after
+        # the samples (which may include some of them)
+        if horizon is None:
+            above_horizon = np.zeros(len(old_nodes), dtype=bool)
+        else:
+            above_horizon = old_nodes.time >= horizon
+        ids = np.flatnonzero(above_horizon & (node_map == NULL))
+        if len(ids) > 0:
+            rows = old_nodes._data[ids]  # (a copy)
+            rows["flags"] &= ~np.uint32(NODE_IS_SAMPLE)
+            start = nodes._append_rows(rows, [list(old_nodes._extra_data[u]) for u in ids.tolist()])
+            node_map[ids] = np.arange(start, start + len(ids))
 
         # The ancestral material at each node: for each chromosome of the node, a dict
         # mapping (output node, output chromosome, map) to a list of intervals of the
@@ -2674,6 +2762,14 @@ class Tables:
                 )
             )
 
+        def inherit_all(arriving, out):
+            # All the material arriving at a kept node (output node ``out``) is inherited
+            # from it
+            for chromosome, keys in arriving.items():
+                for key, intervals in keys.items():
+                    for left, right in interval_sets.normalise(intervals):
+                        add_iedge(key, out, chromosome, left, right)
+
         sample_set = set(samples)
         # Visit the nodes from the youngest to the oldest (in order of ID, at equal times)
         for u in np.lexsort((np.arange(len(old_nodes)), old_nodes.time)):
@@ -2681,6 +2777,11 @@ class Tables:
             if u not in material and u not in sample_set:
                 continue
             arriving = material.pop(u, {})
+            if above_horizon[u]:
+                # Lineages end at the horizon: u is kept, and its own iedges and mutations
+                # are copied below
+                inherit_all(arriving, int(node_map[u]))
+                continue
             # The material that u passes up: for each of u's chromosomes, a dict mapping keys
             # (as above) to sets of intervals
             passing_up = {}
@@ -2688,10 +2789,7 @@ class Tables:
                 # A sample is kept: the material from its descendants is inherited from it,
                 # and it passes up its whole genome
                 out = int(node_map[u])
-                for chromosome, keys in arriving.items():
-                    for key, intervals in keys.items():
-                        for left, right in interval_sets.normalise(intervals):
-                            add_iedge(key, out, chromosome, left, right)
+                inherit_all(arriving, out)
                 for chromosome in old_iedges.chromosomes_as_child(u):
                     passing_up[chromosome] = {(out, chromosome, identity): [(0, math.inf)]}
             else:
@@ -2791,18 +2889,36 @@ class Tables:
                         ends = to_parent.interval(left, right)
                         material[ie.parent][ie.parent_chromosome][parent_key].append((min(ends), max(ends)))
 
-        iedges = IEdgeTable()
+        iedges = IEdgeTable(initial_size=old_iedges._num_preallocated_rows)
         for row in iedge_rows:
             iedges.add_row(**row)
+        ids = np.flatnonzero(above_horizon[old_iedges.child])  # (so their parents are above it too)
+        if len(ids) > 0:
+            rows = old_iedges._data[ids]  # (a copy)
+            rows["child"] = node_map[rows["child"]]
+            rows["parent"] = node_map[rows["parent"]]
+            iedges._append_rows(rows)
         # Mutations moved down to a node are older than that node's own mutations, so must
         # come before them (at the same position): add them from the oldest original node
         # (the sort below is stable, so keeps this order at each node and position)
-        mutations = MutationTable()
+        mutations = MutationTable(initial_size=old_mutations._num_preallocated_rows)
         for _, row in sorted(zip(mutation_origins, mutation_rows), key=lambda pair: (-pair[0][0], pair[0][1])):
             mutations.add_row(**row)
+        # (mutations are only ever moved down, so those above nodes at or above the horizon
+        # stay where they are)
+        ids = np.flatnonzero(above_horizon[old_mutations.node])
+        if len(ids) > 0:
+            rows = old_mutations._data[ids]  # (a copy)
+            rows["node"] = node_map[rows["node"]]
+            mutations._append_rows(rows, [list(old_mutations._extra_data[i]) for i in ids.tolist()])
         self.nodes, self.iedges, self.mutations = nodes, iedges, mutations
         self.sort()
-        self.iedges.squash()
+        if horizon is None:
+            self.iedges.squash()
+        else:
+            # Only the iedges below the horizon are merged: those at or above it are kept as
+            # they were (node times are unchanged by simplifying)
+            self.iedges._squash(mergeable=self.nodes.time[self.iedges.child] < horizon)
         self._keep_mutation_flags(kept_mutation_flags)
         self.validate()
         return node_map
