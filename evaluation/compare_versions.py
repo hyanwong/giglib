@@ -27,8 +27,12 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 
 
+def short_sha_in(directory, commit):
+    return subprocess.check_output(["git", "rev-parse", "--short", commit], cwd=directory, text=True).strip()
+
+
 def short_sha(commit):
-    return subprocess.check_output(["git", "rev-parse", "--short", commit], cwd=REPO, text=True).strip()
+    return short_sha_in(REPO, commit)
 
 
 def prepare(sha):
@@ -36,6 +40,11 @@ def prepare(sha):
     worktree = REPO.parent / f"giglib-eval-{sha}"
     if not worktree.exists():
         subprocess.check_call(["git", "worktree", "add", "--detach", str(worktree), sha], cwd=REPO)
+    # A worktree that was reused must still be the commit, unchanged, or the results would be wrong
+    head = short_sha_in(worktree, "HEAD")
+    changed = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=worktree, text=True)
+    if head != sha or changed:
+        raise ValueError(f"{worktree} isn't an unchanged checkout of {sha}: move or remove it, then run again")
     copy = worktree / "evaluation_versions"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("results", "__pycache__"))
@@ -51,6 +60,8 @@ def main():
     size.add_argument("--large", action="store_true", help="Also run the large sizes")
     size.add_argument("--quick", action="store_true", help="Only the quick sizes, to check that the cases run")
     args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("--rounds must be at least 1")
 
     shas = [short_sha(commit) for commit in args.commits]
     copies = {sha: prepare(sha) for sha in shas}
