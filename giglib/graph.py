@@ -866,7 +866,9 @@ class Graph:
             time_cutoff=time_cutoff,
         )
 
-    def find_homology_block(self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20):
+    def find_homology_block(
+        self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20, cache=None
+    ):
         """
         Find a block of homology between genomes ``u`` and ``v`` that contains a single
         position of ``u``: a wrapper around :meth:`Tables.find_homology_block`, which
@@ -883,6 +885,7 @@ class Graph:
             u_chromosome=u_chromosome,
             v_chromosome=v_chromosome,
             max_steps=max_steps,
+            cache=cache,
         )
 
 

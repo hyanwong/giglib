@@ -9,7 +9,7 @@ concept, aimed at forward simulation of structural variants. Start with `README.
 **Work in progress** isn't all on `main`: see the open pull requests (including drafts), the latest
 comments on the issues they link to (e.g. progress reports), and "What remains" in
 `docs/design/performance.md`. Design notes in `docs/design/` say whether each idea is proposed,
-accepted or implemented.
+accepted, implemented, deferred or rejected.
 
 ## Layout
 
@@ -50,7 +50,10 @@ python evaluation/performance.py --quick           # a quick performance smoke t
 - Consider the **algorithmic** time and memory complexity of code on critical paths (e.g. adding
   rows, validation, tracing through the graph): avoid work that grows with the size of the tables
   when it needn't. This is not micro-optimisation, which should wait for measurements. The rules
-  so far, and where they are applied, are in `docs/design/performance.md`.
+  so far, and where they are applied, are in `docs/design/performance.md`, including those for
+  incremental algorithms and caches: reuse only what the data show is still valid, give the same
+  results as recomputing (tested against it), and discard anything kept between calls when
+  existing rows change (using the records kept for validity).
 - Apply DRY carefully: share logic when it makes the code clearer and keeps rules in one place,
   but avoid over-abstraction or generic frameworks that obscure intent.
 - Write readable, explicit code with simple control flow and minimal "magic"; prefer

@@ -73,8 +73,29 @@ should stop at the first position that hasn't, rather than first listing everyth
 building it for each lookup: e.g. the rows of the iedges for each child, the blocks of homology by
 position, and (deferred) the homology index.
 
-**Do incremental work incrementally.** Validation only checks the rows added since it was last run
-(see {ref}`sec_validation_incremental`), as a simulation validates once per generation.
+**Do incremental work incrementally, but only where it is provably valid.** Validation only checks
+the rows added since it was last run (see {ref}`sec_validation_incremental`), as a simulation
+validates once per generation, and a walk along a chain of homology reuses the parts of the
+lineages traced for the last block. Reusing earlier work, or caching it, is a common source of
+subtle errors, so:
+
+- reuse earlier work only where the data show it is still valid (e.g. the steps of a lineage whose
+  span contains the new position, or the rows already validated), not on a heuristic;
+- give exactly the same results as recomputing, and test that directly, comparing the incremental
+  and non-incremental versions, both in the order that reuses most and in random orders;
+- tie anything kept between calls to the version of the tables it was computed from, using the
+  records kept for validity (the iedge table's serial number, which changes when the table is
+  replaced, and the node table's version, which changes when existing nodes change), and discard
+  it when existing rows change, rather than relying on callers to. Rows added since needn't
+  discard it, if the rule for reusing it covers them: e.g. in valid tables, a new iedge can only
+  add a parent where a lineage ended, and tracing continues from the last step reused, so a cache
+  of lineages stays valid as a simulation adds rows;
+- don't let reuse skip the checks that recomputing would make (e.g. that the rows used have been
+  validated): repeat them for the reused part (if only when something may have changed, such as
+  when there are rows that haven't been validated), or make sure they can't have changed;
+- keep its scope explicit and short (e.g. a cache passed in by the caller, one per crossover), so
+  that it can't outlive the tables it describes;
+- measure the gain, and record what still grows with the size of the data.
 
 ## Where they are applied
 
@@ -82,6 +103,7 @@ position, and (deferred) the homology index.
 |---|---|---|---|
 | Tables | Columns in preallocated arrays that grow by doubling; indexes kept up to date as rows are added (see {ref}`sec_design_storage`) | Index | |
 | `Tables.validate()` | Only the rows added since the last call | Incremental | {pr}`190` |
+| `Tables.find_homology_block()` | The steps of the last lineage that are still valid reused along a walk, from a cache tied to the tables' version | Incremental | {pr}`332` |
 | {mod}`giglib.intervals` | Sorted lists of tuples, rather than a general interval library | | {pr}`234` |
 | `Tables.find_homology()` | In `closest_homologues` mode, stop once every position being traced has found homology | Stop | {pr}`230` |
 | `Tables.find_homology()` | Positions found so far updated by bisection ({func}`~giglib.intervals.add`, {func}`~giglib.intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
