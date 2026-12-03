@@ -496,3 +496,32 @@ class TestHorizon:
         simplified = gig.simplify(horizon=0)
         assert len(simplified.nodes) == len(gig.nodes)
         assert len(simplified.mutations) == len(gig.mutations)
+
+
+class TestInStages:
+    """
+    Simplifying in stages, first keeping some older nodes as samples too, gives the same
+    tables as simplifying once (#327)
+    """
+
+    def check(self, tables, samples, older):
+        once = tables.copy()
+        once.simplify(samples)
+        staged = tables.copy()
+        node_map = staged.simplify(samples + older)
+        staged.simplify([int(node_map[u]) for u in samples])
+        assert staged == once
+
+    @pytest.mark.parametrize("seed", range(1, 4))
+    def test_random_tables(self, seed):
+        tables = random_tables(seed, recombination=0.3)
+        samples = [int(u) for u in np.flatnonzero(tables.nodes.time == 0)]
+        older = [int(u) for u in np.flatnonzero(tables.nodes.time == 2)]
+        self.check(tables, samples, older)
+
+    @pytest.mark.parametrize("seed", range(1, 4))
+    def test_founders_continued(self, seed):
+        tables = founders_continued(seed=seed).dump_tables()
+        samples = [int(u) for u in np.flatnonzero(tables.nodes.time == 0)]
+        older = [int(u) for u in np.flatnonzero(tables.nodes.time == 2)]
+        self.check(tables, samples, older)

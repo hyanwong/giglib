@@ -4,7 +4,8 @@
 
 **Status: Implemented** ({pr}`241`). {meth}`~giglib.Tables.simplify` keeps the branch points of
 the position tree, region by region, with the algorithm below, and the ends of lineages. Options
-to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. The
+to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
+simplification, is proposed in {ref}`sec_design_simplification_incremental`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
 Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, which
 composes iedges in the same way), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
@@ -371,6 +372,84 @@ rather than row by row, also made a full simplification about 16% faster. How of
 in each way, as a simulation goes, is discussed, with measurements, in
 {ref}`sec_tools_simulation_realistic_start`.
 
+(sec_design_simplification_incremental)=
+
+### Incremental simplification: only what has changed
+
+**Status: Proposed.** Both kinds of simplification still cost time in proportion to the graph
+they keep: a full one re-traces it all, and a restricted one copies, sorts and validates all the
+rows above the horizon (most of its 1.4 s at 100 diploids and 50 Mb). And the measurements show the cost
+of not trimming the founders' history: in case `population_size` (100 diploids, 50 Mb,
+100 generations, simplifying every 10), meioses took 146 s with restricted simplification, whose
+graph grew to 1.24 million iedges, and 100 s with full simplification (0.51 million), which
+itself took 115 s ({pr}`336`). A simplification that trims the history where it is lost, at the
+cost of a restricted one, would take about 125 s rather than 182 s, and save more in larger
+populations.
+
+**The idea.** After a full simplification with respect to the population of the time, $S_0$, the
+graph is minimal for $S_0$. Simplifying later, with respect to a younger population $S_1$, can only
+change it where $S_0$ stops being the samples:
+
+1. Below $S_0$, the new generations are simplified as now, with lineages ending at $S_0$ (as with a
+   horizon there). This gives the material arriving at each node of $S_0$ from $S_1$.
+2. Each node of $S_0$ is no longer a sample. Where two or more lineages arrive at it, it is kept,
+   as before. Where one arrives, it is bypassed: its iedges above are composed with that lineage's
+   (a *relabelling*: the parent above now inherits from a younger node). Where none arrive, its
+   material is *lost*, and its iedges above are removed there.
+3. The changes are passed up, as intervals of the parents' genomes, and handled in time order.
+
+**Why the changes stay local.** In a minimal graph, every region where a node is kept has two or
+more lineages arriving (it is a branch point), or is the end of a lineage (no iedge above). So:
+
+- a relabelling arriving at a parent leaves the number of lineages there unchanged: the parent
+  stays a branch point, and only its iedge from the relabelled lineage changes. It stops there;
+- a loss reduces the number by one: with three or more left, the parent stays a branch point,
+  and it stops; with one left, the parent is bypassed there, a relabelling, which stops one step
+  further up; with none left, the parent's material is lost too, and the loss goes on up.
+
+So losses only travel up through clades of $S_0$ that have died out entirely, and each node and
+iedge is removed at most once. Over a whole simulation, the work is then proportional to the rows
+ever added (including the founders' history, which is trimmed as its lineages are lost), rather than to the
+size of the graph at each call. Mutations move down, or are removed, in the changed regions only,
+as in a full simplification.
+
+**What needs to be built:**
+
+- **The number of lineages arriving at a parent, in an interval of its genome:** the iedges into
+  it that overlap the interval (two iedges of the same child count as two lineages, as for a
+  duplication). This needs an index of iedges by parent, with interval queries.
+- **Editing the tables:** removing and replacing iedges (and removing nodes that are no longer
+  kept anywhere), keeping the tables sorted, then merging adjacent iedges near the changes. The
+  rows that don't change keep their order, so the tables can be rebuilt by merging sorted rows
+  rather than sorting all of them. This is linear work over arrays, which is cheap in a compiled
+  version, unlike re-tracing the graph.
+- **A record of the last simplification** (its samples, and the version of the tables), tied to the
+  validity records ({ref}`sec_validation`), so that the incremental path is only taken when the
+  tables are unchanged since then apart from added rows, and a full simplification is done
+  otherwise. This follows the rules for incremental algorithms in {ref}`sec_design_performance`.
+
+**Correctness:** the result must be the same as a full simplification with respect to $S_1$
+(compared after putting the nodes in a canonical order, if they are numbered differently). The
+test that simplifying in stages equals simplifying once ({pr}`334`) already shows that the full
+result doesn't depend on earlier simplifications, which is what makes this check possible.
+
+**It could replace the horizon.** Restricted simplification would then only be needed for a
+graph that has never been fully simplified (e.g. founders converted from msprime, simplified once
+at the start). Whether to keep the `horizon` option can be decided once the incremental version is
+measured.
+
+**Open questions:**
+
+- How much is it worth: what fraction of $S_0$'s material is lost or bypassed between two
+  simplifications (most of it, after 10 generations of a Wright-Fisher population), and how
+  deep are the clades that die out? This decides the cost of each call, and can be measured on the
+  graphs of the evaluation cases before building anything.
+- Must the node numbering match a full simplification exactly (so that the tables are equal), or
+  only up to relabelling?
+- Has this been done for tree sequences? As far as we know, _tskit_'s `simplify` and forward
+  simulators using it re-trace the whole retained graph (fwdpy11 avoids sorting all the edges, with
+  edge buffering, but not the tracing). To check before building.
+
 ### Checks of correctness
 
 These belong in the unit tests (or slower validation scripts), not in the performance scripts:
@@ -433,3 +512,5 @@ whole genomes, is deferred, now that crossovers are placed by stabbing single po
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Should `sample_resolve()` become an option of `simplify()`?
+- Incremental simplification ({ref}`sec_design_simplification_incremental`): is the
+  work per call as small as expected, and should it replace the `horizon` option?
