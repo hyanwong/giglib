@@ -99,7 +99,8 @@ class TestLongestPaths:
     def test_every_path_counts(self):
         # A and B can be followed by C1 or C2 (whose offsets differ by 3, so neither can
         # follow the other). The greedy chains are A, B, C1 (96 positions) and C2 alone
-        # (38), but the longest path through C2 is A, B, C2, also 96
+        # (38), but the longest path through C2 is A, B, C2, which like A, B, C1 spans the
+        # 100 positions of u from 0 to 100 (including the gaps)
         a = homology.Block(0, 50, 0, 0, 50, 0)
         b = homology.Block(52, 60, 0, 52, 60, 0)
         c1 = homology.Block(62, 100, 0, 62, 100, 0)
@@ -107,7 +108,7 @@ class TestLongestPaths:
         blocks = [a, b, c1, c2]
         chains = homology.chains(blocks, max_gap=5)
         assert [homology.chain_length(chain) for chain in chains] == [96, 38]
-        assert homology.longest_paths(blocks, max_gap=5) == [96, 96, 96, 96]
+        assert homology.longest_paths(blocks, max_gap=5) == [100, 100, 100, 100]
 
     def test_unlinked_blocks(self):
         # Too far apart, or in different orientations
@@ -122,10 +123,10 @@ class TestLongestPaths:
         # A long block can follow a short one that overlaps it, by trimming its start, but
         # that would give a shorter path than the long block alone. The longest path
         # through the short block is the short block, then what's left of the long one
-        # (2 + 200 - 134)
+        # (from 134), spanning u from 130 to 200
         long = homology.Block(0, 200, 0, 0, 200, 0)
         short = homology.Block(130, 132, 0, 132, 134, 0)
-        assert homology.longest_paths([long, short], max_gap=20) == [200, 68]
+        assert homology.longest_paths([long, short], max_gap=20) == [200, 70]
 
     def test_predecessor_that_starts_later(self):
         # As in TestReviewCases: the longest path through each of C, A and B is C, A, B

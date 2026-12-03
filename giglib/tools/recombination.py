@@ -29,8 +29,8 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     strictly inside both genomes. The rules are:
 
     - **Long chains of homology:** only in a homology block between ``u`` and ``v`` through
-      which some chain of blocks at least ``min_chain_length`` positions long passes, whose
-      blocks are separated by gaps of at most ``max_gap`` (see
+      which passes some chain of blocks, separated by gaps of at most ``max_gap`` in each
+      genome, that spans at least ``min_chain_length`` positions of ``u`` (see
       :func:`~giglib.tools.homology.longest_paths`). Long chains are a stand-in for allelic
       homology (see :ref:`sec_design_homology`).
     - **The same orientation:** not in a block that is reversed in ``v`` relative to ``u``
@@ -44,7 +44,7 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :param int u: The first genome (node ID)
     :param int v: The second genome (node ID)
     :param int min_chain_length: The shortest chain of homology in which a crossover can be
-        placed
+        placed, as the number of positions of ``u`` it spans
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed
@@ -108,8 +108,10 @@ def sample_crossover(
       and neither they nor the corresponding positions of ``v`` are in an excluded region.
     - **A long chain of homology:** walking along the chain from that block, in both
       directions, finds colinear blocks (in the same orientation, and in the same order in
-      both genomes, separated by gaps of at most ``max_gap`` in each) with at least
-      ``min_chain_length`` positions in all.
+      both genomes, separated by gaps of at most ``max_gap`` in each) that span at least
+      ``min_chain_length`` positions of ``u``. As the gaps' contents don't matter, the walk
+      first looks for the next block at the far end of the largest gap allowed, which skips
+      over anything shorter than ``max_gap`` (e.g. a microsatellite) in one stab.
 
     Two things differ from :func:`allowed_crossovers`. Blocks that overlap in ``v`` (e.g.
     near copy-number variants) end the walk rather than being trimmed. And where a region of
@@ -134,7 +136,7 @@ def sample_crossover(
     :param int u_length: The length of ``u``
     :param int v_length: The length of ``v``
     :param int min_chain_length: The shortest chain of homology in which a crossover can be
-        placed
+        placed, as the number of positions of ``u`` it spans
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param list u_excluded: Intervals of ``u`` in which crossovers are not allowed, in
         order and not overlapping (as made by :func:`giglib.intervals.normalise`), so that
@@ -204,50 +206,74 @@ def _allowed_break(
 
 def _chain_length(tables, u, v, block, u_length, v_length, enough, max_gap, lineages):
     """
-    The number of positions in the colinear blocks found by walking from ``block`` (which
-    isn't reversed) in both directions, stopping once it is at least ``enough``
+    The number of positions of ``u`` spanned by the colinear blocks found by walking from
+    ``block`` (which isn't reversed) in both directions, stopping once it is at least
+    ``enough``
     """
-    total = block.length
+    left, right = block.u.left, block.u.right
     for direction in (1, -1):
         current = block
-        while total < enough:
+        while right - left < enough:
             following = _next_block(tables, u, v, current, direction, u_length, v_length, max_gap, lineages)
             if following is None:
                 break
-            total += following.length
+            if direction == 1:
+                right = following.u.right
+            else:
+                left = following.u.left
             current = following
-    return total
+    return right - left
 
 
 def _next_block(tables, u, v, block, direction, u_length, v_length, max_gap, lineages):
     """
     The next block along the chain from ``block``, to the right in ``u`` (``direction`` 1)
-    or to the left (-1): the first block found within ``max_gap`` positions of its end in
-    ``u`` that is colinear with it (not reversed, and after it in ``v`` too, within
-    ``max_gap``), otherwise None. Blocks that aren't colinear with it (e.g. a paralogous
-    repeat unit, where ``u`` has more units than ``v``) are skipped, as part of the gap, as
-    the longest paths of :func:`allowed_crossovers` skip them
+    or to the left (-1): a block within ``max_gap`` positions of its end in ``u`` that is
+    colinear with it (not reversed, and after it in ``v`` too, within ``max_gap``),
+    otherwise None. What lies in the gap doesn't matter, as a chain's length is the
+    stretch of ``u`` it spans, so the block at the far end of the largest gap allowed is
+    tried first: usually this is just the next block (which is longer than ``max_gap``),
+    but it also skips over anything shorter than ``max_gap`` (e.g. a microsatellite) in
+    one stab. Otherwise, the gap is searched from its start, skipping blocks that aren't
+    colinear with ``block`` (e.g. a paralogous repeat unit, where ``u`` has more units
+    than ``v``), as the longest paths of :func:`allowed_crossovers` skip them
     """
+    # The far end of the gap, within u
+    far = min(max_gap, u_length - 1 - block.u.right if direction == 1 else block.u.left - 1)
+    if far < 0:
+        return None
+    following = _block_across(tables, u, v, block, direction, far, v_length, lineages)
+    if following is not None and _is_next(block, following, direction, max_gap):
+        return following
     gap = 0
-    while gap <= max_gap:
-        if direction == 1:
-            x = block.u.right + gap
-            guess = block.v.right + gap  # the same offset, as a guess
-        else:
-            x = block.u.left - 1 - gap
-            guess = block.v.left - 1 - gap
-        if not 0 <= x < u_length:
-            return None
-        following = _block_at(tables, u, v, x, guess, v_length, lineages)
+    while gap <= far:
+        following = _block_across(tables, u, v, block, direction, gap, v_length, lineages)
         if following is None:
             gap += 1
             continue
-        if direction == 1:
-            u_gap, v_gap = following.u.left - block.u.right, following.v.left - block.v.right
-        else:
-            u_gap, v_gap = block.u.left - following.u.right, block.v.left - following.v.right
-        if not following.is_reversed and 0 <= u_gap <= max_gap and 0 <= v_gap <= max_gap:
+        if _is_next(block, following, direction, max_gap):
             return following
-        # Skip past it (it contains x, so this moves on)
+        # Skip past it (it contains the position stabbed, so this moves on)
         gap = following.u.right - block.u.right if direction == 1 else block.u.left - following.u.left
     return None
+
+
+def _block_across(tables, u, v, block, direction, gap, v_length, lineages):
+    """
+    The block containing the position ``gap`` positions beyond the end of ``block`` in
+    ``u`` (in ``direction``), searched for from the same offset into ``v``, or None
+    """
+    if direction == 1:
+        return _block_at(tables, u, v, block.u.right + gap, block.v.right + gap, v_length, lineages)
+    return _block_at(tables, u, v, block.u.left - 1 - gap, block.v.left - 1 - gap, v_length, lineages)
+
+
+def _is_next(block, following, direction, max_gap):
+    """
+    Whether ``following`` can come next after ``block`` in a chain, in ``direction``
+    """
+    if direction == 1:
+        u_gap, v_gap = following.u.left - block.u.right, following.v.left - block.v.right
+    else:
+        u_gap, v_gap = block.u.left - following.u.right, block.v.left - following.v.right
+    return not following.is_reversed and 0 <= u_gap <= max_gap and 0 <= v_gap <= max_gap

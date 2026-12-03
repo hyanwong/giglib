@@ -26,8 +26,9 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     as for slippage), and a contraction deletes the last repeat unit.
 
     Crossovers are only placed in *chains* of homology between the two parental genomes
-    at least ``min_chain_length`` positions long, whose blocks are separated by gaps of at
-    most ``max_gap`` positions (see :ref:`sec_design_homology`), and never inside a
+    that span at least ``min_chain_length`` positions (of the parent the break is proposed
+    in), whose blocks are separated by gaps of at most ``max_gap`` positions (see
+    :ref:`sec_design_homology`), and never inside a
     microsatellite. So crossovers are allelic, however many repeat units the parents
     carry. The simulator records where the microsatellites are in each genome (in
     :attr:`loci`), as it is what creates them.

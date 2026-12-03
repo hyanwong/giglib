@@ -312,9 +312,10 @@ there is no crossover only if none is allowed.
 Greedy chains couldn't be used for the fall-back, as they allow fewer crossovers than the rule
 above: a block that a long path passes through may have been put in a short chain by the greedy
 choice. Applying the rule to the whole genomes means finding, for each block, the longest path
-through it ({func}`~giglib.tools.homology.longest_paths`): the longest path ending at it, plus the
-longest that continues after it. Each can be found in one pass along the links (forwards and
-backwards in `u`), as the links never go backwards in `u`.
+through it ({func}`~giglib.tools.homology.longest_paths`), measured as the stretch of `u` it spans
+(including the gaps between blocks, so that what lies in a gap doesn't matter): from the earliest
+start of a path ending at the block to the latest end of one continuing after it. Each can be found
+in one pass along the links (forwards and backwards in `u`), as the links never go backwards in `u`.
 {func}`~giglib.tools.recombination.allowed_crossovers` does this, but from homology found in mode
 `"first_mrca"`, so would only be the fall-back if it found the closest homologues instead (which
 costs about 1.5 times as much at 50 Mb, measured in {pr}`310`).

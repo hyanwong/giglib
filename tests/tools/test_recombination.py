@@ -88,9 +88,14 @@ class TestSampleCrossover:
         assert sampled(tables, **excluded) == all_breaks(allowed(tables, **excluded))
 
     def test_chain_across_a_gap(self):
-        # u has 3 extra positions (with no parent) after its 10th: the chain is 20 long
+        # u has 3 extra positions (with no parent) after its 10th: the chain has 20
+        # homologous positions, but spans 23 positions of u, which is its length
         tables = two_samples([(0, 10, 0, 10), (13, 23, 10, 20)], [(0, 20, 0, 20)])
-        assert sampled(tables, min_chain_length=20) == all_breaks(allowed(tables, min_chain_length=20))
+        expected = all_breaks(allowed(tables, min_chain_length=23))
+        assert expected == {(x, x) for x in range(1, 10)} | {(x, x - 3) for x in range(14, 23)}
+        assert sampled(tables, min_chain_length=23) == expected
+        assert allowed(tables, min_chain_length=24) == []
+        assert sampled(tables, min_chain_length=24) == {None}
         assert sampled(tables, min_chain_length=20, max_gap=2) == {None}
 
     def test_not_in_reversed_blocks(self):
@@ -100,7 +105,7 @@ class TestSampleCrossover:
     def test_chain_across_a_paralogous_block(self, monkeypatch):
         # u has an extra copy of the root's 0-2 after its 10th position (as when u has more
         # repeat units than v): the copy's block isn't colinear with the blocks either side,
-        # so the chain skips it, as part of a gap of 2, and is 20 long. The breaks are found
+        # so the chain skips it, as part of a gap of 2, and spans 22 positions of u. The breaks are found
         # by walking the chain, without falling back to listing every allowed crossover
         tables = two_samples([(0, 10, 0, 10), (10, 12, 0, 2), (12, 22, 10, 20)], [(0, 20, 0, 20)])
         expected = all_breaks(allowed(tables, min_chain_length=20))

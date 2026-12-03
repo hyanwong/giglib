@@ -260,8 +260,8 @@ plt.show()
 With `recombination_rate`, a child can have two parents, and inherits the start of one and the end
 of the other, joined at a crossover. As in the
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, a crossover is
-only placed in a long *chain* of homology between the parents (at least `min_chain_length`
-positions, with gaps of at most `max_gap`), as a stand-in for allelic homology. Where a chain
+only placed in a long *chain* of homology between the parents (spanning at least
+`min_chain_length` positions, with gaps of at most `max_gap`), as a stand-in for allelic homology. Where a chain
 pairs copies that aren't allelic (e.g. where one parent lost a copy), the crossover is unequal,
 and changes the number of copies. Genomes need to be longer than `min_chain_length` for
 crossovers to happen, so here selection holds them near a length of 200. (For testing, the
