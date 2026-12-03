@@ -150,6 +150,14 @@ class TestSimpleSims:
         gig = simulator.run_more(num_diploids=4, gens=new_gens, random_seed=1)
         assert len(np.unique(gig.tables.nodes.time)) == gens + new_gens + 1
 
+    def test_chromosomes_given_out_of_order(self):
+        # Each genome's iedges are added in order of chromosome, so are valid as they are added
+        simulator = DTWF_no_recombination_sim()
+        gig = simulator.run(2, {1: 100, 0: 50}, 3, random_seed=1)
+        for u in gig.sample_nodes(time=0).ids:
+            assert gig.sequence_length(u, chromosome=0) == 50
+            assert gig.sequence_length(u, chromosome=1) == 100
+
 
 class TestDTWF_one_break_no_rec_inversions_slow:
     default_gens = 5

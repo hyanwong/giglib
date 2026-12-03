@@ -90,7 +90,8 @@ class DTWF_simulator:
     ) -> dict[int, tuple[int, int]]:
         self.tables.clear()
         self.pop = None
-        self.seq_lens = seq_lens
+        # In order of chromosome, so that each genome's iedges are added in order (as validated)
+        self.seq_lens = dict(sorted(seq_lens.items()))
         return dict(
             zip(
                 *self.make_diploids(
