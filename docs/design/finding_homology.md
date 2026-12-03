@@ -224,15 +224,11 @@ which means more proposals, and more often the fall-back.
   recently, a crossover can be placed in the older copy, which listing wouldn't allow (an example
   is a test of {func}`~giglib.tools.recombination.sample_crossover`). This didn't happen in 1,600
   sampled crossovers, in simulations with many duplications.
-- **Overlapping blocks** in `v` (e.g. at copy-number variants) end the walk, rather than being
-  trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
+- **Overlapping blocks** in `v` (e.g. at copy-number variants) aren't followed by the search,
+  rather than being trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
   as greedy chains could ({issue}`313`).
 - **Several offsets** at one break (a region with several copies in `v`) give the one found from the
   guess, rather than any of them.
-- **The walk is greedy:** it takes the first colinear block it finds. If that is a paralogous copy
-  that happens to be colinear with the last block (e.g. an extra repeat unit of `u` lined up with
-  the end of `v`'s units), and the allelic block beyond it is not colinear with it, the chain ends,
-  where the longest path would have skipped the copy instead.
 
 **When a search fails, and the limits used.** Two limits are not principled: a search from a guess
 gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)

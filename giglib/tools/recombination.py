@@ -117,7 +117,7 @@ def sample_crossover(
       so which genome is ``u`` is a choice for the caller.
 
     Two things differ from :func:`allowed_crossovers`. Blocks that overlap in ``v`` (e.g.
-    near copy-number variants) end the walk rather than being trimmed. And where a region of
+    near copy-number variants) aren't followed rather than being trimmed. And where a region of
     ``u`` has several copies in ``v``, the homology used is that of the copy found from the
     guess, which need not be one that :func:`allowed_crossovers` would allow: it finds
     homology in mode ``"first_mrca"``, so if the region's allelic copy in ``v`` meets ``u``
