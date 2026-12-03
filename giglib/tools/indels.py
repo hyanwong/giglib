@@ -266,32 +266,6 @@ def _is_isolated(tree, u):
     return tree.parent(u) == tskit.NULL and tree.num_children(u) == 0
 
 
-def _node_states(tree, sites, site):
-    """
-    Return a dict of the allele at a site of each node in the tree. As in tskit, the state
-    of an isolated node (with no parent or children in the tree) with no mutation is
-    unknown, so is all ``N`` (which does not change its coordinates), rather than the
-    ancestral state. A node that is not in the tree (so is not in the dict) has unknown
-    bases, but the gaps of the ancestral state, so that its coordinates stay the same as
-    those of the roots (its material is unrecorded there, so only the numbering of its
-    positions is affected).
-    """
-    mutation_state = {}
-    for mutation in sites.mutations[site]:  # mutations are ordered so that later ones are more recent
-        mutation_state[sites.node[mutation]] = sites.derived_state[mutation]
-    ancestral_state = sites.ancestral_state[site]
-    states = {}
-    for u in tree.nodes(order="preorder"):
-        parent = tree.parent(u)
-        if parent != tskit.NULL:
-            states[u] = mutation_state.get(u, states[parent])
-        elif tree.num_children(u) > 0:  # a root that is not isolated
-            states[u] = mutation_state.get(u, ancestral_state)
-        else:  # an isolated node
-            states[u] = mutation_state.get(u, UNKNOWN * len(ancestral_state))
-    return states
-
-
 def from_tree_sequence(ts, *, microsatellites=None):
     """
     Create a GIG from a tree sequence whose coordinates are those of an alignment (the
@@ -352,6 +326,162 @@ def from_tree_sequence(ts, *, microsatellites=None):
     return _from_alignment_tree_sequence(ts)
 
 
+class _NodeGaps:
+    """
+    The gaps of each node, during a sweep along the reference coordinates of a tree
+    sequence (see :func:`_from_alignment_tree_sequence`), as needed to find the position in
+    a node's genome of a reference coordinate: the coordinate, less the number of the node's
+    gaps before it. Most nodes have the gaps of the ancestral states (as nodes that are not
+    in a tree do), so these are recorded once, and for each node only its *offset*: how many
+    more gaps it has before the current site than the ancestral states have.
+
+    A node's gaps differ from its parent's only at a mutation above it, so the offsets are
+    kept lazily, rather than for every node at every site (which would take time
+    proportional to the number of sites times the number of nodes, and is too slow for
+    large populations): a mutation adds the change in the number of gaps to ``pending`` at
+    its node, meaning "to the node and every node below it". A node's offset is then the
+    sum of ``pending - joined`` over its path to the root, where ``joined`` records the
+    offset of the parent when the node joined it, so that it only gets what is added
+    above it while it is there. Attaching or detaching a node keeps its offset unchanged,
+    so finding an offset, or changing an edge, takes time proportional to the depth of the
+    tree, and a mutation constant time. (This is the lazy propagation of updates to
+    subtrees used, for example, in link-cut trees.)
+    """
+
+    def __init__(self, ts, sites):
+        self.sites = sites
+        self.parent = [tskit.NULL] * ts.num_nodes
+        self.num_children = [0] * ts.num_nodes
+        self.pending = [0] * ts.num_nodes
+        self.joined = [0] * ts.num_nodes
+        self.is_sample = [bool(flags & tskit.NODE_IS_SAMPLE) for flags in ts.tables.nodes.flags.tolist()]
+        # The reference coordinates of the gaps of the ancestral states, in order
+        self.ancestral_gaps = [
+            position + j
+            for position, state in zip(sites.position, sites.ancestral_state)
+            for j, char in enumerate(state)
+            if char == GAP
+        ]
+        # The roots of the tree: the nodes without a parent that have children, and (as in
+        # tskit) the isolated samples, kept up to date as edges change
+        self.roots_with_children = set()
+        self.isolated_samples = {u for u in range(ts.num_nodes) if self.is_sample[u]}
+        self.site = None
+        self.mutation_state = {}
+        self._gaps_before = {}  # for each allele at the current site, the gaps before each index
+
+    def offset(self, u):
+        """How many more gaps node ``u`` has than the ancestral states, before the current site"""
+        total = 0
+        while u != tskit.NULL:
+            total += self.pending[u] - self.joined[u]
+            u = self.parent[u]
+        return total
+
+    def attach(self, child, parent):
+        self.joined[child] = self.offset(parent)
+        self.parent[child] = parent
+        self.num_children[parent] += 1
+        self.roots_with_children.discard(child)
+        self.isolated_samples.discard(child)
+        self.isolated_samples.discard(parent)
+        if self.parent[parent] == tskit.NULL:
+            self.roots_with_children.add(parent)
+
+    def detach(self, child):
+        parent = self.parent[child]
+        self.pending[child] += self.offset(parent) - self.joined[child]
+        self.joined[child] = 0
+        self.parent[child] = tskit.NULL
+        self.num_children[parent] -= 1
+        for u in (child, parent):
+            if self.parent[u] == tskit.NULL:
+                if self.num_children[u] > 0:
+                    self.roots_with_children.add(u)
+                else:
+                    self.roots_with_children.discard(u)
+                    if self.is_sample[u]:
+                        self.isolated_samples.add(u)
+
+    def roots(self):
+        """The roots of the tree, in order of node ID"""
+        return sorted(self.roots_with_children | self.isolated_samples)
+
+    def is_isolated(self, u):
+        return self.parent[u] == tskit.NULL and self.num_children[u] == 0
+
+    def in_tree(self, u):
+        # Isolated samples are roots of the tree, and other isolated nodes are not in it
+        return not self.is_isolated(u) or self.is_sample[u]
+
+    def set_site(self, site):
+        """Move to ``site``: those before it must have been applied (with :meth:`apply_site`)"""
+        self.site = site
+        self.mutation_state = {}
+        self._gaps_before = {}
+        for mutation in self.sites.mutations[site]:  # later mutations are more recent
+            self.mutation_state[self.sites.node[mutation]] = self.sites.derived_state[mutation]
+
+    def state(self, u):
+        """
+        The allele of node ``u`` at the current site. As in tskit, an isolated node in the
+        tree (a sample) with no mutation has an unknown state, all ``N`` (so with no gaps),
+        rather than the ancestral state. A node that is not in the tree has the ancestral
+        state's gaps (its bases are unrecorded, so only its gaps matter)
+        """
+        ancestral = self.sites.ancestral_state[self.site]
+        if not self.in_tree(u):
+            return ancestral
+        v = u
+        while v not in self.mutation_state:
+            if self.parent[v] == tskit.NULL:
+                return UNKNOWN * len(ancestral) if self.is_isolated(v) else ancestral
+            v = self.parent[v]
+        return self.mutation_state[v]
+
+    def position(self, u, coordinate, state=None):
+        """
+        The position in the genome of node ``u`` of a reference coordinate (which it must
+        not have a gap at): before the current site, or within it, given ``u``'s ``state``
+        there
+        """
+        gaps = bisect.bisect_left(self.ancestral_gaps, coordinate) + self.offset(u)
+        if state is not None:
+            j = coordinate - self.sites.position[self.site]
+            gaps += self.gaps_before(state, j) - self.gaps_before(self.sites.ancestral_state[self.site], j)
+        return coordinate - gaps
+
+    def gaps_before(self, allele, j):
+        """
+        The number of gaps in ``allele`` (at the current site) before index ``j``, counted
+        once for each allele, so that a long allele with many breaks (e.g. a long deletion)
+        takes time proportional to its length, not its square
+        """
+        if allele not in self._gaps_before:
+            counts = [0]
+            for char in allele:
+                counts.append(counts[-1] + (char == GAP))
+            self._gaps_before[allele] = counts
+        return self._gaps_before[allele][j]
+
+    def apply_site(self, states, roots):
+        """
+        Add the gaps of the current site to the offsets, given the ``states`` of the nodes
+        in the tree with a mutation, and of their parents. Only these nodes, and isolated
+        roots (samples, whose unknown state has no gaps), can differ from their parent (or,
+        for a root, from the ancestral state)
+        """
+        ancestral_gaps = self.sites.ancestral_state[self.site].count(GAP)
+        for u in roots:
+            if self.is_isolated(u) and u not in self.mutation_state:
+                self.pending[u] -= ancestral_gaps
+        for u in self.mutation_state:
+            if self.in_tree(u):
+                parent = self.parent[u]
+                parent_gaps = ancestral_gaps if parent == tskit.NULL else states[parent].count(GAP)
+                self.pending[u] += states[u].count(GAP) - parent_gaps
+
+
 def _from_alignment_tree_sequence(ts, expanded=None):
     # The conversion of from_tree_sequence(), once any microsatellites are written out
     # (``expanded`` gives, for each microsatellite's original position, its reference
@@ -364,6 +494,9 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     _check_sites(ts, sites)
     if int(ts.sequence_length) != ts.sequence_length:
         raise ValueError("The sequence length must be an integer")
+    edges = ts.tables.edges
+    if np.any(edges.left != np.floor(edges.left)) or np.any(edges.right != np.floor(edges.right)):
+        raise ValueError("Edge coordinates must be integers")
 
     # Nodes and individuals (and checks on e.g. migrations) come from the standard
     # conversion of a copy of the tree sequence without its edges, sites and mutations
@@ -372,139 +505,84 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     bare.mutations.clear()
     bare.sites.clear()
     tables = giglib.Tables.from_tree_sequence(bare.tree_sequence())
+    repeat_ancestors = _add_microsatellite_repeat_ancestors(tables, microsatellites, original_position)
 
-    # The gaps of each node, in reference coordinates. Most nodes have the gaps of the
-    # ancestral states, which nodes that are not in a tree also take, so these are recorded
-    # once, and for each node only the coordinates at which it differs from them: its
-    # extra gaps, and the ancestral gaps it doesn't have. (Recording every node's gaps
-    # would take time proportional to the number of sites times the number of nodes.)
-    ancestral_gaps = []
-    extra_gaps = [[] for _ in range(ts.num_nodes)]
-    filled_gaps = [[] for _ in range(ts.num_nodes)]
-    # The repeat units of microsatellites that have no parent (those of the roots, and
-    # those gained by mutation), to inherit from their repeat ancestor (see below)
-    unparented_units = []
-    for tree in ts.trees():
-        for site in _site_ids(tree, sites):
+    # A single sweep along the reference coordinates, tree by tree and site by site. Each
+    # edge becomes iedges, which must break where exactly one of the child and parent has a
+    # gap (an insertion or deletion between them): only at a site where the child has a
+    # mutation. Reference coordinates where both have a gap are not in either genome, so
+    # don't need a break. The iedge being built for each child in the tree is in
+    # ``current``, as the positions at which it starts in the child and in the parent.
+    gaps = _NodeGaps(ts, sites)
+    current = {}
+
+    def end_iedge(child, parent, child_right, parent_right):
+        child_left, parent_left = current[child]
+        assert child_right - child_left == parent_right - parent_left
+        if child_right > child_left:
+            tables.iedges.add_row(
+                child,
+                parent,
+                child_left=child_left,
+                child_right=child_right,
+                parent_left=parent_left,
+                parent_right=parent_right,
+            )
+
+    for interval, edges_out, edges_in in ts.edge_diffs():
+        x = int(interval.left)
+        for edge in edges_out:
+            end_iedge(edge.child, edge.parent, gaps.position(edge.child, x), gaps.position(edge.parent, x))
+            del current[edge.child]
+            gaps.detach(edge.child)
+        for edge in edges_in:
+            gaps.attach(edge.child, edge.parent)
+            current[edge.child] = (gaps.position(edge.child, x), gaps.position(edge.parent, x))
+        roots = None
+        for site in _site_ids(interval, sites):
+            if roots is None:
+                roots = gaps.roots()
+            gaps.set_site(site)
             position = sites.position[site]
-            if position not in microsatellites and not any(GAP in allele for allele in sites.alleles(site)):
-                continue
             ancestral = sites.ancestral_state[site]
-            ancestral_gaps.extend(position + j for j, char in enumerate(ancestral) if char == GAP)
-            states = _node_states(tree, sites, site)
-            for u, state in states.items():
-                for j, (char, ancestral_char) in enumerate(zip(state, ancestral)):
-                    if char == GAP and ancestral_char != GAP:
-                        extra_gaps[u].append(position + j)
-                    elif char != GAP and ancestral_char == GAP:
-                        filled_gaps[u].append(position + j)
+            has_gaps = position in microsatellites or any(GAP in allele for allele in sites.alleles(site))
+            # The states needed at a site with gaps: of the roots, and of the nodes in the
+            # tree with a mutation, and their parents
+            states = {}
+            if has_gaps:
+                mutated = [u for u in gaps.mutation_state if gaps.in_tree(u)]
+                for u in roots + mutated + [gaps.parent[u] for u in mutated]:
+                    if u != tskit.NULL and u not in states:
+                        states[u] = gaps.state(u)
+                for u in mutated:
+                    parent = gaps.parent[u]
+                    if parent == tskit.NULL:
+                        continue
+                    for j, (char, parent_char) in enumerate(zip(states[u], states[parent])):
+                        if (char == GAP) != (parent_char == GAP):
+                            coordinate = position + j
+                            end_iedge(
+                                u,
+                                parent,
+                                gaps.position(u, coordinate, states[u]),
+                                gaps.position(parent, coordinate, states[parent]),
+                            )
+                            current[u] = (
+                                gaps.position(u, coordinate + 1, states[u]),
+                                gaps.position(parent, coordinate + 1, states[parent]),
+                            )
             if position in microsatellites:
-                mutated = {sites.node[m] for m in sites.mutations[site]}
-                unparented_units.extend(_unparented_units(tree, states, mutated, position, microsatellites[position]))
-
-    def num_gaps_before(u, coordinate):
-        return (
-            bisect.bisect_left(ancestral_gaps, coordinate)
-            + bisect.bisect_left(extra_gaps[u], coordinate)
-            - bisect.bisect_left(filled_gaps[u], coordinate)
-        )
-
-    def has_gap(u, coordinate):
-        if _in_sorted(extra_gaps[u], coordinate):
-            return True
-        return _in_sorted(ancestral_gaps, coordinate) and not _in_sorted(filled_gaps[u], coordinate)
-
-    def gaps_differing_from_ancestral(u, left, right):
-        # The coordinates in [left, right) at which node u's gaps differ from the ancestral
-        # gaps (its extra gaps, and the ancestral gaps it doesn't have)
-        differences = set()
-        for coordinates in (extra_gaps[u], filled_gaps[u]):
-            start, end = bisect.bisect_left(coordinates, left), bisect.bisect_left(coordinates, right)
-            differences.update(coordinates[start:end])
-        return differences
-
-    def node_position(u, coordinate):
-        # The position in the genome of node u of a reference coordinate (at which it
-        # must not have a gap)
-        return coordinate - num_gaps_before(u, coordinate)
-
-    # Edges become iedges. An iedge must break where exactly one of the child and parent
-    # has a gap (an insertion or deletion between them). Reference coordinates where both
-    # have a gap are not in either genome, so don't need a break.
-    edges = ts.tables.edges
-    if np.any(edges.left != np.floor(edges.left)) or np.any(edges.right != np.floor(edges.right)):
-        raise ValueError("Edge coordinates must be integers")
-    for left, right, child, parent in zip(
-        edges.left.astype(np.int64).tolist(),
-        edges.right.astype(np.int64).tolist(),
-        edges.child.tolist(),
-        edges.parent.tolist(),
-    ):
-        # Where exactly one of them has a gap (the ancestral gaps cancel out)
-        differences = gaps_differing_from_ancestral(child, left, right) ^ gaps_differing_from_ancestral(
-            parent, left, right
-        )
-        start = left
-        for coordinate in [*sorted(differences), right]:
-            child_left, child_right = node_position(child, start), node_position(child, coordinate)
-            parent_left, parent_right = node_position(parent, start), node_position(parent, coordinate)
-            assert child_right - child_left == parent_right - parent_left
-            if child_right > child_left:
-                tables.iedges.add_row(
-                    child,
-                    parent,
-                    child_left=child_left,
-                    child_right=child_right,
-                    parent_left=parent_left,
-                    parent_right=parent_right,
+                _add_unparented_units(
+                    tables, gaps, states, roots, position, microsatellites[position], repeat_ancestors
                 )
-            start = coordinate + 1
-
-    if microsatellites:
-        _add_microsatellite_repeat_ancestors(
-            tables, microsatellites, original_position, unparented_units, node_position
-        )
-
-    # Mutations, one per changed position that the node has (a change to a gap is instead
-    # represented by the change in coordinates)
-    for tree in ts.trees():
-        if tree.num_sites == 0:
-            continue
-        parent_array = tree.parent_array[:-1]
-        num_children = tree.num_children_array[:-1]
-        roots = np.flatnonzero((parent_array == tskit.NULL) & (num_children > 0))
-        for site in _site_ids(tree, sites):
-            position = sites.position[site]
-            if position in microsatellites:
-                continue  # the bases of microsatellites come from their repeat ancestors
-            ancestral = sites.ancestral_state[site]
-            # Ancestral states first, so that they precede other mutations after sorting
-            for root in roots:
-                for j, char in enumerate(ancestral):
-                    coordinate = position + j
-                    if char in (GAP, UNKNOWN) or has_gap(root, coordinate):
-                        continue
-                    tables.mutations.add_row(int(root), node_position(root, coordinate), char)
-            for mutation in sites.mutations[site]:
-                node, parent = sites.node[mutation], sites.parent[mutation]
-                derived_state = sites.derived_state[mutation]
-                previous = ancestral if parent == tskit.NULL else sites.derived_state[parent]
-                time = sites.time[mutation]
-                # A mutation above an isolated node establishes its state at every position
-                isolated = _is_isolated(tree, node)
-                for j, (char, previous_char) in enumerate(zip(derived_state, previous)):
-                    coordinate = position + j
-                    if char == GAP or (char == previous_char and not isolated):
-                        continue
-                    if has_gap(node, coordinate):
-                        continue  # deleted by a later mutation above the same node
-                    tables.mutations.add_row(
-                        node,
-                        node_position(node, coordinate),
-                        char,
-                        time=time,
-                        metadata=sites.metadata(mutation),
-                    )
+            else:
+                _add_site_mutations(tables, gaps, states if has_gaps else None, roots, site, ancestral)
+            if has_gaps:
+                gaps.apply_site(states, roots)
+    for child in sorted(current):
+        end = int(ts.sequence_length)
+        parent = gaps.parent[child]
+        end_iedge(child, parent, gaps.position(child, end), gaps.position(parent, end))
 
     tables.sort()
     # These properties follow from those of the tree sequence's edges
@@ -519,42 +597,99 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     return tables.graph()
 
 
-def _unparented_units(tree, states, mutated, position, motif):
+def _add_site_mutations(tables, gaps, states, roots, site, ancestral):
     """
-    The repeat units of the microsatellite at reference coordinate ``position`` (with
-    the given ``motif``) that have no parent, as ``(node, position, unit_coordinate)``,
-    given the state of each node in the tree, and the nodes with a mutation at the site
-    (``mutated``): all the units of a root, and the units that a node has beyond those of
-    its parent (gained by mutation). An isolated node (with no parent or children in the
-    tree) is like a root if it has a mutation at the site, which gives its number of
-    repeats, but otherwise its state is unknown, so it has no units to connect. Repeats
-    are written out before the gaps (see :func:`_expand_microsatellites`), so a node's
-    units are the first ones.
+    The mutations of a site (other than a microsatellite), one per changed position that
+    the node has (a change to a gap is instead represented by the change in coordinates).
+    At a site with gaps, ``states`` gives the states of the roots and of the nodes with a
+    mutation (the states of others are found as needed); at a site without, it is None
+    """
+    sites = gaps.sites
+    position = sites.position[site]
+
+    def state(u):
+        if states is None:
+            return None  # no gaps, so positions within the site are those at its start
+        return states[u] if u in states else gaps.state(u)
+
+    def has_gap(u, j):
+        return states is not None and state(u)[j] == GAP
+
+    # Ancestral states first, so that they precede other mutations after sorting
+    for root in roots:
+        if gaps.is_isolated(root):
+            continue
+        for j, char in enumerate(ancestral):
+            if char in (GAP, UNKNOWN) or has_gap(root, j):
+                continue
+            tables.mutations.add_row(root, gaps.position(root, position + j, state(root)), char)
+    for mutation in sites.mutations[site]:
+        node, parent = sites.node[mutation], sites.parent[mutation]
+        derived_state = sites.derived_state[mutation]
+        previous = ancestral if parent == tskit.NULL else sites.derived_state[parent]
+        # A mutation above an isolated node establishes its state at every position
+        isolated = gaps.is_isolated(node)
+        for j, (char, previous_char) in enumerate(zip(derived_state, previous)):
+            if char == GAP or (char == previous_char and not isolated):
+                continue
+            if has_gap(node, j):
+                continue  # deleted by a later mutation above the same node
+            tables.mutations.add_row(
+                node,
+                gaps.position(node, position + j, state(node)),
+                char,
+                time=sites.time[mutation],
+                metadata=sites.metadata(mutation),
+            )
+
+
+def _add_unparented_units(tables, gaps, states, roots, position, motif, repeat_ancestors):
+    """
+    Add an iedge from each repeat unit of the microsatellite at reference coordinate
+    ``position`` (with the given ``motif``) that has no parent to its repeat ancestor
+    (see :func:`_add_microsatellite_repeat_ancestors`), given the ``states`` of the roots
+    and of the nodes in the tree with a mutation, and their parents. These units are all the
+    units of a root, and the units that a node has beyond those of its parent (gained by
+    mutation). An isolated node (a root with no children) is like a root if it has a
+    mutation at the site, which gives its number of repeats, but otherwise its state is
+    unknown, so it has no units to connect. Repeats are written out before the gaps (see
+    :func:`_expand_microsatellites`), so a node's units are the first ones.
     """
     unit = len(motif)
-    result = []
-    for u, state in states.items():
-        parent = tree.parent(u)
-        if parent == tskit.NULL and tree.num_children(u) == 0 and u not in mutated:
-            continue  # isolated, with no recorded state: unknown
-        num_units = (len(state) - state.count(GAP)) // unit
-        first = 0 if parent == tskit.NULL else (len(states[parent]) - states[parent].count(GAP)) // unit
-        result.extend((u, position, position + k * unit) for k in range(first, num_units))
-    return result
+
+    def num_units(u):
+        return (len(states[u]) - states[u].count(GAP)) // unit
+
+    nodes = [u for u in roots if not gaps.is_isolated(u) or u in gaps.mutation_state]
+    nodes += [u for u in gaps.mutation_state if gaps.in_tree(u) and gaps.parent[u] != tskit.NULL]
+    for u in nodes:
+        parent = gaps.parent[u]
+        first = 0 if parent == tskit.NULL else num_units(parent)
+        for k in range(first, num_units(u)):
+            child_left = gaps.position(u, position + k * unit, states[u])
+            tables.iedges.add_row(
+                u,
+                repeat_ancestors[position],
+                child_left=child_left,
+                child_right=child_left + unit,
+                parent_left=0,
+                parent_right=unit,
+            )
 
 
-def _add_microsatellite_repeat_ancestors(tables, microsatellites, original_position, unparented_units, node_position):
+def _add_microsatellite_repeat_ancestors(tables, microsatellites, original_position):
     """
     Add a *microsatellite repeat ancestor* for each microsatellite, in order: a node at time
-    +inf whose genome is a single repeat unit, with the bases of its motif (if known). Each
-    repeat unit with no parent inherits from its microsatellite's repeat ancestor, so that
-    all the units of a microsatellite are homologous: in the absence of a recorded history,
-    they are taken to be copies of a single unit. Its metadata says which microsatellite it is
-    the ancestor of, e.g. ``{"microsatellite": {"position": 200, "motif": "AT",
-    "unit_length": 2}}``, where ``position`` is that of the microsatellite's site in the
-    original tree sequence (as given to :func:`from_tree_sequence`), and the motif is all
-    ``N`` if only the unit length was given. (Microsatellites can then be found in a
-    genome as the positions descending from a repeat ancestor.)
+    +inf whose genome is a single repeat unit, with the bases of its motif (if known), and
+    return the node of each, by reference coordinate. Each repeat unit with no parent
+    inherits from its microsatellite's repeat ancestor (see :func:`_add_unparented_units`),
+    so that all the units of a microsatellite are homologous: in the absence of a recorded
+    history, they are taken to be copies of a single unit. Its metadata says which
+    microsatellite it is the ancestor of, e.g. ``{"microsatellite": {"position": 200,
+    "motif": "AT", "unit_length": 2}}``, where ``position`` is that of the microsatellite's
+    site in the original tree sequence (as given to :func:`from_tree_sequence`), and the
+    motif is all ``N`` if only the unit length was given. (Microsatellites can then be found
+    in a genome as the positions descending from a repeat ancestor.)
     """
     repeat_ancestors = {}
     for coordinate in sorted(microsatellites):
@@ -563,31 +698,16 @@ def _add_microsatellite_repeat_ancestors(tables, microsatellites, original_posit
             "microsatellite": {"position": original_position[coordinate], "motif": motif, "unit_length": len(motif)}
         }
         repeat_ancestors[coordinate] = tables.nodes.add_row(np.inf, metadata=metadata)
-        for j, char in enumerate(microsatellites[coordinate]):
+        for j, char in enumerate(motif):
             if char != UNKNOWN:
                 tables.mutations.add_row(repeat_ancestors[coordinate], j, char)
-    for u, position, unit_coordinate in unparented_units:
-        child_left = node_position(u, unit_coordinate)
-        unit = len(microsatellites[position])
-        tables.iedges.add_row(
-            u,
-            repeat_ancestors[position],
-            child_left=child_left,
-            child_right=child_left + unit,
-            parent_left=0,
-            parent_right=unit,
-        )
+    return repeat_ancestors
 
 
-def _site_ids(tree, sites):
-    """The IDs of the sites in a tree (which are ordered by position)"""
-    left, right = tree.interval
+def _site_ids(interval, sites):
+    """The IDs of the sites in an interval, e.g. of a tree (sites are ordered by position)"""
+    left, right = interval
     return range(bisect.bisect_left(sites.position, left), bisect.bisect_left(sites.position, right))
-
-
-def _in_sorted(values, value):
-    i = bisect.bisect_left(values, value)
-    return i < len(values) and values[i] == value
 
 
 def to_tree_sequence(gig, *, infinite_time=None):
