@@ -227,6 +227,15 @@ class TestFindHomologyBlockSimulated:
         with pytest.raises(ValueError, match="not been validated"):
             block(tables, 5, guess=5, cache=cache)
 
+    def test_unvalidated_rows_above_an_ancestor(self):
+        # An iedge is added above the root (0) without validating: tracing from sample 1
+        # reaches the root, so raises
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        other = tables.nodes.add_row(2)
+        tables.iedges.add_row(0, other, child_right=20)
+        with pytest.raises(ValueError, match="node 0 include rows that have not been validated"):
+            block(tables, 5, guess=5)
+
     @pytest.mark.parametrize("in_order", [True, False])
     def test_cache(self, gig, in_order):
         # Reusing the lineages traced by earlier searches (in order along u, as when walking
