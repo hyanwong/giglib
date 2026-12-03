@@ -150,16 +150,18 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     @property
     def loci(self):
         """
-        The microsatellites (and centromere, if any) of each genome of the simulation, as a
-        read-only mapping from its node ID to a list of ``(start, unit_length, num_units)``
-        tuples, in order along the genome. Every genome has the same loci, in the same
+        The microsatellites (and centromere, if any) of each genome of the simulation, as
+        :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start, unit_length, num_units)``
+        tuples, in order along genome ``u``. Every genome has the same loci, in the same
         order (as crossovers are allelic), so the ``i``-th locus of each genome is the same
         locus. To continue a simulation with :meth:`run_from_graph`, give it the loci of
         the last generation (the founders must be at time 0), e.g.
-        ``{u: sim.loci[u] for u in gig.sample_nodes(time=0).ids}``; continuing doesn't
-        support a centromere yet.
+        ``sim.loci.subset(gig.sample_nodes(time=0).ids)``; continuing doesn't support a
+        centromere yet.
+
+        :rtype: Loci
         """
-        return _LociView(self)
+        return Loci(self._units, self._loci)
 
     def run_from_tree_sequence(self, ts, microsatellites, gens, *, num_diploids=None, random_seed=None):
         """
@@ -194,11 +196,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
 
         if self.has_centromere:
             raise ValueError("Starting from a tree sequence doesn't support a centromere yet")
-        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, microsatellites)
-        founders = [int(u) for u in gig.sample_nodes().ids]
-        return self.run_from_graph(
-            gig, {u: loci[u] for u in founders}, gens, num_diploids=num_diploids, random_seed=random_seed
+        gig, (samples, unit_lengths, starts, num_units) = indels._from_tree_sequence_with_microsatellite_loci(
+            ts, microsatellites
         )
+        loci = Loci(unit_lengths, {u: (starts[i], num_units[i]) for i, u in enumerate(samples)})
+        return self.run_from_graph(gig, loci, gens, num_diploids=num_diploids, random_seed=random_seed)
 
     def run_from_graph(self, gig, loci, gens, *, num_diploids=None, random_seed=None):
         """
@@ -208,15 +210,13 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         pairs that are the two genomes of an individual (a diploid), at time 0, each with a
         single chromosome (0), and their ancestry (and
         mutations) are kept, so homology between them is found through it. A GIG doesn't
-        record where the microsatellites are, so they are given in ``loci`` (e.g. from
-        :attr:`loci`, for the genomes of an earlier simulation). The microsatellite loci
-        given to the constructor are ignored. A centromere isn't supported yet.
+        record where the microsatellites are, so they are given in ``loci`` (e.g.
+        ``sim.loci.subset(founders)``, from :attr:`loci` of an earlier simulation). The
+        microsatellite loci given to the constructor are ignored. A centromere isn't
+        supported yet.
 
         :param giglib.Graph gig: The population to start from
-        :param dict loci: For each founder (a node ID), its microsatellites, as a list of
-            ``(start, unit_length, num_units)`` tuples in its coordinates, in order along the
-            genome, and the same number for every founder: the ``i``-th microsatellite of
-            each founder is the same locus
+        :param Loci loci: The microsatellites of each founder, in its coordinates
         :param int gens: The number of generations to simulate
         :param int num_diploids: The number of diploids in each generation (default: the
             number of founders)
@@ -226,13 +226,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         """
         if self.has_centromere:
             raise ValueError("Starting from a GIG doesn't support a centromere yet")
-        founders = sorted(int(u) for u in loci)
+        if not isinstance(loci, Loci):
+            raise TypeError("loci must be a Loci, e.g. sim.loci.subset(founders) from an earlier simulation")
+        founders = sorted(loci)
         if len(founders) == 0:
             raise ValueError("There must be at least one founder (in loci)")
-        if len({len(founder_loci) for founder_loci in loci.values()}) > 1:
-            raise ValueError("Each founder must have the same microsatellites, in the same order")
-        if len({tuple(unit for _, unit, _ in founder_loci) for founder_loci in loci.values()}) > 1:
-            raise ValueError("Each microsatellite must have the same unit length in every founder")
         # The children are added below the founders, one generation at a time
         if any(gig.tables.nodes.time[u] != 0 for u in founders):
             raise ValueError("The founders must be at time 0")
@@ -249,15 +247,9 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
         self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
-        self._founder_loci = [tuple(locus) for locus in loci[founders[0]]]
+        self._founder_loci = loci[founders[0]]
         self._set_loci_order(self._founder_loci)
-        self._loci = {
-            u: (
-                np.array([start for start, _, _ in loci[u]], dtype=np.int64),
-                np.array([num for _, _, num in loci[u]], dtype=np.int64),
-            )
-            for u in founders
-        }
+        self._loci = {u: loci.arrays(u) for u in founders}
         if num_diploids is None:
             num_diploids = len(self.pop)
         return self.run_more(num_diploids, gens)
@@ -514,21 +506,59 @@ class _Intervals(collections.abc.Sequence):
         return int(self._lefts[index]), int(self._rights[index])
 
 
-class _LociView(collections.abc.Mapping):
+class Loci(collections.abc.Mapping):
     """
-    A read-only view of a simulation's loci, in the form described for
-    :attr:`DTWF_microsatellite_sim.loci`
+    The microsatellites (and centromere, if any) of a set of genomes, e.g. of the current
+    generation of a simulation (:attr:`DTWF_microsatellite_sim.loci`). Every genome has the
+    same loci, in the same order along it, with the same unit lengths, so these are kept
+    once, and for each genome only the start of each locus and its number of units, as
+    arrays (see :meth:`arrays`), so that large populations with many microsatellites take
+    little memory. As a read-only mapping, it gives the loci of each genome (a node ID) as
+    a list of ``(start, unit_length, num_units)`` tuples, in order along the genome.
+
+    :param unit_lengths: The length of the repeat unit of each locus, in order along the
+        genomes
+    :param dict arrays: For each genome (a node ID), its loci as a pair of arrays: the start
+        of each locus, and its number of units, in the same order as ``unit_lengths``
     """
 
-    def __init__(self, sim):
-        self._sim = sim
+    def __init__(self, unit_lengths, arrays):
+        self._unit_lengths = _read_only(unit_lengths)
+        self._arrays = {}
+        for u, (starts, num_units) in arrays.items():
+            starts, num_units = _read_only(starts), _read_only(num_units)
+            if len(starts) != len(self.unit_lengths) or len(num_units) != len(self.unit_lengths):
+                raise ValueError(f"Genome {u} must have the same number of loci as the unit lengths given")
+            self._arrays[int(u)] = (starts, num_units)
+
+    @property
+    def unit_lengths(self):
+        """The length of the repeat unit of each locus, in order along the genomes, as a read-only array"""
+        return self._unit_lengths
+
+    def arrays(self, u):
+        """
+        The loci of genome ``u`` as read-only arrays: the start of each locus, and its
+        number of units (with their unit lengths in :attr:`unit_lengths`)
+        """
+        return self._arrays[u]
+
+    def subset(self, nodes):
+        """The loci of the given genomes (node IDs)"""
+        return Loci(self.unit_lengths, {int(u): self._arrays[int(u)] for u in nodes})
 
     def __getitem__(self, u):
-        starts, nums = self._sim._loci[u]
-        return list(zip(starts.tolist(), self._sim._units.tolist(), nums.tolist()))
+        starts, num_units = self._arrays[u]
+        return list(zip(starts.tolist(), self.unit_lengths.tolist(), num_units.tolist()))
 
     def __iter__(self):
-        return iter(self._sim._loci)
+        return iter(self._arrays)
 
     def __len__(self):
-        return len(self._sim._loci)
+        return len(self._arrays)
+
+
+def _read_only(values):
+    view = np.asarray(values, dtype=np.int64).view()
+    view.flags.writeable = False
+    return view

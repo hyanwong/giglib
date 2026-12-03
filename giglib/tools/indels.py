@@ -1003,21 +1003,34 @@ def _microsatellite_loci(expanded_ts, expanded):
     """
     Where the microsatellites are in each sample's genome, given the result of
     :func:`_expand_microsatellites`, in the coordinates of the GIG it converts to (whose
-    node IDs are the same): for each sample node, its microsatellites in order, as a list
-    of ``(start, unit_length, num_units)`` tuples. A sample's position is its reference
-    coordinate, less the number of its gaps before it (including those of other indels).
+    node IDs are the same), as arrays: ``(samples, unit_lengths, starts, num_units)``, where
+    ``unit_lengths`` has one entry per microsatellite, in order along the genome, and
+    ``starts`` and ``num_units`` one row per sample (in the order of ``samples``) and one
+    column per microsatellite. A sample's position is its reference coordinate, less the
+    number of its gaps before it (including those of other indels). As in the conversion,
+    an isolated sample with no mutation has an unknown state (no gaps and no repeats).
     """
     unit_lengths = {coordinate: len(motif) for coordinate, motif in expanded.values()}
-    samples = [int(u) for u in expanded_ts.samples()]
-    gaps = dict.fromkeys(samples, 0)  # each sample's gaps so far
-    result = {u: [] for u in samples}
-    for variant in expanded_ts.variants():
-        coordinate = int(variant.site.position)
-        for u, genotype in zip(samples, variant.genotypes):
-            allele = variant.alleles[genotype]
-            if coordinate in unit_lengths:
-                unit_length = unit_lengths[coordinate]
-                num_units = (len(allele) - allele.count("-")) // unit_length
-                result[u].append((coordinate - gaps[u], unit_length, num_units))
-            gaps[u] += allele.count("-")
-    return result
+    coordinates = sorted(unit_lengths)
+    column = {coordinate: i for i, coordinate in enumerate(coordinates)}
+    samples = expanded_ts.samples()
+    gaps = np.zeros(len(samples), dtype=np.int64)  # each sample's gaps so far
+    starts = np.zeros((len(samples), len(coordinates)), dtype=np.int64)
+    num_units = np.zeros((len(samples), len(coordinates)), dtype=np.int64)
+    sites = _Sites(expanded_ts)
+    variant = tskit.Variant(expanded_ts, samples=samples)
+    for site, coordinate in enumerate(sites.position):
+        if coordinate not in column and not any(GAP in allele for allele in sites.alleles(site)):
+            continue  # no gaps, so no change in the samples' positions
+        variant.decode(site)
+        # A missing genotype (-1, an isolated sample) is the last allele, None
+        allele_gaps = np.array([0 if allele is None else allele.count(GAP) for allele in variant.alleles])
+        if coordinate in column:
+            unit = unit_lengths[coordinate]
+            allele_units = np.array(
+                [0 if allele is None else (len(allele) - allele.count(GAP)) // unit for allele in variant.alleles]
+            )
+            starts[:, column[coordinate]] = coordinate - gaps
+            num_units[:, column[coordinate]] = allele_units[variant.genotypes]
+        gaps += allele_gaps[variant.genotypes]
+    return samples, np.array([unit_lengths[c] for c in coordinates], dtype=np.int64), starts, num_units

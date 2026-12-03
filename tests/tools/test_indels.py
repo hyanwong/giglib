@@ -566,6 +566,21 @@ class TestErrors:
             indels.from_tree_sequence(tables.tree_sequence())
 
 
+def with_sample_loci(ts, microsatellites):
+    """
+    The GIG and the microsatellite loci from _from_tree_sequence_with_microsatellite_loci,
+    with the loci of each sample as a list of (start, unit_length, num_units) tuples
+    """
+    gig, (samples, unit_lengths, starts, num_units) = indels._from_tree_sequence_with_microsatellite_loci(
+        ts, microsatellites
+    )
+    loci = {
+        int(u): list(zip(starts[i].tolist(), unit_lengths.tolist(), num_units[i].tolist()))
+        for i, u in enumerate(samples)
+    }
+    return gig, loci
+
+
 class TestMicrosatellites:
     def tree_sequence(self, *, indel=False):
         # Microsatellites at 5 (2 repeats, but 4 in sample 0) and 12 (3 repeats), and
@@ -584,7 +599,7 @@ class TestMicrosatellites:
     def test_repeats_and_loci(self):
         # The GIG's haplotypes have the repeats at the positions given by the loci
         ts = self.tree_sequence()
-        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        gig, loci = with_sample_loci(ts, {5: "AT", 12: "CAG"})
         assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
         # Sample 0's first microsatellite has 4 repeats of AT (8 positions, for 1 position of
         # the tree sequence), so its second starts 7 positions later than in the tree sequence
@@ -649,15 +664,15 @@ class TestMicrosatellites:
         assert gig.haplotype(len(gig.nodes) - 2) == "NN"
         assert gig.haplotype(len(gig.nodes) - 1) == "NNN"
         assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
-        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: 2, 12: 3})
-        assert loci == indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})[1]
+        _, loci = with_sample_loci(ts, {5: 2, 12: 3})
+        assert loci == with_sample_loci(ts, {5: "AT", 12: "CAG"})[1]
 
     def test_with_an_indel(self):
         # Sample 1 has 2 repeats at 5 (so 4 fewer positions than sample 0) and a deletion of
         # 2 positions at 8, so its second microsatellite starts 6 positions earlier than
         # sample 0's
         ts = self.tree_sequence(indel=True)
-        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        gig, loci = with_sample_loci(ts, {5: "AT", 12: "CAG"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
         assert loci[1] == [(5, 2, 2), (13, 3, 3)]
         assert gig.haplotype(0)[15:18] == "AAA"
@@ -670,7 +685,7 @@ class TestMicrosatellites:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG", 15: "GA"})
         assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
-        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
+        _, loci = with_sample_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
 
     def test_alleles_must_be_numbers(self):

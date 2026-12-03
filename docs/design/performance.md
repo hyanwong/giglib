@@ -113,7 +113,7 @@ subtle errors, so:
 | `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
 | `giglib.tools.recombination` | Crossovers placed using the longest path through each block, in one pass along the links in each direction, rather than a dynamic programming repeated for each greedy chain | Don't scan | {pr}`310` |
 | `giglib.tools.recombination` | Crossovers placed by stabbing proposed breaks, searching for the homology near each from a guess, rather than finding all the homology | Stop, Don't scan | {pr}`314` |
-| Forward microsatellite simulator | Each genome's loci as arrays, a child's as two slices of its parents', and only the loci that change visited | Differences, Count | {pr}`319` |
+| Forward microsatellite simulator | Each genome's loci as arrays, a child's as two slices of its parents', and only the loci that change visited; the loci handed over from msprime founders or between simulations as arrays too (`Loci`), with the unit lengths once | Differences, Count | {pr}`319`, {pr}`345` |
 | `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
 | `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
 

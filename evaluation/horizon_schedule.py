@@ -44,7 +44,7 @@ params = {"mutation_rate": 1e-4, "min_chain_length": 1000, "max_gap": 100, "samp
 converter = DTWF_microsatellite_sim([], **params)
 founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
 sim = DTWF_microsatellite_sim([], **params)
-sim.run_from_graph(founders, dict(converter.loci), 0, random_seed=1)
+sim.run_from_graph(founders, converter.loci, 0, random_seed=1)
 history_iedges = int(np.sum(sim.tables.nodes.time[sim.tables.iedges.child] >= 0))
 print(f"{num_diploids} diploids, {length / 1e6:g} Mb: founders' history {history_iedges} iedges")
 print("gen  sim_s  restricted_s  iedges  history_iedges | full_s  full_iedges  history_removed")
