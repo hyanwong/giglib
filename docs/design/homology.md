@@ -267,7 +267,11 @@ So CNVs need no special representation: they are copies made by iedges, and thei
 up as parallel blocks. What a simulator needs to decide is how to choose among the equally good
 pairings of copies for allelic crossovers, and at what rate to allow unequal ones.
 
-**All the homology, as a matrix.** A dot plot draws a line for each homologous segment. The same
+(sec_design_homology_matrix)=
+
+### All the homology, as a matrix
+
+A dot plot draws a line for each homologous segment. The same
 homology can also be drawn as a matrix, with a cell for each pair of positions, coloured by the time
 of their most recent common ancestor ({func}`giglib.tools.homology.plot_matrix`), so it shows the
 *degree* of homology of every position with every other. Where few pairs of positions are
