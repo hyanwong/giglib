@@ -62,8 +62,13 @@ covered more than once are needed, a single sweep that counts the sets covering 
 ({func}`~giglib.intervals.covered_more_than_once`) takes time proportional to the number of intervals.
 
 **Record the common case once, and only the differences.** If most elements share a value, store
-it once, and for each element only where it differs: e.g. the gaps of the ancestral state, which
-every node outside a tree also has, when converting a tree sequence with indels.
+it once, and for each element only where it differs: e.g. when converting a tree sequence with
+indels, the gaps of the ancestral states are recorded once, and each node's offset from them only
+where a mutation changes it. Where the differences are themselves common (microsatellites differ
+between most genomes), record them relative to a parent, and pass them down lazily: a mutation's
+change is added once at its node, for the whole subtree below it, rather than to every node below
+it, so the conversion takes time proportional to the edges times the depth of the trees, plus the
+mutations and the lengths of their alleles, rather than to the sites times the nodes ({pr}`344`).
 
 **Stop as soon as the answer is known, and check lazily.** A search that only needs the most recent
 homology can stop once every position still being traced has found some, and the check for that
