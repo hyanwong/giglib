@@ -596,6 +596,15 @@ class TestErrors:
         with pytest.raises(ValueError, match="same length"):
             function(self.ts_with_sites([(5, "ATCG", "A")]))
 
+    def test_loci_values_must_fit_in_32_bits(self):
+        fits = indels._as_int32([-(2**31), 2**31 - 1])
+        assert fits.dtype == np.int32
+        assert fits.tolist() == [-(2**31), 2**31 - 1]
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([2**31])
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([-(2**31) - 1])
+
     def test_overlapping_sites(self):
         with pytest.raises(ValueError, match="overlaps"):
             indels.from_tree_sequence(self.ts_with_sites([(5, "ATCG", "A---"), (7, "C", "G")]))
@@ -621,11 +630,11 @@ def with_sample_loci(ts, microsatellites):
     The GIG and the microsatellite loci from _from_tree_sequence_with_microsatellite_loci,
     with the loci of each sample as a list of (start, unit_length, num_units) tuples
     """
-    gig, (samples, unit_lengths, starts, num_units) = indels._from_tree_sequence_with_microsatellite_loci(
+    gig, (samples, unit_lengths, reference, offsets, num_units) = indels._from_tree_sequence_with_microsatellite_loci(
         ts, microsatellites
     )
     loci = {
-        int(u): list(zip(starts[i].tolist(), unit_lengths.tolist(), num_units[i].tolist()))
+        int(u): list(zip((reference + offsets[i]).tolist(), unit_lengths.tolist(), num_units[i].tolist()))
         for i, u in enumerate(samples)
     }
     return gig, loci

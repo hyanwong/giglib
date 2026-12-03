@@ -1240,6 +1240,17 @@ class TestLoci:
         assert list(loci) == [7]
         assert loci[7] == [(10, 2, 3), (26, 3, 6)]
 
+    def test_long_genomes(self):
+        # Starts are kept as 32-bit offsets from a shared reference, so can be anywhere
+        loci = Loci([2], {4: ([5_000_000_000], [3]), 7: ([5_000_000_010], [4])})
+        assert loci[4] == [(5_000_000_000, 2, 3)]
+        assert loci[7] == [(5_000_000_010, 2, 4)]
+
+    def test_offsets_must_fit_in_32_bits(self):
+        # Genomes whose loci are 5 Gb apart (not just shifted by indels) can't be kept
+        with pytest.raises(ValueError, match="32 bits"):
+            Loci([2], {4: ([0], [3]), 7: ([5_000_000_000], [3])})
+
     def test_same_number_of_loci(self):
         with pytest.raises(ValueError, match="same number of loci"):
             Loci([2, 3], {4: ([10], [5])})

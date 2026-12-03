@@ -1123,11 +1123,12 @@ def _microsatellite_loci(expanded_ts, expanded):
     """
     Where the microsatellites are in each sample's genome, given the result of
     :func:`_expand_microsatellites`, in the coordinates of the GIG it converts to (whose
-    node IDs are the same), as arrays: ``(samples, unit_lengths, starts, num_units)``, where
-    ``unit_lengths`` has one entry per microsatellite, in order along the genome, and
-    ``starts`` and ``num_units`` one row per sample (in the order of ``samples``) and one
-    column per microsatellite. A sample's position is its reference coordinate, less the
-    number of its gaps before it (including those of other indels). As in the conversion,
+    node IDs are the same), as arrays: ``(samples, unit_lengths, reference, offsets,
+    num_units)``, where ``unit_lengths`` and ``reference`` (the reference coordinates) have
+    one entry per microsatellite, in order along the genome, and ``offsets`` and
+    ``num_units`` (32-bit integers) one row per sample (in the order of ``samples``) and one
+    column per microsatellite. A sample's position is its reference coordinate plus its
+    offset: less the number of its gaps before it (including those of other indels). As in the conversion,
     an isolated sample with no mutation has an unknown state (no gaps and no repeats).
     """
     unit_lengths = {coordinate: len(motif) for coordinate, motif in expanded.values()}
@@ -1135,8 +1136,8 @@ def _microsatellite_loci(expanded_ts, expanded):
     column = {coordinate: i for i, coordinate in enumerate(coordinates)}
     samples = expanded_ts.samples()
     gaps = np.zeros(len(samples), dtype=np.int64)  # each sample's gaps so far
-    starts = np.zeros((len(samples), len(coordinates)), dtype=np.int64)
-    num_units = np.zeros((len(samples), len(coordinates)), dtype=np.int64)
+    offsets = np.zeros((len(samples), len(coordinates)), dtype=np.int32)
+    num_units = np.zeros((len(samples), len(coordinates)), dtype=np.int32)
     sites = _Sites(expanded_ts)
     variant = tskit.Variant(expanded_ts, samples=samples)
     for site, coordinate in enumerate(sites.position):
@@ -1150,7 +1151,17 @@ def _microsatellite_loci(expanded_ts, expanded):
             allele_units = np.array(
                 [0 if allele is None else (len(allele) - allele.count(GAP)) // unit for allele in variant.alleles]
             )
-            starts[:, column[coordinate]] = coordinate - gaps
-            num_units[:, column[coordinate]] = allele_units[variant.genotypes]
+            offsets[:, column[coordinate]] = _as_int32(-gaps)
+            num_units[:, column[coordinate]] = _as_int32(allele_units[variant.genotypes])
         gaps += allele_gaps[variant.genotypes]
-    return samples, np.array([unit_lengths[c] for c in coordinates], dtype=np.int64), starts, num_units
+    units = np.array([unit_lengths[c] for c in coordinates], dtype=np.int64)
+    return samples, units, np.array(coordinates, dtype=np.int64), offsets, num_units
+
+
+def _as_int32(values):
+    """``values`` as 32-bit integers, checking that they fit"""
+    values = np.asarray(values)
+    limits = np.iinfo(np.int32)
+    if len(values) > 0 and (values.min() < limits.min or values.max() > limits.max):
+        raise ValueError("Microsatellite loci must have offsets and numbers of units that fit in 32 bits")
+    return values.astype(np.int32)
