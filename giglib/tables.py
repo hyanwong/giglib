@@ -821,12 +821,24 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         Raise a ValueError unless the iedges of child ``u`` can be used to trace its
         lineage (as in :meth:`id_for_child_at`)
         """
-        self._require_flags_for_child(
-            u,
+        self._require_traceable_flags()
+        self._require_validated_for_child(u)
+
+    def _require_traceable_flags(self):
+        """
+        The flags of :meth:`_require_traceable`, which hold for the whole table (or for its
+        validated rows), so a lineage traced through many nodes need only check them once,
+        and then that the iedges of each node are validated rows
+        """
+        self._require_flags(
             ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
             "then by left position, and non-overlapping",
         )
+
+    def _require_flags(self, flags, message):
+        if (self._flags & flags) != flags:
+            raise ValueError(message)
 
     def _require_flags_for_child(self, u, flags, message):
         """
@@ -835,8 +847,13 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         the validated rows, which include all of ``u``'s iedges. (The index of iedges
         for each child gives the last row of ``u``, even if its rows are not adjacent.)
         """
-        if (self._flags & flags) != flags:
-            raise ValueError(message)
+        self._require_flags(flags, message)
+        self._require_validated_for_child(u)
+
+    def _require_validated_for_child(self, u):
+        """
+        Raise a ValueError unless all the iedges of child ``u`` are validated rows
+        """
         if self._num_validated < len(self):
             if any(end > self._num_validated for _, end in self._id_range_for_child.get(u, {}).values()):
                 raise ValueError(
@@ -1112,6 +1129,10 @@ class IEdgeTable(_ValidityFlags, BaseTable):
             ``u``'s iedges)
         """
         self._require_traceable(u)
+        return self._id_for_child_at(u, position, chromosome)
+
+    def _id_for_child_at(self, u, position, chromosome):
+        # As id_for_child_at(), without its checks
         try:
             start, end = self._id_range_for_child[u][chromosome]
         except KeyError:
@@ -3265,13 +3286,19 @@ class Tables:
                 # Rows added since may not be valid: check the nodes whose steps are reused,
                 # as tracing would (the last is checked when tracing continues from it)
                 for step in steps[:-1]:
-                    self.iedges._require_traceable(step.node)
+                    self.iedges._require_validated_for_child(step.node)
         if not steps:
             identity = PositionMap(1, 0)
             steps = [LineageStep(u, position, chromosome, NULL, Segment(0, math.inf, chromosome), identity)]
         node, x, node_chromosome, _, span, to_node = steps[-1]
         span = (span.left, span.right)
-        while (ie_id := self.iedges.id_for_child_at(node, x, chromosome=node_chromosome)) != NULL:
+        # The flags are checked once, and the rows of each node as it is reached
+        self.iedges._require_traceable_flags()
+        while True:
+            self.iedges._require_validated_for_child(node)
+            ie_id = self.iedges._id_for_child_at(node, x, node_chromosome)
+            if ie_id == NULL:
+                break
             ie = self.iedges[ie_id]
             # The part of the traced genome that goes through this iedge too
             ends = to_node.inverse().interval(ie.child_left, ie.child_right)
