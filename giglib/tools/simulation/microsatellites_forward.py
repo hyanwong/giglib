@@ -304,8 +304,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
         self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
-        self._founder_loci = loci[founders[0]]
-        self.has_centromere = loci.centromere is not None
+        # (The loci given to the constructor are kept, for starting from a tree sequence or
+        # from identical founders later: these founders' loci only replace them while running)
         self._units = loci.unit_lengths
         self._centromere_index = loci.centromere
         self._reference = loci._reference

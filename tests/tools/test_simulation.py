@@ -847,6 +847,14 @@ class TestMicrosatellitesBackward:
         _, from_ts = self.simulate_with_centromere(5)
         assert from_graph.tables == from_ts.tables
 
+    def test_centromere_converted_twice(self):
+        # Continuing a GIG doesn't change the centromere given to the constructor, so the
+        # same simulator converts the tree sequence again in the same way
+        sim, first = self.simulate_with_centromere(0)
+        second = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0, random_seed=1)
+        assert second.tables == first.tables
+        assert sim.loci.centromere == 2
+
     @pytest.mark.parametrize("position", [200, 650.5, 1000])
     def test_bad_centromere_position(self, position):
         # At a microsatellite, not an integer, or beyond the sequence
