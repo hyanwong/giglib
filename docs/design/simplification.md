@@ -376,7 +376,8 @@ in each way, as a simulation goes, is discussed, with measurements, in
 
 ### Incremental simplification: only what has changed
 
-**Status: Proposed.** Both kinds of simplification still cost time in proportion to the graph
+**Status: Proposed, not being built for now** (see "How much would it save?" below). Both
+kinds of simplification still cost time in proportion to the graph
 they keep: a full one re-traces it all, and a restricted one copies, sorts and validates all the
 rows above the horizon (most of its 1.4 s at 100 diploids and 50 Mb). And the measurements show the cost
 of not trimming the founders' history: in case `population_size` (100 diploids, 50 Mb,
@@ -438,12 +439,43 @@ graph that has never been fully simplified (e.g. founders converted from msprime
 at the start). Whether to keep the `horizon` option can be decided once the incremental version is
 measured.
 
+**How much would it save?** Measured before building it (`evaluation/simplify_changes.py`:
+simplifying fully every 10 generations, as case `population_size`, and comparing each result with
+the last, by original node IDs). An iedge of the last result that is in the new one unchanged is
+work that an incremental simplification could skip; the iedges removed or changed, and the new
+ones, are the least it must do:
+
+- **Early in a run, much of the graph changes,** because the founders' history is still being
+  trimmed: 53, 65, 65 and 70% of the iedges were unchanged over generations 10 to 50 with
+  100 diploids (59, 67, 68 and 73% with 300), and most of the changes were more than 100
+  generations above the last samples, as whole clades of the founders' history died out. That
+  work is needed by any method that trims the history, so an incremental simplification would
+  save less than half of a full one.
+- **Later, about 10 to 15% changes per call:** from about 100 generations, 85 to 90% of the iedges
+  were unchanged (100 diploids, to 200 generations), with about 45,000 to 70,000 iedges removed or
+  changed, and as many new, against about 480,000 traced by a full simplification: about 4 times
+  less work. The fraction changed hardly depended on the population size.
+
+**Remeasured after the faster crossovers of {pr}`350`**, with the time of each round (10
+generations, then a full simplification): the full simplification took 74 to 79% of a round at
+100 diploids, 35 to 38% at 1,000 and 13 to 14% at 10,000. The iedges unchanged were 54% rising to
+82 to 89% from about 80 generations at 100 diploids, 62 to 73% over generations 10 to 50 at 1,000,
+and about 56% over generations 10 to 30 at 10,000. Skipping every unchanged iedge would therefore
+save at most about 60% of a long run at 100 diploids (whose 200 generations take about 3
+minutes), about 25% at 1,000, and about 7% at 10,000, the target scale, where the meioses
+dominate; less in practice, for the cost of finding what has changed.
+
+So it is not being built for now: it would pay off mostly where runs are already quick, and not
+enough at the target scale to justify its complexity (the index by parent, editing the tables in
+place, the validity records). Cheaper schedules should be measured first, e.g. restricted
+simplification often, and full simplification more rarely as the run goes on and the founders'
+history stops changing (at 10,000 diploids, a restricted simplification took about 5 s, against
+43 s for a full one).
+
 **Open questions:**
 
-- How much is it worth: what fraction of $S_0$'s material is lost or bypassed between two
-  simplifications (most of it, after 10 generations of a Wright-Fisher population), and how
-  deep are the clades that die out? This decides the cost of each call, and can be measured on the
-  graphs of the evaluation cases before building anything.
+- Does the gain grow with the genome length or the number of generations, in ways not measured
+  here (e.g. at 100 Mb, or over thousands of generations)?
 - Must the node numbering match a full simplification exactly (so that the tables are equal), or
   only up to relabelling?
 - Has this been done for tree sequences? As far as we know, _tskit_'s `simplify` and forward
@@ -512,5 +544,7 @@ whole genomes, is deferred, now that crossovers are placed by stabbing single po
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Should `sample_resolve()` become an option of `simplify()`?
-- Incremental simplification ({ref}`sec_design_simplification_incremental`): is the
-  work per call as small as expected, and should it replace the `horizon` option?
+- Incremental simplification ({ref}`sec_design_simplification_incremental`): measured to save
+  about 4 times the work of a full simplification late in a run, but less than half early on,
+  and full simplification is only 13 to 14% of a run at 10,000 diploids. Is that worth its
+  complexity, compared with cheaper schedules of full and restricted simplification?
