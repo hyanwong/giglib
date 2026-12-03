@@ -152,13 +152,23 @@ only the homology near a proposed break, rather than listing every allowed cross
    `b`, searching from a guess in `v` in proportion to the genomes' lengths (as described above).
    Reject the break if no block is found, if the block is reversed, if `b - 1` isn't in the same
    block (or in a block just before it with the same map), or if the break in `v` is excluded.
-3. **Walk along the chain** from that block, in both directions, one stab per block: each next
-   block is found by stabbing just past the end of the last (trying up to `max_gap` positions to
-   cross a gap), with the last block's offset as the guess, so usually in one step. It must be
-   colinear with the last: the same orientation, after it in both genomes, with gaps of at most
-   `max_gap` in each. A block that isn't (e.g. a paralogous repeat unit, where `u` has more units
-   of a microsatellite than `v`) is skipped, as part of the gap. Accept the break once the blocks
-   cover `min_chain_length` positions, and reject it if the chain ends first.
+3. **Walk along the chain** from that block, in both directions, usually one stab per block. The
+   next block must be colinear with the last: the same orientation, after it in both genomes, with
+   gaps of at most `max_gap` in each. What lies in a gap doesn't matter, as a chain's length is the
+   stretch of `u` it spans (from the start of its first block to the end of its last, including
+   the gaps), so the walk first stabs at the far end of the largest gap allowed, `max_gap` past the
+   end of the last block, with its offset as the guess. That finds the next block if it is longer
+   than `max_gap` (as most are), and skips anything shorter in between, such as a microsatellite
+   whose length differs, in one stab. Otherwise, the gap is searched from its start, skipping
+   blocks that aren't colinear (e.g. a paralogous repeat unit, where `u` has more units of a
+   microsatellite than `v`). As more than one block can come next, and the first found may lead
+   nowhere when another leads further, this is a depth-first search, following each block at most
+   once (how far a block reaches doesn't depend on how it was reached); it only backtracks at dead
+   ends, so usually costs the same as a single walk. Accept the break once the chain spans
+   `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
+   `u` only (the genome whose break is proposed), so a chain can span a slightly different length
+   of `v`, and swapping the genomes can change which breaks are allowed, so which is `u` is a
+   choice for the caller.
 4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
    crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
    when most of `u` is excluded).
@@ -181,19 +191,23 @@ about 10 to 20 kb long, so `min_chain_length` would be about 20 kb or more (more
 often adjacent), rather than the 1 kb used so far. (A rule needing
 colinear, allelic sequence on both sides of a break, rather than a total length, would express this
 more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
-more: the walk takes one stab per block (and more to cross gaps), and blocks end wherever the
-coordinates of `u` and `v` shift (e.g. at a microsatellite that differs) or a lineage's iedge ends
-(at a recombination breakpoint), so it grows in proportion to `min_chain_length`. Measured at 10 Mb
-(10 diploids from msprime, a microsatellite every 2 kb, `evaluation/chain_length.py`), the blocks
-walked are about 1 kb long, about 70% of them ending at a recombination breakpoint rather than a
-shift, and a crossover takes:
+more: the walk takes about one stab per block, and blocks end wherever the coordinates of `u` and
+`v` shift (e.g. at a microsatellite that differs) or a lineage's iedge ends (at a recombination
+breakpoint), so it grows in proportion to `min_chain_length`. Measured at 10 Mb (10 diploids from
+msprime, a microsatellite every 2 kb, `evaluation/chain_length.py`), the blocks walked are about
+1 kb long, about 60% of them continuing with the same offset (ending at a recombination breakpoint
+rather than a shift), and a crossover takes:
 
 | `min_chain_length` | Stabs | Time |
 |---|---|---|
-| 1 kb | 1.4 | 0.26 ms |
-| 10 kb | 16 | 2.5 ms |
-| 20 kb | 33 | 4.8 ms |
-| 100 kb | 180 | 26 ms |
+| 1 kb | 1.3 | 0.24 ms |
+| 10 kb | 8.2 | 0.54 ms |
+| 20 kb | 16.5 | 0.96 ms |
+| 100 kb | 85 | 4.3 ms |
+
+Before chains were measured by their span, and the walk stabbed at the far end of a gap first
+({pr}`350`), it took twice as many stabs (33 at 20 kb, 180 at 100 kb), about half of them to step
+past paralogous repeat units one at a time, and 2.5 times as long.
 
 with almost every proposed break accepted (1.02 proposals per crossover). Before {pr}`324`, the walk
 ended at the first block that wasn't colinear, usually a paralogous repeat unit within a
@@ -210,15 +224,11 @@ which means more proposals, and more often the fall-back.
   recently, a crossover can be placed in the older copy, which listing wouldn't allow (an example
   is a test of {func}`~giglib.tools.recombination.sample_crossover`). This didn't happen in 1,600
   sampled crossovers, in simulations with many duplications.
-- **Overlapping blocks** in `v` (e.g. at copy-number variants) end the walk, rather than being
-  trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
+- **Overlapping blocks** in `v` (e.g. at copy-number variants) aren't followed by the search,
+  rather than being trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
   as greedy chains could ({issue}`313`).
 - **Several offsets** at one break (a region with several copies in `v`) give the one found from the
   guess, rather than any of them.
-- **The walk is greedy:** it takes the first colinear block it finds. If that is a paralogous copy
-  that happens to be colinear with the last block (e.g. an extra repeat unit of `u` lined up with
-  the end of `v`'s units), and the allelic block beyond it is not colinear with it, the chain ends,
-  where the longest path would have skipped the copy instead.
 
 **When a search fails, and the limits used.** Two limits are not principled: a search from a guess
 gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
@@ -264,8 +274,9 @@ a break takes about 1.4 stabs (see above for longer chains).
 - **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
 - **Cheaper long chains,** if `min_chain_length` is large: cross blocks with the same offset in one
   step, by finding where the next shift or the end of a lineage's iedge is, rather than stabbing
-  each block (about 70% of blocks end at recombination breakpoints, not at shifts, so this would
-  take about a third as many stabs); or stab only at the
+  each block (about 60% of blocks end at recombination breakpoints, not at shifts, so this would
+  take about 40% as many stabs; knowing that the offset continues needs the ancestry above the
+  breakpoint, so this needs something like the homology index); or stab only at the
   ends of the chain (`min_chain_length / 2` either side of the break) and accept if both are
   colinear with the break, with offsets differing by no more than the gaps allowed between them,
   plus a few stabs in between to catch an inversion or a paralogous insertion. The second takes a
@@ -282,8 +293,9 @@ a break takes about 1.4 stabs (see above for longer chains).
 4. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
    allowed breaks, and how often searches give up (see above).
 5. **The cost of a longer chain** (done, {pr}`324`, `evaluation/chain_length.py`): in proportion to
-   `min_chain_length`, about 1.7 stabs per kb (see above); about 70% of the blocks walked end at
-   recombination breakpoints, so crossing same-offset blocks in one step would save most stabs.
+   `min_chain_length`, about 0.85 stabs per kb since {pr}`350` (1.7 before; see above); about 60%
+   of the blocks walked end at recombination breakpoints, so crossing same-offset blocks in one
+   step would save most of the rest.
 
 **Simulations to test them on**, from what exists now to what would need building:
 

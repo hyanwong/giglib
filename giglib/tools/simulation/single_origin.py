@@ -71,8 +71,8 @@ def sim_single_origin(
     With probability ``recombination_rate``, a child has two parents (chosen in the same
     way, and distinct), and its genome is the start of one and the end of the other, joined
     at a crossover. As in :class:`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`,
-    a crossover is only placed in a chain of homology between the parents at least
-    ``min_chain_length`` positions long, whose blocks are separated by gaps of at most
+    a crossover is only placed in a chain of homology between the parents that spans at
+    least ``min_chain_length`` positions of the first, whose blocks are separated by gaps of at most
     ``max_gap`` positions, between two positions of a block in the same orientation in both
     parents (chosen uniformly from all such places). If there is none, the child has the
     first parent only. With ``min_chain_fraction``, a chain is also long enough if it covers

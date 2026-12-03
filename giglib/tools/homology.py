@@ -10,7 +10,8 @@ common ancestor. The homology itself is found by :meth:`giglib.Tables.find_homol
   ancestors but the same map);
 - :func:`chains`: joining blocks into chains that are colinear, separated by small gaps
   (e.g. at microsatellites whose lengths differ), as a heuristic for allelic homology;
-- :func:`longest_paths`: for each block, the length of the longest chain through it;
+- :func:`longest_paths`: for each block, the length of the longest chain through it (the
+  stretch of one genome that it spans);
 - :func:`random_homologous_positions`: a random pair of homologous positions, e.g. for
   placing a crossover;
 - :func:`plot`: a dot plot of the homology between two genomes, coloured by the time to
@@ -208,11 +209,15 @@ def longest_paths(blocks, *, max_gap):
     """
     For each block, the length of the longest chain through it: a series of blocks linked
     as in :func:`chains` (in the same order and orientation in both genomes, on the same
-    chromosomes, with gaps of at most ``max_gap``), counting the positions where a block
-    overlaps the previous one once. Unlike :func:`chains`, which divides the blocks
-    greedily into chains, every chain through a block counts, so the result for a block
-    depends only on the blocks it can be linked to, directly or through others, not on
-    which chains other blocks are put in (see :ref:`sec_design_recombination_sampling`).
+    chromosomes, with gaps of at most ``max_gap``). A chain's length is the stretch of
+    ``u`` that it spans, from the start of its first block to the end of its last,
+    including the gaps between blocks (which are limited in both genomes, but only
+    measured in ``u``). So what lies in a gap doesn't matter, and a walk along a chain can
+    skip over it (see :ref:`sec_design_finding_homology`). Unlike :func:`chains`, which
+    divides the blocks greedily into chains, every chain through a block counts, so the
+    result for a block depends only on the blocks it can be linked to, directly or through
+    others, not on which chains other blocks are put in (see
+    :ref:`sec_design_recombination_sampling`).
     It is found in one pass along the links in each direction, so in a time that grows
     with the number of links, rather than with the number of chains times the number of
     blocks.
@@ -224,8 +229,8 @@ def longest_paths(blocks, *, max_gap):
 
     :param list(Block) blocks: The blocks, e.g. from :func:`homology_blocks`
     :param int max_gap: The maximum gap between consecutive blocks in a chain
-    :return: The length of the longest chain through each block, in the order of
-        ``blocks``
+    :return: The length of the longest chain through each block (the stretch of ``u``
+        it spans), in the order of ``blocks``
     :rtype: list(int)
     """
     links = {k: [] for k in range(len(blocks))}  # block: [(a block it can follow, trim), ...]
@@ -233,17 +238,17 @@ def longest_paths(blocks, *, max_gap):
     # Blocks ordered by where they end in u: a block can only follow one that ends before
     # it does, so every block comes after all those it can follow
     order = sorted(range(len(blocks)), key=lambda k: _end_order(blocks[k]))
-    # The longest chain ending with each block, and the most it can be extended after it.
-    # Following a block adds its chain but trims the start of this one, so only counts if
-    # that makes the chain longer
-    ending = {}
+    # The earliest start in u of a chain ending with each block, and the latest end of a
+    # chain starting with it. Trimming a block to follow another doesn't change where the
+    # chain starts or ends, so the trims aren't needed
+    start = {}
     for i in order:
-        ending[i] = blocks[i].length + max([0, *(ending[j] - trim for j, trim in links[i])])
-    after = dict.fromkeys(order, 0)
+        start[i] = min([blocks[i].u_left, *(start[j] for j, _ in links[i])])
+    end = {i: blocks[i].u_right for i in order}
     for i in reversed(order):
-        for j, trim in links[i]:  # j can come before i, which then adds its untrimmed part
-            after[j] = max(after[j], blocks[i].length - trim + after[i])
-    return [ending[k] + after[k] for k in range(len(blocks))]
+        for j, _ in links[i]:  # j can come before i
+            end[j] = max(end[j], end[i])
+    return [end[k] - start[k] for k in range(len(blocks))]
 
 
 def _add_links(pool, links, max_gap):

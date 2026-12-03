@@ -27,7 +27,7 @@ Its rules are:
 - An expansion copies the last repeat of a microsatellite from the parent, so the copy's
   homology is recorded, as for slippage; a contraction deletes the last repeat.
 - Each meiosis has one crossover, placed in a chain of homology between the parent genomes
-  that is at least `min_chain_length` long, with gaps of at most `max_gap` between its blocks,
+  that spans at least `min_chain_length` positions, with gaps of at most `max_gap` between its blocks,
   and never inside a microsatellite (or the centromere, if there is one).
 
 ```{code-cell}
