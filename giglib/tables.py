@@ -2882,12 +2882,15 @@ class Tables:
                         break
 
             # Pass the material up through the iedges above u. The pieces of material that u
-            # passes up on a chromosome don't overlap (where lineages overlap, u is a branch
-            # point, and passes up its own material instead), so each iedge finds the pieces
-            # it overlaps by bisection in a single list of them all, in order of position.
-            # (Searching each lineage's pieces in turn, for each iedge, would take time
-            # proportional to the number of lineages times the number of iedges, although
-            # most pairs don't meet: both grow with the genome length and the population.)
+            # passes up on a chromosome don't overlap: a sample passes up one piece, its whole
+            # genome, and otherwise, where two or more lineages overlap, u is a branch point
+            # and passes up its own material (with the ends of lineages), while each lineage
+            # passes up only where it is alone. So, in order of position, the pieces' right
+            # ends are in order too, and each iedge finds the pieces it overlaps by bisection
+            # in a single list of them all. (Searching each lineage's pieces in turn, for each
+            # iedge, would take time proportional to the number of lineages times the number
+            # of iedges, although most pairs don't meet: both grow with the genome length and
+            # the population.)
             for chromosome, keys in passing_up.items():
                 pieces = sorted((left, right, key) for key, intervals in keys.items() for left, right in intervals)
                 rights = [right for _, right, _ in pieces]
