@@ -279,6 +279,29 @@ class TestEdgeCases:
         assert gig.sequence_length(0) == 10
         assert gig.sequence_length(1) == 9
 
+    def test_gaps_inherited_before_changing_parent(self):
+        # A deletion at reference coordinate 2 is above node 2, the parent of samples 0
+        # and 1 in the first tree. In the second tree, 0's parent is 3, which doesn't have
+        # the deletion, so 0's positions there are one less than 3's
+        tables = tskit.TableCollection(sequence_length=10)
+        for time in (0, 0, 1, 2, 3):
+            tables.nodes.add_row(time=time, flags=tskit.NODE_IS_SAMPLE if time == 0 else 0)
+        tables.edges.add_row(left=0, right=5, parent=2, child=0)
+        tables.edges.add_row(left=0, right=10, parent=2, child=1)
+        tables.edges.add_row(left=0, right=10, parent=4, child=2)
+        tables.edges.add_row(left=5, right=10, parent=3, child=0)
+        tables.edges.add_row(left=5, right=10, parent=4, child=3)
+        site = tables.sites.add_row(position=1, ancestral_state="AT")
+        tables.mutations.add_row(site=site, node=2, derived_state="A-")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence())
+        iedges = {(ie.child, ie.parent): ie for ie in gig.iedges}
+        assert (iedges[0, 3].child_left, iedges[0, 3].parent_left) == (4, 5)
+        assert (iedges[1, 2].child_left, iedges[1, 2].child_right) == (0, 9)  # no break: both lack 2
+        assert [(ie.child_left, ie.parent_left) for ie in gig.iedges_for_child(2)] == [(0, 0), (2, 3)]
+        assert gig.sequence_length(0) == 9
+        assert gig.sequence_length(3) == 10
+
     def test_reference_sequence_ignored(self):
         tables = isolated_sample_ts([]).dump_tables()
         tables.reference_sequence.data = "ACGTAC"
