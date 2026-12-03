@@ -70,6 +70,10 @@ class DTWF_simulator:
                     child_genome,
                     recombination_rate,
                 )
+                # Validating as each genome is added keeps every row validated, which is
+                # cheap (only the new rows are checked), and lets tracing a lineage skip the
+                # check of each node's rows that it needs while some rows aren't validated
+                self.validate()
 
     def add_inheritance_paths(self, parent_nodes, child_node, recombination_rate):
         # For the first generation, this will need to use self.seq_lens
@@ -115,7 +119,9 @@ class DTWF_simulator:
 
         If skip_validate is False (default), the iedges are validated at the start of
         each generation, so that find_homology() can be used on the parents (it only
-        needs the parents' iedges, added in earlier generations, to be validated).
+        needs the parents' iedges, added in earlier generations, to be validated), and
+        again after each child genome's iedges are added, so that every row is validated
+        whenever a lineage is traced (which then needn't check each node's rows).
         Setting this to True instead marks them as valid without checking, which saves
         a little simulation time, at the expense of not doing any validation (dangerous!)
 
@@ -177,8 +183,8 @@ class DTWF_simulator:
 
     def validate(self):
         """
-        Validate the iedges added since the last call (i.e. in the previous generation),
-        or if ``skip_validate`` is True, mark them as valid without checking
+        Validate the iedges added since the last call (e.g. those of the last child
+        genome), or if ``skip_validate`` is True, mark them as valid without checking
         """
         if self.skip_validate:
             self.tables.iedges.set_bitflag(gigl.ValidFlags.IEDGES_ALL)
