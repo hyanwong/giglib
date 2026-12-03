@@ -8,7 +8,7 @@ import collections.abc
 import numpy as np
 
 import giglib as gigl
-from giglib.tools import recombination
+from giglib.tools import indels, recombination
 
 from .one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 
@@ -204,8 +204,6 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
-        from giglib.tools import indels
-
         if self.has_centromere:
             raise ValueError("Starting from a tree sequence doesn't support a centromere yet")
         gig, (samples, unit_lengths, reference, offsets, num_units) = (
@@ -394,7 +392,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             shift += num_change * unit
         # Each locus moves by the changes in length of the loci before it
         starts += np.cumsum(changes) - changes
-        self._loci[child] = (_as_int32(starts - self._reference), nums)
+        self._loci[child] = (indels._as_int32(starts - self._reference), nums)
         self._loci_snapshot = None
         child_left = 0
         for parent, parent_start, length in _merge_segments(segments):
@@ -559,7 +557,7 @@ class Loci(collections.abc.Mapping):
             starts = np.asarray(starts, dtype=np.int64)
             if len(starts) != len(unit_lengths) or len(num_units) != len(unit_lengths):
                 raise ValueError(f"Genome {u} must have the same number of loci as the unit lengths given")
-            genomes[u] = (_as_int32(starts - reference), _as_int32(num_units))
+            genomes[u] = (indels._as_int32(starts - reference), indels._as_int32(num_units))
         self._set(unit_lengths, reference, genomes)
 
     @classmethod
@@ -613,12 +611,3 @@ def _read_only(values, dtype):
     view = np.asarray(values, dtype=dtype).view()
     view.flags.writeable = False
     return view
-
-
-def _as_int32(values):
-    """``values`` as 32-bit integers, checking that they fit"""
-    values = np.asarray(values)
-    limits = np.iinfo(np.int32)
-    if len(values) > 0 and (values.min() < limits.min or values.max() > limits.max):
-        raise ValueError("Microsatellite loci must have offsets and numbers of units that fit in 32 bits")
-    return values.astype(np.int32)

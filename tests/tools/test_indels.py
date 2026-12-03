@@ -596,6 +596,15 @@ class TestErrors:
         with pytest.raises(ValueError, match="same length"):
             function(self.ts_with_sites([(5, "ATCG", "A")]))
 
+    def test_loci_values_must_fit_in_32_bits(self):
+        fits = indels._as_int32([-(2**31), 2**31 - 1])
+        assert fits.dtype == np.int32
+        assert fits.tolist() == [-(2**31), 2**31 - 1]
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([2**31])
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([-(2**31) - 1])
+
     def test_overlapping_sites(self):
         with pytest.raises(ValueError, match="overlaps"):
             indels.from_tree_sequence(self.ts_with_sites([(5, "ATCG", "A---"), (7, "C", "G")]))

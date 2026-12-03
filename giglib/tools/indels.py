@@ -1151,10 +1151,17 @@ def _microsatellite_loci(expanded_ts, expanded):
             allele_units = np.array(
                 [0 if allele is None else (len(allele) - allele.count(GAP)) // unit for allele in variant.alleles]
             )
-            offsets[:, column[coordinate]] = -gaps
-            num_units[:, column[coordinate]] = allele_units[variant.genotypes]
+            offsets[:, column[coordinate]] = _as_int32(-gaps)
+            num_units[:, column[coordinate]] = _as_int32(allele_units[variant.genotypes])
         gaps += allele_gaps[variant.genotypes]
-    if len(samples) > 0 and gaps.max() > np.iinfo(np.int32).max:
-        raise ValueError("Too many gaps before a microsatellite for its offset to fit in 32 bits")
     units = np.array([unit_lengths[c] for c in coordinates], dtype=np.int64)
     return samples, units, np.array(coordinates, dtype=np.int64), offsets, num_units
+
+
+def _as_int32(values):
+    """``values`` as 32-bit integers, checking that they fit"""
+    values = np.asarray(values)
+    limits = np.iinfo(np.int32)
+    if len(values) > 0 and (values.min() < limits.min or values.max() > limits.max):
+        raise ValueError("Microsatellite loci must have offsets and numbers of units that fit in 32 bits")
+    return values.astype(np.int32)
