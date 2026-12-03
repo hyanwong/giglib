@@ -227,7 +227,7 @@ def case_genome_length(size):
     # listing every allowed crossover, for comparison
     converter = DTWF_microsatellite_sim([], mutation_rate=1e-3, min_chain_length=CHAIN, max_gap=100)
     founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
-    loci = dict(converter.loci)
+    loci = converter.loci
     start = time.perf_counter()
     converter.run_from_graph(founders, loci, 0, random_seed=1)
     fixed = time.perf_counter() - start
@@ -340,7 +340,7 @@ def case_population_size(size):
     }
 
     sim = DTWF_microsatellite_sim([], **params)
-    sim.run_from_graph(founders, dict(converter.loci), 0, random_seed=1)
+    sim.run_from_graph(founders, converter.loci, 0, random_seed=1)
     restricted = hasattr(sim, "simplify") and "horizon" in inspect.signature(sim.tables.simplify).parameters
 
     def simplify(horizon):

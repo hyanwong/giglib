@@ -7,7 +7,7 @@ import tskit
 from giglib.tools import homology, indels
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
-from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim, Loci
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
@@ -751,7 +751,7 @@ class TestMicrosatellitesBackward:
         params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40}
         converter = DTWF_microsatellite_sim([], **params)
         founders = converter.run_from_tree_sequence(ts, dict(self.loci), 0)
-        loci = {u: converter.loci[u] for u in founders.sample_nodes().ids}
+        loci = converter.loci.subset(founders.sample_nodes().ids)
         from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
         from_ts = DTWF_microsatellite_sim([], **params).run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         assert from_graph.tables == from_ts.tables
@@ -762,39 +762,41 @@ class TestMicrosatellitesBackward:
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 3, random_seed=1)
         last = [int(u) for u in gig.sample_nodes(time=0).ids]
         more = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        result = more.run_from_graph(gig, {u: sim.loci[u] for u in last}, 2, random_seed=1)
+        result = more.run_from_graph(gig, sim.loci.subset(last), 2, random_seed=1)
         assert len(result.nodes) == len(gig.nodes) + 2 * len(last)
         for u in result.sample_nodes(time=0).ids:
             expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci[u])
             assert result.sequence_length(u) == expected
 
-    def test_continued_from_a_graph_needs_the_same_loci(self):
+    def test_continued_from_a_graph_needs_loci(self):
+        # The loci must be a Loci, which has the same unit lengths for every genome
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
         loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
-        loci[0] = loci[0][1:]
-        with pytest.raises(ValueError, match="same microsatellites"):
+        with pytest.raises(TypeError, match="must be a Loci"):
             sim.run_from_graph(gig, loci, 1)
 
-    def test_continued_from_a_graph_needs_the_same_unit_lengths(self):
+    def test_continued_from_a_graph_needs_a_unit_at_each_microsatellite(self):
+        # e.g. a founder with missing data at a microsatellite (no units) can't be continued
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
-        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
-        start, unit, num = loci[0][0]
-        loci[0] = [(start, unit + 1, num)] + loci[0][1:]
-        with pytest.raises(ValueError, match="same unit length"):
-            sim.run_from_graph(gig, loci, 1)
+        loci = sim.loci.subset(gig.sample_nodes().ids)
+        arrays = {u: loci.arrays(u) for u in loci}
+        starts, num_units = arrays[0]
+        arrays[0] = (starts, np.concatenate(([0], num_units[1:])))
+        with pytest.raises(ValueError, match="at least one unit"):
+            sim.run_from_graph(gig, Loci(loci.unit_lengths, arrays), 1)
 
     def test_continued_from_a_graph_needs_founders_at_time_0(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
-        loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
+        loci = sim.loci.subset(gig.sample_nodes().ids)
         tables = gig.dump_tables()
         tables.change_times(10)  # the founders are now at time 10
         with pytest.raises(ValueError, match="at time 0"):
             sim.run_from_graph(tables.graph(), loci, 1)
         with pytest.raises(ValueError, match="at least one founder"):
-            sim.run_from_graph(gig, {}, 1)
+            sim.run_from_graph(gig, loci.subset([]), 1)
 
     def test_continued_from_a_graph_needs_one_chromosome(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
@@ -805,7 +807,7 @@ class TestMicrosatellitesBackward:
         tables.iedges.add_row(founders[0], root, child_right=10, child_chromosome=1, parent_chromosome=1)
         tables.sort()
         with pytest.raises(ValueError, match="single chromosome"):
-            sim.run_from_graph(tables.graph(), {u: sim.loci[u] for u in founders}, 1)
+            sim.run_from_graph(tables.graph(), sim.loci.subset(founders), 1)
 
     def test_continued_forward_needs_pairs(self):
         ts = self.tree_sequence().simplify(samples=[0, 1, 2])
@@ -1206,3 +1208,51 @@ class TestSingleOrigin:
     def test_too_small(self, population_size, generations):
         with pytest.raises(ValueError, match="at least 1"):
             sim_single_origin(population_size, generations, duplication_rate=0.1, deletion_rate=0.1)
+
+
+class TestLoci:
+    def example(self):
+        # Two loci, with unit lengths 2 and 3, in genomes 4 and 7
+        return Loci([2, 3], {4: ([10, 30], [5, 6]), 7: ([10, 26], [3, 6])})
+
+    def test_tuples(self):
+        loci = self.example()
+        assert loci[4] == [(10, 2, 5), (30, 3, 6)]
+        assert loci[7] == [(10, 2, 3), (26, 3, 6)]
+        assert sorted(loci) == [4, 7]
+
+    def test_arrays_are_read_only(self):
+        starts, num_units = self.example().arrays(4)
+        assert starts.tolist() == [10, 30]
+        with pytest.raises(ValueError):
+            num_units[0] = 1
+
+    def test_subset(self):
+        loci = self.example().subset([7])
+        assert list(loci) == [7]
+        assert loci[7] == [(10, 2, 3), (26, 3, 6)]
+
+    def test_same_number_of_loci(self):
+        with pytest.raises(ValueError, match="same number of loci"):
+            Loci([2, 3], {4: ([10], [5])})
+
+    def test_from_a_simulation(self):
+        sim = DTWF_microsatellite_sim([(20, 2, 5), (70, 3, 4)], mutation_rate=0.2, min_chain_length=50, max_gap=20)
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=4, random_seed=1)
+        last = gig.sample_nodes(time=0).ids
+        assert {int(u) for u in last} <= set(sim.loci)
+        assert sim.loci.unit_lengths.tolist() == [2, 3]
+        for u in last:
+            starts, num_units = sim.loci.arrays(u)
+            assert sim.loci[u] == list(zip(starts.tolist(), [2, 3], num_units.tolist()))
+
+    def test_snapshot(self):
+        # sim.loci is made once until the loci change, and an earlier one doesn't change
+        sim = DTWF_microsatellite_sim([(20, 2, 5), (70, 3, 4)], mutation_rate=0.2, min_chain_length=50, max_gap=20)
+        sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        before = sim.loci
+        assert sim.loci is before
+        num_genomes = len(before)
+        sim.new_population(-1)
+        assert len(before) == num_genomes
+        assert len(sim.loci) == num_genomes + 6
