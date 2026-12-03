@@ -13,19 +13,11 @@ execute:
 launch_buttons:
   binderhub_url: ""
 
-repository:
-  url: https://github.com/hyanwong/giglib
-  branch: main
-  path_to_book: docs
-
 bibtex_bibfiles:
   - references.bib
 
 html:
   favicon: _static/giglib_icon.png
-  use_issues_button: true
-  use_repository_button: true
-  use_edit_page_button: true
   # Do not edit this - the version placeholder is replaced by the
   # current version during a distribution build in the Makefile
   extra_navbar: giglib __GIGL_VERSION__
@@ -45,7 +37,16 @@ sphinx:
 
     config:
       html_theme: sphinx_book_theme
+      # Setting html_theme_options here replaces the options that jupyter-book would
+      # make from its `repository` and `html` settings, so the buttons in the top
+      # bar (a link to GitHub, opening an issue, editing a page) are set here too.
       html_theme_options:
+        repository_url: https://github.com/hyanwong/giglib
+        repository_branch: main
+        path_to_docs: docs
+        use_repository_button: true
+        use_issues_button: true
+        use_edit_page_button: true
         pygments_dark_style: monokai
         logo:
           image_dark: _static/giglib_logo_dark.png
