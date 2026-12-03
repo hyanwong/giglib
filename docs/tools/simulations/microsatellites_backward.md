@@ -69,6 +69,12 @@ print("After 20 more generations, genome lengths:",
       sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
 ```
 
+A centromere given to the forward simulator, as `(position, unit_length, num_units)`, is then
+at that position of the tree sequence: a single position, so msprime has, in effect, no
+recombination across it, and every founder has the same array of `num_units` units, all copies of
+one unit of its own repeat ancestor. The arrays then change in the forward generations, as from
+identical founders (see {ref}`sec_tools_simulation_microsatellites_forward`).
+
 To run several forward simulations from the same founders, or to continue one later (e.g.
 after simplifying it), the GIG can be continued with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`,

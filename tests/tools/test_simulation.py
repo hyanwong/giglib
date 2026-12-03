@@ -790,6 +790,72 @@ class TestMicrosatellitesBackward:
             expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci[u])
             assert result.sequence_length(u) == expected
 
+    centromere = (650, 5, 10)  # 10 units of 5 positions, at position 650 of the tree sequence
+
+    def simulate_with_centromere(self, gens, **kwargs):
+        sim = DTWF_microsatellite_sim(
+            [],
+            mutation_rate=0.2,
+            min_chain_length=100,
+            max_gap=40,
+            centromere=self.centromere,
+            centromere_rate=0.5,
+            centromere_mean_units=2,
+            **kwargs,
+        )
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), gens, random_seed=1)
+        return sim, gig
+
+    def test_centromere_in_the_founders(self):
+        # Every founder has the same centromere, after the second microsatellite (500), and
+        # its 10 units are copies of a single unit, of its own repeat ancestor
+        sim, gig = self.simulate_with_centromere(0)
+        assert sim.loci.centromere == 2
+        for u in gig.sample_nodes().ids:
+            start, unit, num = sim.loci[u][2]
+            assert (unit, num) == (5, 10)
+            assert gig.haplotype(u)[start : start + 50] == "N" * 50
+        repeat_ancestor = len(gig.nodes) - 2  # the repeat ancestors are last, in order
+        assert gig.nodes[repeat_ancestor].time == np.inf
+        assert gig.nodes[repeat_ancestor].metadata["microsatellite"]["unit_length"] == 5
+        assert len([ie for ie in gig.iedges if ie.parent == repeat_ancestor]) == 10
+
+    def test_centromere_continued_forward(self):
+        # The centromere changes size, and never has a crossover in it
+        sim, gig = self.simulate_with_centromere(5)
+        sizes = set()
+        for u in gig.sample_nodes(time=0).ids:
+            start, unit, num = sim.loci[u][2]
+            sizes.add(num)
+            parents = {
+                ie.parent
+                for ie in gig.iedges_for_child(u)
+                if ie.child_left < start + unit * num and ie.child_right > start
+            }
+            assert len(parents) == 1
+        assert len(sizes) > 1
+
+    def test_centromere_continued_from_a_graph(self):
+        # sim.loci says which locus is the centromere, so continuing from the converted
+        # founders is the same as continuing from the tree sequence
+        converter, founders = self.simulate_with_centromere(0)
+        loci = converter.loci.subset(founders.sample_nodes().ids)
+        assert loci.centromere == 2
+        params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40, "centromere_rate": 0.5}
+        params["centromere_mean_units"] = 2
+        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
+        _, from_ts = self.simulate_with_centromere(5)
+        assert from_graph.tables == from_ts.tables
+
+    @pytest.mark.parametrize("position", [200, 650.5, 1000])
+    def test_bad_centromere_position(self, position):
+        # At a microsatellite, not an integer, or beyond the sequence
+        sim = DTWF_microsatellite_sim(
+            [], mutation_rate=0, min_chain_length=100, max_gap=40, centromere=(position, 5, 10)
+        )
+        with pytest.raises(ValueError, match="centromere's position"):
+            sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+
     def test_continued_from_a_graph_needs_loci(self):
         # The loci must be a Loci, which has the same unit lengths for every genome
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
@@ -1253,6 +1319,14 @@ class TestLoci:
         loci = self.example().subset([7])
         assert list(loci) == [7]
         assert loci[7] == [(10, 2, 3), (26, 3, 6)]
+
+    def test_centromere(self):
+        loci = Loci([2, 3], {4: ([10, 20], [3, 4])}, centromere=1)
+        assert loci.centromere == 1
+        assert loci.subset([4]).centromere == 1
+        assert Loci([2, 3], {4: ([10, 20], [3, 4])}).centromere is None
+        with pytest.raises(ValueError, match="index of one of the loci"):
+            Loci([2, 3], {4: ([10, 20], [3, 4])}, centromere=2)
 
     def test_long_genomes(self):
         # Starts are kept as 32-bit offsets from a shared reference, so can be anywhere

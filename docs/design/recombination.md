@@ -469,15 +469,38 @@ window widened until the competing paths are resolved); and good values of `T`.
 
 ## Recombination maps (e.g. centromeres)
 
-**Status: Proposed.** Some rules apply to *regions*: e.g. crossovers are suppressed within a
-centromere, though gene conversion is allowed there ({issue}`186`), and crossover rates vary along
-a genome. Without a reference, a recombination map is an {ref}`inherited annotation
+**Status: Proposed; step 1 (below) implemented.** Some rules apply to *regions*: e.g. crossovers
+are suppressed within a centromere, though gene conversion is allowed there ({issue}`186`), and
+crossover rates vary along a genome. Without a reference, a recombination map is an {ref}`inherited annotation
 <sec_design_annotations>`: a rate on each break of the founders' genomes (e.g. uniform, with a
 centromere at or near zero), inherited by descent. A centromere then stays cold however much its
 tandem repeats expand or contract, and the answer to the question in {issue}`186`, of whether
 suppression of recombination is inherited, is that it is. How maps are defined, inherited and
 stored is in the {ref}`annotations design note <sec_design_annotations>`; this section is about using
 them to place crossovers.
+
+**Steps.** What matters most is that placing crossovers stays fast; finding all the homology
+between two genomes is rare, so can be slower.
+
+1. **A centromere, as a map with two breaks** (done): rate zero within it, and uniform elsewhere,
+   which is an excluded region (below), so needs no change to placing crossovers. Real centromeres
+   are arrays of thousands of satellite repeats of about 150 to 200 bp (in humans, 171 bp
+   alpha satellite, in higher-order repeats, in arrays of about 0.3 to 5 Mb), so the centromere is
+   an array of repeat units, tracked in each genome like a microsatellite (an offset from a
+   reference start, and a number of units), and excluded from crossovers.
+   {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`
+   puts it at a single position of the tree sequence, so msprime has, in effect, no recombination
+   across it, and every founder has the same array, of copies of one unit of its own repeat
+   ancestor; the arrays then vary in the forward generations. As breaks are never proposed in it,
+   placing crossovers never traces it, so its thousands of homologous units ({issue}`308`) only
+   cost time when finding all the homology between two genomes, whose arrays pair unit by unit
+   wherever their numbers of units differ.
+2. **Maps of rates along each founder's genome:** piecewise constant, inherited by descent, and
+   carried down to each child like the loci; breaks proposed in proportion to the focal genome's
+   rate, as below. The excluded regions then become the parts of the map with rate zero.
+3. **Maps that change during a simulation** (e.g. a hotspot that arises in one lineage), which
+   need storing as rows that change along lineages (see {ref}`sec_design_annotations`): only
+   once a simulation needs them.
 
 **Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
 {func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
