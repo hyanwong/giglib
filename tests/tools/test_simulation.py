@@ -776,6 +776,17 @@ class TestMicrosatellitesBackward:
         with pytest.raises(TypeError, match="must be a Loci"):
             sim.run_from_graph(gig, loci, 1)
 
+    def test_continued_from_a_graph_needs_a_unit_at_each_microsatellite(self):
+        # e.g. a founder with missing data at a microsatellite (no units) can't be continued
+        sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
+        loci = sim.loci.subset(gig.sample_nodes().ids)
+        arrays = {u: loci.arrays(u) for u in loci}
+        starts, num_units = arrays[0]
+        arrays[0] = (starts, np.concatenate(([0], num_units[1:])))
+        with pytest.raises(ValueError, match="at least one unit"):
+            sim.run_from_graph(gig, Loci(loci.unit_lengths, arrays), 1)
+
     def test_continued_from_a_graph_needs_founders_at_time_0(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
@@ -1234,3 +1245,14 @@ class TestLoci:
         for u in last:
             starts, num_units = sim.loci.arrays(u)
             assert sim.loci[u] == list(zip(starts.tolist(), [2, 3], num_units.tolist()))
+
+    def test_snapshot(self):
+        # sim.loci is made once until the loci change, and an earlier one doesn't change
+        sim = DTWF_microsatellite_sim([(20, 2, 5), (70, 3, 4)], mutation_rate=0.2, min_chain_length=50, max_gap=20)
+        sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        before = sim.loci
+        assert sim.loci is before
+        num_genomes = len(before)
+        sim.new_population(-1)
+        assert len(before) == num_genomes
+        assert len(sim.loci) == num_genomes + 6

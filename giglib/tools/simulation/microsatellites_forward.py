@@ -120,6 +120,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.sample_crossovers = sample_crossovers
         self._set_loci_order(self._founder_loci)
         self._loci = {}  # node: (starts, numbers of units) of its loci, as arrays in order (see loci)
+        self._loci_snapshot = None  # the Loci returned by loci, until _loci changes
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         if set(seq_lens) != {0}:
@@ -132,12 +133,14 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         starts = np.array([start for start, _, _ in in_order], dtype=np.int64)
         nums = np.array([num for _, _, num in in_order], dtype=np.int64)
         self._loci = {u: (starts, nums) for nodes in pop.values() for u in nodes}
+        self._loci_snapshot = None
         return pop
 
     def _remap_nodes(self, node_map, current):
         super()._remap_nodes(node_map, current)
         # Only the current population's loci are needed for the next generation
         self._loci = {int(node_map[u]): self._loci[u] for u in current}
+        self._loci_snapshot = None
 
     def _set_loci_order(self, founder_loci):
         # Every genome has the same loci, in the same order along it (crossovers are allelic),
@@ -159,9 +162,14 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         ``sim.loci.subset(gig.sample_nodes(time=0).ids)``; continuing doesn't support a
         centromere yet.
 
+        It is a snapshot, which doesn't change as the simulation continues, and is made
+        once each time the loci change, so reading it repeatedly is cheap.
+
         :rtype: Loci
         """
-        return Loci(self._units, self._loci)
+        if self._loci_snapshot is None:
+            self._loci_snapshot = Loci(self._units, self._loci)
+        return self._loci_snapshot
 
     def run_from_tree_sequence(self, ts, microsatellites, gens, *, num_diploids=None, random_seed=None):
         """
@@ -231,6 +239,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         founders = sorted(loci)
         if len(founders) == 0:
             raise ValueError("There must be at least one founder (in loci)")
+        # The simulation never loses the last unit of a microsatellite, and expands one by
+        # copying its last unit, so each must have one (e.g. not missing data in a founder)
+        if any(np.any(loci.arrays(u)[1] < 1) for u in founders):
+            raise ValueError("Each microsatellite of each founder must have at least one unit")
         # The children are added below the founders, one generation at a time
         if any(gig.tables.nodes.time[u] != 0 for u in founders):
             raise ValueError("The founders must be at time 0")
@@ -250,6 +262,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self._founder_loci = loci[founders[0]]
         self._set_loci_order(self._founder_loci)
         self._loci = {u: loci.arrays(u) for u in founders}
+        self._loci_snapshot = None
         if num_diploids is None:
             num_diploids = len(self.pop)
         return self.run_more(num_diploids, gens)
@@ -373,6 +386,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         # Each locus moves by the changes in length of the loci before it
         starts += np.cumsum(changes) - changes
         self._loci[child] = (starts, nums)
+        self._loci_snapshot = None
         child_left = 0
         for parent, parent_start, length in _merge_segments(segments):
             self.add_iedge_row(
