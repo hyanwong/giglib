@@ -67,8 +67,8 @@ indels, the gaps of the ancestral states are recorded once, and each node's offs
 where a mutation changes it. Where the differences are themselves common (microsatellites differ
 between most genomes), record them relative to a parent, and pass them down lazily: a mutation's
 change is added once at its node, for the whole subtree below it, rather than to every node below
-it, so the conversion takes time proportional to the edges and mutations, rather than to the
-sites times the nodes ({pr}`344`).
+it, so the conversion takes time proportional to the edges times the depth of the trees, plus the
+mutations and the lengths of their alleles, rather than to the sites times the nodes ({pr}`344`).
 
 **Stop as soon as the answer is known, and check lazily.** A search that only needs the most recent
 homology can stop once every position still being traced has found some, and the check for that

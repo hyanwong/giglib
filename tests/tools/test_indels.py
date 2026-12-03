@@ -302,6 +302,33 @@ class TestEdgeCases:
         assert gig.sequence_length(0) == 9
         assert gig.sequence_length(3) == 10
 
+    def test_root_without_samples_has_the_ancestral_state(self):
+        # In a tree sequence that isn't simplified, node 3's parent 4 is a root with no
+        # samples below it: the ancestral state is still a mutation above it
+        tables = tskit.TableCollection(sequence_length=10)
+        for time in (0, 0, 1, 1, 2):
+            tables.nodes.add_row(time=time, flags=tskit.NODE_IS_SAMPLE if time == 0 else 0)
+        for child in (0, 1):
+            tables.edges.add_row(left=0, right=10, parent=2, child=child)
+        tables.edges.add_row(left=0, right=10, parent=4, child=3)
+        tables.sites.add_row(position=5, ancestral_state="G")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence())
+        assert gig.allele_at(3, 5) == "G"
+        assert gig.allele_at(0, 5) == "G"
+
+    def test_long_deletion(self):
+        # A deletion of 2000 positions, as a single site, above sample 0
+        ts = msprime.sim_ancestry(2, sequence_length=3000, ploidy=1, random_seed=1)
+        tables = ts.dump_tables()
+        site = tables.sites.add_row(position=500, ancestral_state="A" * 2000)
+        tables.mutations.add_row(site=site, node=0, derived_state="A" + "-" * 1999)
+        tables.sort()
+        ts = tables.tree_sequence()
+        gig = indels.from_tree_sequence(ts)
+        assert_haplotypes_match(gig, ts)
+        assert gig.sequence_length(0) == 1001
+
     def test_reference_sequence_ignored(self):
         tables = isolated_sample_ts([]).dump_tables()
         tables.reference_sequence.data = "ACGTAC"

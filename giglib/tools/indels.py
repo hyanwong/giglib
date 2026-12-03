@@ -362,8 +362,13 @@ class _NodeGaps:
             for j, char in enumerate(state)
             if char == GAP
         ]
+        # The roots of the tree: the nodes without a parent that have children, and (as in
+        # tskit) the isolated samples, kept up to date as edges change
+        self.roots_with_children = set()
+        self.isolated_samples = {u for u in range(ts.num_nodes) if self.is_sample[u]}
         self.site = None
         self.mutation_state = {}
+        self._gaps_before = {}  # for each allele at the current site, the gaps before each index
 
     def offset(self, u):
         """How many more gaps node ``u`` has than the ancestral states, before the current site"""
@@ -377,6 +382,11 @@ class _NodeGaps:
         self.joined[child] = self.offset(parent)
         self.parent[child] = parent
         self.num_children[parent] += 1
+        self.roots_with_children.discard(child)
+        self.isolated_samples.discard(child)
+        self.isolated_samples.discard(parent)
+        if self.parent[parent] == tskit.NULL:
+            self.roots_with_children.add(parent)
 
     def detach(self, child):
         parent = self.parent[child]
@@ -384,18 +394,31 @@ class _NodeGaps:
         self.joined[child] = 0
         self.parent[child] = tskit.NULL
         self.num_children[parent] -= 1
+        for u in (child, parent):
+            if self.parent[u] == tskit.NULL:
+                if self.num_children[u] > 0:
+                    self.roots_with_children.add(u)
+                else:
+                    self.roots_with_children.discard(u)
+                    if self.is_sample[u]:
+                        self.isolated_samples.add(u)
+
+    def roots(self):
+        """The roots of the tree, in order of node ID"""
+        return sorted(self.roots_with_children | self.isolated_samples)
 
     def is_isolated(self, u):
         return self.parent[u] == tskit.NULL and self.num_children[u] == 0
 
     def in_tree(self, u):
-        # As in tskit, isolated samples are roots of the tree, and other isolated nodes are not in it
+        # Isolated samples are roots of the tree, and other isolated nodes are not in it
         return not self.is_isolated(u) or self.is_sample[u]
 
     def set_site(self, site):
         """Move to ``site``: those before it must have been applied (with :meth:`apply_site`)"""
         self.site = site
         self.mutation_state = {}
+        self._gaps_before = {}
         for mutation in self.sites.mutations[site]:  # later mutations are more recent
             self.mutation_state[self.sites.node[mutation]] = self.sites.derived_state[mutation]
 
@@ -425,8 +448,21 @@ class _NodeGaps:
         gaps = bisect.bisect_left(self.ancestral_gaps, coordinate) + self.offset(u)
         if state is not None:
             j = coordinate - self.sites.position[self.site]
-            gaps += state[:j].count(GAP) - self.sites.ancestral_state[self.site][:j].count(GAP)
+            gaps += self.gaps_before(state, j) - self.gaps_before(self.sites.ancestral_state[self.site], j)
         return coordinate - gaps
+
+    def gaps_before(self, allele, j):
+        """
+        The number of gaps in ``allele`` (at the current site) before index ``j``, counted
+        once for each allele, so that a long allele with many breaks (e.g. a long deletion)
+        takes time proportional to its length, not its square
+        """
+        if allele not in self._gaps_before:
+            counts = [0]
+            for char in allele:
+                counts.append(counts[-1] + (char == GAP))
+            self._gaps_before[allele] = counts
+        return self._gaps_before[allele][j]
 
     def apply_site(self, states, roots):
         """
@@ -493,7 +529,7 @@ def _from_alignment_tree_sequence(ts, expanded=None):
                 parent_right=parent_right,
             )
 
-    for tree, (interval, edges_out, edges_in) in zip(ts.trees(), ts.edge_diffs()):
+    for interval, edges_out, edges_in in ts.edge_diffs():
         x = int(interval.left)
         for edge in edges_out:
             end_iedge(edge.child, edge.parent, gaps.position(edge.child, x), gaps.position(edge.parent, x))
@@ -502,8 +538,10 @@ def _from_alignment_tree_sequence(ts, expanded=None):
         for edge in edges_in:
             gaps.attach(edge.child, edge.parent)
             current[edge.child] = (gaps.position(edge.child, x), gaps.position(edge.parent, x))
-        roots = sorted(tree.roots)
-        for site in _site_ids(tree, sites):
+        roots = None
+        for site in _site_ids(interval, sites):
+            if roots is None:
+                roots = gaps.roots()
             gaps.set_site(site)
             position = sites.position[site]
             ancestral = sites.ancestral_state[site]
@@ -666,9 +704,9 @@ def _add_microsatellite_repeat_ancestors(tables, microsatellites, original_posit
     return repeat_ancestors
 
 
-def _site_ids(tree, sites):
-    """The IDs of the sites in a tree (which are ordered by position)"""
-    left, right = tree.interval
+def _site_ids(interval, sites):
+    """The IDs of the sites in an interval, e.g. of a tree (sites are ordered by position)"""
+    left, right = interval
     return range(bisect.bisect_left(sites.position, left), bisect.bisect_left(sites.position, right))
 
 
