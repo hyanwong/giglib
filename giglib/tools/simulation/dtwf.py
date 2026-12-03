@@ -17,6 +17,11 @@ class DTWF_simulator:
 
     # For visualising unsimplified tree sequences, it helps to flag all nodes as samples
     default_node_flags = gigl.NODE_IS_SAMPLE
+    # Whether to pass each parent's two genomes to add_inheritance_paths in a random order,
+    # rather than maternal first: needed if a simulator's rules for placing a crossover
+    # aren't symmetrical in the two genomes (see DTWF_microsatellite_sim.find_crossover).
+    # Off by default, so that other simulators' random numbers are drawn as before
+    random_genome_order = False
 
     def make_diploids(self, time, parent_individuals, node_flags=None):
         """
@@ -54,17 +59,28 @@ class DTWF_simulator:
 
         # 1. Pick individual parent ID pairs at random, `replace=True` allows selfing
         mum_dad_arr = self.rng.choice(prev_individuals, (size, 2), replace=True)
+        # With random_genome_order, swap the order of each parent's two genomes at random,
+        # drawn for every genome of the generation at once, so that add_inheritance_paths
+        # can use the order it is given
+        if self.random_genome_order:
+            swap_arr = self.rng.random((size, 2)) < 0.5
+        else:
+            swap_arr = np.zeros((size, 2), dtype=bool)
         # 2. Get new individual IDs + twice as many new node IDs
         child_id_arr, child_genomes_arr = self.make_diploids(time, mum_dad_arr, node_flags)
         assert len(mum_dad_arr) == len(child_id_arr) == len(child_genomes_arr)
-        for mother_and_father, child_id, child_genomes in zip(mum_dad_arr, child_id_arr, child_genomes_arr):
+        for mother_and_father, swaps, child_id, child_genomes in zip(
+            mum_dad_arr, swap_arr, child_id_arr, child_genomes_arr
+        ):
             # assert (self.tables.nodes[child_genomes[0]].individual ==
             # self.tables.nodes[child_genomes[1]].individual)  # removed for speed
             self.pop[child_id] = child_genomes  # store the genome IDs
 
             # 3. Add inheritance paths to both child genomes
-            for child_genome, parent_individual in zip(child_genomes, mother_and_father):
+            for child_genome, parent_individual, swap in zip(child_genomes, mother_and_father, swaps):
                 parent_genomes = prev_pop[parent_individual]
+                if swap:
+                    parent_genomes = parent_genomes[::-1]
                 self.add_inheritance_paths(
                     parent_genomes,
                     child_genome,
