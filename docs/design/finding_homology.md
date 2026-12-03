@@ -161,9 +161,14 @@ only the homology near a proposed break, rather than listing every allowed cross
    than `max_gap` (as most are), and skips anything shorter in between, such as a microsatellite
    whose length differs, in one stab. Otherwise, the gap is searched from its start, skipping
    blocks that aren't colinear (e.g. a paralogous repeat unit, where `u` has more units of a
-   microsatellite than `v`). Accept the break once the chain spans `min_chain_length` positions of
-   `u`, and reject it if the chain ends first. The length is measured in `u` only (the genome whose
-   break is proposed), so a chain can span a slightly different length of `v`.
+   microsatellite than `v`). As more than one block can come next, and the first found may lead
+   nowhere when another leads further, this is a depth-first search, following each block at most
+   once (how far a block reaches doesn't depend on how it was reached); it only backtracks at dead
+   ends, so usually costs the same as a single walk. Accept the break once the chain spans
+   `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
+   `u` only (the genome whose break is proposed), so a chain can span a slightly different length
+   of `v`, and swapping the genomes can change which breaks are allowed: a simulator should choose
+   which parent is `u` at random.
 4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
    crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
    when most of `u` is excluded).

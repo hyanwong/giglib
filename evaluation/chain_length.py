@@ -50,7 +50,7 @@ def count_calls(counts):
     """Wrap the sampler's internal functions, to count what each crossover does"""
     block_at = recombination._block_at
     allowed_break = recombination._allowed_break
-    next_block = recombination._next_block
+    next_blocks = recombination._next_blocks
     allowed_crossovers = recombination.allowed_crossovers
 
     def counted_block_at(*args):
@@ -61,14 +61,13 @@ def count_calls(counts):
         counts["proposals"] += 1
         return allowed_break(*args)
 
-    def counted_next_block(tables, u, v, block, *args):
-        following = next_block(tables, u, v, block, *args)
-        if following is not None:
+    def counted_next_blocks(tables, u, v, block, *args):
+        for following in next_blocks(tables, u, v, block, *args):
             counts["walked"] += 1
             counts["walked_length"] += following.length
             if following.u.left - following.v.left == block.u.left - block.v.left:
                 counts["same_offset"] += 1
-        return following
+            yield following
 
     def counted_allowed_crossovers(*args, **kwargs):
         counts["fallbacks"] += 1
@@ -76,7 +75,7 @@ def count_calls(counts):
 
     recombination._block_at = counted_block_at
     recombination._allowed_break = counted_allowed_break
-    recombination._next_block = counted_next_block
+    recombination._next_blocks = counted_next_blocks
     recombination.allowed_crossovers = counted_allowed_crossovers
 
 

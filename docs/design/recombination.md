@@ -268,10 +268,12 @@ break has at most one allowed offset, i.e. except where `u`'s region is in more 
 chain in `v`, as in copy-number variants and long segmental duplications. To match exactly,
 accept `b` with probability `|D(b)| / M`, for a bound `M` on `|D(b)|`, and then choose `d`
 uniformly. Which of these is more realistic is a policy question. With weights `1 / |D(b)|`,
-choosing `b` in `u` makes the method asymmetric, so a simulator may want to choose which
-parent's genome plays the part of `u` at random. With the exact weights, every allowed crossover
-has the same chance whichever genome is `u`, so the roles can be chosen for speed (see
-{ref}`sec_design_recombination_sampling_cost`).
+choosing `b` in `u` makes the method asymmetric. So does the rule itself: a chain's length is
+the stretch of `u` it spans (including its gaps), which can differ from the stretch of `v` it
+spans, so swapping `u` and `v` can change which crossovers are allowed (e.g. a chain spanning 23
+positions of `u` but 20 of `v` is long enough for a `min_chain_length` of 23 in one order, but
+not the other). So whatever the weights, a simulator should choose which parent's genome plays
+the part of `u` at random, rather than for speed (see {ref}`sec_design_recombination_sampling_cost`).
 
 **Several offsets.** Here, a region of 15 positions was duplicated in `v`'s lineage, since its
 common ancestor with `u`, giving two tandem copies (`v`'s 40-55 and 55-70):
@@ -416,11 +418,11 @@ would change the rule, and could only be an option that says so.
 that is cheaper to trace should be `v`. The cost depends on how many segments its lineages break
 into (its iedges and those of its ancestors) more than on its length, but its length is a free
 proxy, and a genome whose trace is already kept (e.g. from an earlier meiosis) is cheapest of all.
-This is only allowed if it doesn't change the result: with the exact weights (accepting `b` with
-probability `|D(b)| / M`), the roles don't matter, so `v` can be chosen for speed. With weights
-`1 / |D(b)|`, swapping the roles changes the chances of crossovers wherever the two directions
-differ (e.g. in copy-number variants), so choosing the roles by length would tie the
-distribution to the genomes' lengths, and they should be chosen at random instead. Parents in a
+This is only allowed if it doesn't change the result, and swapping the roles does: chains are
+measured by the stretch of `u` they span, so which crossovers are allowed depends a little on
+which genome is `u` (where gaps differ in length between the genomes), and with weights
+`1 / |D(b)|` so do their chances (e.g. in copy-number variants). So choosing the roles by length
+would tie the distribution to the genomes' lengths, and they should be chosen at random instead. Parents in a
 population usually have similar lengths, so the gain may be small, except where one has many more
 rearrangements than the other.
 

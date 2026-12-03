@@ -121,6 +121,24 @@ class TestSampleCrossover:
         tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
         assert sampled(tables, min_chain_length=21) == {None}
 
+    def test_far_block_leads_nowhere(self):
+        # After u's 0-10, both u's 10-14 and 14-16 can come next (gaps of at most 5), but
+        # only 10-14 continues, to 18-40 (14-16 is 8 before it in v): the chain through
+        # 10-14 spans 40 positions of u
+        tables = two_samples([(0, 10, 0, 10), (10, 14, 15, 19), (14, 16, 10, 12), (18, 40, 20, 42)], [(0, 42, 0, 42)])
+        expected = all_breaks(allowed(tables, min_chain_length=30))
+        assert {(5, 5), (30, 32)} <= expected
+        assert sampled(tables, min_chain_length=30) == expected
+
+    def test_near_block_leads_nowhere(self):
+        # After u's 0-10, both u's 10-12 and 12-40 can come next (gaps of at most 5), but
+        # 12-40 can't follow 10-12 (it starts 7 before it in v): the chain through 12-40
+        # spans 40 positions of u, and the one through 10-12 only 12
+        tables = two_samples([(0, 10, 0, 10), (10, 12, 15, 17), (12, 40, 10, 38)], [(0, 42, 0, 42)])
+        expected = all_breaks(allowed(tables, min_chain_length=30))
+        assert {(5, 5), (30, 28)} <= expected
+        assert sampled(tables, min_chain_length=30) == expected
+
     def test_forward_simulation(self):
         # In a forward simulation with microsatellites, each sampled crossover is allowed
         from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim

@@ -348,11 +348,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
 
     def add_inheritance_paths(self, parent_nodes, child, _):
         mum, dad = parent_nodes
-        mum_break, dad_break = self.find_crossover(mum, dad)
-        breaks = {mum: mum_break, dad: dad_break}
-        # Choose at random which parent gives the left of the child's genome
+        # Choose at random which parent gives the left of the child's genome. It is also the
+        # genome whose breaks are proposed, as the rules for crossovers aren't symmetrical
+        # (a chain's length is measured in that genome)
         left_parent, right_parent = (mum, dad) if self.rng.random() < 0.5 else (dad, mum)
-        left_break, right_break = breaks[left_parent], breaks[right_parent]
+        left_break, right_break = self.find_crossover(left_parent, right_parent)
         right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
         # The child's genome, as a list of [parent, parent_start, length] segments in order
         segments = [
