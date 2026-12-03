@@ -9,6 +9,10 @@ child, parent, coordinates and chromosomes) is work that an incremental simplifi
 skip. The rest of T0's iedges (removed or changed), and T1's new ones, are the least work it must
 do. Also: how far above the previous samples (S0) the changed iedges of T0 are, in generations.
 
+Each round is timed too, to give the share of a run spent simplifying. The comparison keeps
+every iedge of T0 and T1 as Python tuples, so it needs much more memory than the simulation
+(a peak footprint of about 80 GB at 10,000 diploids).
+
 Usage: python evaluation/simplify_changes.py NUM_DIPLOIDS [INTERVAL [ROUNDS]]
 e.g. python evaluation/simplify_changes.py 100 10 19
 """
@@ -44,7 +48,7 @@ params = {"mutation_rate": 1e-4, "min_chain_length": 20_000, "max_gap": 100, "sa
 conv = DTWF_microsatellite_sim([], **params)
 founders = conv.run_from_tree_sequence(ts, ms, 0, random_seed=1)
 sim = DTWF_microsatellite_sim([], **params)
-sim.run_from_graph(founders, dict(conv.loci), 0, random_seed=1)
+sim.run_from_graph(founders, conv.loci, 0, random_seed=1)
 print(f"{n} diploids, 50 Mb, full simplification every {interval} generations; founders: {len(founders.iedges)} iedges")
 
 
@@ -88,9 +92,11 @@ for _ in range(rounds):
     t0 = sim.tables.copy()
     s0_time = -generation
     # T0's node IDs are kept as rows are added, so they are the "original" IDs here
+    start = time.perf_counter()
     for _ in range(interval):
         generation += 1
         sim.new_population(-generation, size=n)
+    generations_time = time.perf_counter() - start
     num_rows = len(sim.tables.iedges)
     start = time.perf_counter()
     node_map = full_simplify()
@@ -116,7 +122,9 @@ for _ in range(rounds):
         why["child removed" if child in gone else "parent removed" if parent in gone else "both kept"] += count
     removed_nodes = len(t0.nodes) - int(np.sum(node_map[: len(t0.nodes)] >= 0))
     print(
-        f"generations {-s0_time}->{generation}: full simplify {elapsed:.1f} s ({num_rows} -> {len(t1.iedges)} iedges); "
+        f"generations {-s0_time}->{generation}: {generations_time:.1f} s for the generations, "
+        f"full simplify {elapsed:.1f} s ({100 * elapsed / (generations_time + elapsed):.0f}% of the round; "
+        f"{num_rows} -> {len(t1.iedges)} iedges); "
         f"of T0's {len(t0.iedges)} iedges, {unchanged} unchanged ({100 * unchanged / len(t0.iedges):.1f}%), "
         f"{sum(changed_t0.values())} removed or changed; {sum(new_t1.values())} new in T1 "
         f"(of which {sum(c for k, c in new_t1.items() if k[0] >= len(t0.nodes))} with a new child); "

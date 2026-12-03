@@ -456,18 +456,26 @@ ones, are the least it must do:
   changed, and as many new, against about 480,000 traced by a full simplification: about 4 times
   less work. The fraction changed hardly depended on the population size.
 
-So the gain is real but modest: at 100 diploids, with full simplification every 10 generations
-costing about a third as much as the meioses (after {pr}`341`), an incremental one would save
-about 20% of the time of a long run, and less early on. That is not yet enough to justify its
-complexity (the index by parent, editing the tables in place, the validity records), so it is
-not being built for now. Cheaper schedules (e.g. restricted simplification often, and full
-simplification more rarely as the run goes on, as the founders' history stops changing) may get
-much of the benefit, and should be measured first.
+**Remeasured after the faster crossovers of {pr}`350`**, with the time of each round (10
+generations, then a full simplification): the full simplification took 74 to 79% of a round at
+100 diploids, 35 to 38% at 1,000 and 13 to 14% at 10,000. The iedges unchanged were 54% rising to
+82 to 89% from about 80 generations at 100 diploids, 62 to 73% over generations 10 to 50 at 1,000,
+and about 56% over generations 10 to 30 at 10,000. Skipping every unchanged iedge would therefore
+save at most about 60% of a long run at 100 diploids (whose 200 generations take about 3
+minutes), about 25% at 1,000, and about 7% at 10,000, the target scale, where the meioses
+dominate; less in practice, for the cost of finding what has changed.
+
+So it is not being built for now: it would pay off mostly where runs are already quick, and not
+enough at the target scale to justify its complexity (the index by parent, editing the tables in
+place, the validity records). Cheaper schedules should be measured first, e.g. restricted
+simplification often, and full simplification more rarely as the run goes on and the founders'
+history stops changing (at 10,000 diploids, a restricted simplification took about 5 s, against
+43 s for a full one).
 
 **Open questions:**
 
-- Does the gain grow with the genome length, the population size or the number of generations, in
-  ways not measured here (e.g. at 10,000 diploids, over thousands of generations)?
+- Does the gain grow with the genome length or the number of generations, in ways not measured
+  here (e.g. at 100 Mb, or over thousands of generations)?
 - Must the node numbering match a full simplification exactly (so that the tables are equal), or
   only up to relabelling?
 - Has this been done for tree sequences? As far as we know, _tskit_'s `simplify` and forward
@@ -537,6 +545,6 @@ whole genomes, is deferred, now that crossovers are placed by stabbing single po
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Should `sample_resolve()` become an option of `simplify()`?
 - Incremental simplification ({ref}`sec_design_simplification_incremental`): measured to save
-  about 4 times the work of a full simplification late in a run, but less than half early on.
-  Is that worth its complexity, compared with cheaper schedules of full and restricted
-  simplification?
+  about 4 times the work of a full simplification late in a run, but less than half early on,
+  and full simplification is only 13 to 14% of a run at 10,000 diploids. Is that worth its
+  complexity, compared with cheaper schedules of full and restricted simplification?
