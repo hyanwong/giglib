@@ -31,7 +31,9 @@ same region of a common ancestor. In a standard ARG, homologous positions are si
 same coordinate, but in a GIG, finding them means tracing ancestry back through the graph. This is
 one of the main things a GIG adds, and it can be used e.g. to decide where crossovers can happen between
 genomes that differ in structure. This is why _giglib_ provides built-in ways to find and plot homology
-(see {ref}`below <sec_concepts_homology>`).
+(see {ref}`below <sec_concepts_homology>`). A GIG is thus the genealogical counterpart of a
+**pangenome graph**. In a pangenome graph, homology is built in: homologous sequences share the
+same nodes. In a GIG, it comes from shared ancestry.
 
 The Genetic Inheritance Graph Library (giglib) is a proof-of-concept implementation of the idea
 behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library. It is based on

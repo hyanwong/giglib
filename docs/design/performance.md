@@ -62,8 +62,13 @@ covered more than once are needed, a single sweep that counts the sets covering 
 ({func}`~giglib.intervals.covered_more_than_once`) takes time proportional to the number of intervals.
 
 **Record the common case once, and only the differences.** If most elements share a value, store
-it once, and for each element only where it differs: e.g. the gaps of the ancestral state, which
-every node outside a tree also has, when converting a tree sequence with indels.
+it once, and for each element only where it differs: e.g. when converting a tree sequence with
+indels, the gaps of the ancestral states are recorded once, and each node's offset from them only
+where a mutation changes it. Where the differences are themselves common (microsatellites differ
+between most genomes), record them relative to a parent, and pass them down lazily: a mutation's
+change is added once at its node, for the whole subtree below it, rather than to every node below
+it, so the conversion takes time proportional to the edges times the depth of the trees, plus the
+mutations and the lengths of their alleles, rather than to the sites times the nodes ({pr}`344`).
 
 **Stop as soon as the answer is known, and check lazily.** A search that only needs the most recent
 homology can stop once every position still being traced has found some, and the check for that
@@ -113,7 +118,7 @@ subtle errors, so:
 | `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
 | `giglib.tools.recombination` | Crossovers placed using the longest path through each block, in one pass along the links in each direction, rather than a dynamic programming repeated for each greedy chain | Don't scan | {pr}`310` |
 | `giglib.tools.recombination` | Crossovers placed by stabbing proposed breaks, searching for the homology near each from a guess, rather than finding all the homology | Stop, Don't scan | {pr}`314` |
-| Forward microsatellite simulator | Each genome's loci as arrays, a child's as two slices of its parents', and only the loci that change visited | Differences, Count | {pr}`319` |
+| Forward microsatellite simulator | Each genome's loci as arrays, a child's as two slices of its parents', and only the loci that change visited; the loci handed over from msprime founders or between simulations as arrays too (`Loci`), with the unit lengths once | Differences, Count | {pr}`319`, {pr}`345` |
 | `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
 | `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
 

@@ -1,3 +1,4 @@
+import bisect
 import collections
 import dataclasses
 import itertools
@@ -820,12 +821,24 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         Raise a ValueError unless the iedges of child ``u`` can be used to trace its
         lineage (as in :meth:`id_for_child_at`)
         """
-        self._require_flags_for_child(
-            u,
+        self._require_traceable_flags()
+        self._require_validated_for_child(u)
+
+    def _require_traceable_flags(self):
+        """
+        The flags of :meth:`_require_traceable`, which hold for the whole table (or for its
+        validated rows), so a lineage traced through many nodes need only check them once,
+        and then that the iedges of each node are validated rows
+        """
+        self._require_flags(
             ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
             "then by left position, and non-overlapping",
         )
+
+    def _require_flags(self, flags, message):
+        if (self._flags & flags) != flags:
+            raise ValueError(message)
 
     def _require_flags_for_child(self, u, flags, message):
         """
@@ -834,8 +847,13 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         the validated rows, which include all of ``u``'s iedges. (The index of iedges
         for each child gives the last row of ``u``, even if its rows are not adjacent.)
         """
-        if (self._flags & flags) != flags:
-            raise ValueError(message)
+        self._require_flags(flags, message)
+        self._require_validated_for_child(u)
+
+    def _require_validated_for_child(self, u):
+        """
+        Raise a ValueError unless all the iedges of child ``u`` are validated rows
+        """
         if self._num_validated < len(self):
             if any(end > self._num_validated for _, end in self._id_range_for_child.get(u, {}).values()):
                 raise ValueError(
@@ -1111,6 +1129,10 @@ class IEdgeTable(_ValidityFlags, BaseTable):
             ``u``'s iedges)
         """
         self._require_traceable(u)
+        return self._id_for_child_at(u, position, chromosome)
+
+    def _id_for_child_at(self, u, position, chromosome):
+        # As id_for_child_at(), without its checks
         try:
             start, end = self._id_range_for_child[u][chromosome]
         except KeyError:
@@ -2880,21 +2902,35 @@ class Tables:
                         mutation_origins.append((old_nodes.time[u], i))
                         break
 
-            # Pass the material up through the iedges above u
-            for ie_id in old_iedges.ids_for_child(u):
-                ie = old_iedges[ie_id]
-                to_parent = PositionMap.from_iedge(ie)
-                from_parent = to_parent.inverse()
-                for (out, out_chromosome, to_out), intervals in passing_up.get(ie.child_chromosome, {}).items():
-                    parent_key = (out, out_chromosome, from_parent.then(to_out))
-                    # Only the intervals that the iedge overlaps, found by bisection: a node
-                    # can have many iedges and many intervals (both growing with the genome
-                    # length), so comparing each iedge with every interval would be quadratic
-                    for left, right in interval_sets.overlapping(intervals, ie.child_left, ie.child_right):
-                        # The part of this interval that the iedge passes to the parent
+            # Pass the material up through the iedges above u. The pieces of material that u
+            # passes up on a chromosome don't overlap: a sample passes up one piece, its whole
+            # genome, and otherwise, where two or more lineages overlap, u is a branch point
+            # and passes up its own material (with the ends of lineages), while each lineage
+            # passes up only where it is alone. So, in order of position, the pieces' right
+            # ends are in order too, and each iedge finds the pieces it overlaps by bisection
+            # in a single list of them all. (Searching each lineage's pieces in turn, for each
+            # iedge, would take time proportional to the number of lineages times the number
+            # of iedges, although most pairs don't meet: both grow with the genome length and
+            # the population.)
+            for chromosome, keys in passing_up.items():
+                pieces = sorted((left, right, key) for key, intervals in keys.items() for left, right in intervals)
+                rights = [right for _, right, _ in pieces]
+                for ie_id in old_iedges.ids_for_child(u, chromosome=chromosome):
+                    ie = old_iedges[ie_id]
+                    to_parent = PositionMap.from_iedge(ie)
+                    from_parent = to_parent.inverse()
+                    parent_keys = {}  # for each key, the key of the material passed to the parent
+                    i = bisect.bisect_right(rights, ie.child_left)
+                    while i < len(pieces) and pieces[i][0] < ie.child_right:
+                        left, right, key = pieces[i]
+                        i += 1
+                        if key not in parent_keys:
+                            out, out_chromosome, to_out = key
+                            parent_keys[key] = (out, out_chromosome, from_parent.then(to_out))
+                        # The part of this piece that the iedge passes to the parent
                         left, right = max(left, ie.child_left), min(right, ie.child_right)
                         ends = to_parent.interval(left, right)
-                        material[ie.parent][ie.parent_chromosome][parent_key].append((min(ends), max(ends)))
+                        material[ie.parent][ie.parent_chromosome][parent_keys[key]].append((min(ends), max(ends)))
 
         iedges = IEdgeTable(initial_size=old_iedges._num_preallocated_rows)
         for row in iedge_rows:
@@ -3250,13 +3286,19 @@ class Tables:
                 # Rows added since may not be valid: check the nodes whose steps are reused,
                 # as tracing would (the last is checked when tracing continues from it)
                 for step in steps[:-1]:
-                    self.iedges._require_traceable(step.node)
+                    self.iedges._require_validated_for_child(step.node)
         if not steps:
             identity = PositionMap(1, 0)
             steps = [LineageStep(u, position, chromosome, NULL, Segment(0, math.inf, chromosome), identity)]
         node, x, node_chromosome, _, span, to_node = steps[-1]
         span = (span.left, span.right)
-        while (ie_id := self.iedges.id_for_child_at(node, x, chromosome=node_chromosome)) != NULL:
+        # The flags are checked once, and the rows of each node as it is reached
+        self.iedges._require_traceable_flags()
+        while True:
+            self.iedges._require_validated_for_child(node)
+            ie_id = self.iedges._id_for_child_at(node, x, node_chromosome)
+            if ie_id == NULL:
+                break
             ie = self.iedges[ie_id]
             # The part of the traced genome that goes through this iedge too
             ends = to_node.inverse().interval(ie.child_left, ie.child_right)

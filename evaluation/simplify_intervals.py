@@ -33,7 +33,7 @@ ts = add_indels(ts, 1e-9, microsatellites=microsatellites, random_seed=1)
 params = {"mutation_rate": 1e-4, "min_chain_length": 1000, "max_gap": 100, "sample_crossovers": True}
 converter = DTWF_microsatellite_sim([], **params)
 founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
-loci = dict(converter.loci)
+loci = converter.loci
 print(f"{num_diploids} diploids, {length / 1e6:g} Mb, {gens} generations")
 
 

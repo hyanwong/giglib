@@ -279,6 +279,56 @@ class TestEdgeCases:
         assert gig.sequence_length(0) == 10
         assert gig.sequence_length(1) == 9
 
+    def test_gaps_inherited_before_changing_parent(self):
+        # A deletion at reference coordinate 2 is above node 2, the parent of samples 0
+        # and 1 in the first tree. In the second tree, 0's parent is 3, which doesn't have
+        # the deletion, so 0's positions there are one less than 3's
+        tables = tskit.TableCollection(sequence_length=10)
+        for time in (0, 0, 1, 2, 3):
+            tables.nodes.add_row(time=time, flags=tskit.NODE_IS_SAMPLE if time == 0 else 0)
+        tables.edges.add_row(left=0, right=5, parent=2, child=0)
+        tables.edges.add_row(left=0, right=10, parent=2, child=1)
+        tables.edges.add_row(left=0, right=10, parent=4, child=2)
+        tables.edges.add_row(left=5, right=10, parent=3, child=0)
+        tables.edges.add_row(left=5, right=10, parent=4, child=3)
+        site = tables.sites.add_row(position=1, ancestral_state="AT")
+        tables.mutations.add_row(site=site, node=2, derived_state="A-")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence())
+        iedges = {(ie.child, ie.parent): ie for ie in gig.iedges}
+        assert (iedges[0, 3].child_left, iedges[0, 3].parent_left) == (4, 5)
+        assert (iedges[1, 2].child_left, iedges[1, 2].child_right) == (0, 9)  # no break: both lack 2
+        assert [(ie.child_left, ie.parent_left) for ie in gig.iedges_for_child(2)] == [(0, 0), (2, 3)]
+        assert gig.sequence_length(0) == 9
+        assert gig.sequence_length(3) == 10
+
+    def test_root_without_samples_has_the_ancestral_state(self):
+        # In a tree sequence that isn't simplified, node 3's parent 4 is a root with no
+        # samples below it: the ancestral state is still a mutation above it
+        tables = tskit.TableCollection(sequence_length=10)
+        for time in (0, 0, 1, 1, 2):
+            tables.nodes.add_row(time=time, flags=tskit.NODE_IS_SAMPLE if time == 0 else 0)
+        for child in (0, 1):
+            tables.edges.add_row(left=0, right=10, parent=2, child=child)
+        tables.edges.add_row(left=0, right=10, parent=4, child=3)
+        tables.sites.add_row(position=5, ancestral_state="G")
+        tables.sort()
+        gig = indels.from_tree_sequence(tables.tree_sequence())
+        assert gig.allele_at(3, 5) == "G"
+        assert gig.allele_at(0, 5) == "G"
+
+    def test_long_deletion(self):
+        # A deletion of 2000 positions, as a single site, above sample 0
+        ts = msprime.sim_ancestry(2, sequence_length=3000, ploidy=1, random_seed=1)
+        tables = ts.dump_tables()
+        site = tables.sites.add_row(position=500, ancestral_state="A" * 2000)
+        tables.mutations.add_row(site=site, node=0, derived_state="A" + "-" * 1999)
+        tables.sort()
+        ts = tables.tree_sequence()
+        gig = indels.from_tree_sequence(ts)
+        assert_haplotypes_match(gig, ts)
+        assert gig.sequence_length(0) == 1001
+
     def test_reference_sequence_ignored(self):
         tables = isolated_sample_ts([]).dump_tables()
         tables.reference_sequence.data = "ACGTAC"
@@ -546,6 +596,15 @@ class TestErrors:
         with pytest.raises(ValueError, match="same length"):
             function(self.ts_with_sites([(5, "ATCG", "A")]))
 
+    def test_loci_values_must_fit_in_32_bits(self):
+        fits = indels._as_int32([-(2**31), 2**31 - 1])
+        assert fits.dtype == np.int32
+        assert fits.tolist() == [-(2**31), 2**31 - 1]
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([2**31])
+        with pytest.raises(ValueError, match="32 bits"):
+            indels._as_int32([-(2**31) - 1])
+
     def test_overlapping_sites(self):
         with pytest.raises(ValueError, match="overlaps"):
             indels.from_tree_sequence(self.ts_with_sites([(5, "ATCG", "A---"), (7, "C", "G")]))
@@ -566,6 +625,21 @@ class TestErrors:
             indels.from_tree_sequence(tables.tree_sequence())
 
 
+def with_sample_loci(ts, microsatellites):
+    """
+    The GIG and the microsatellite loci from _from_tree_sequence_with_microsatellite_loci,
+    with the loci of each sample as a list of (start, unit_length, num_units) tuples
+    """
+    gig, (samples, unit_lengths, reference, offsets, num_units) = indels._from_tree_sequence_with_microsatellite_loci(
+        ts, microsatellites
+    )
+    loci = {
+        int(u): list(zip((reference + offsets[i]).tolist(), unit_lengths.tolist(), num_units[i].tolist()))
+        for i, u in enumerate(samples)
+    }
+    return gig, loci
+
+
 class TestMicrosatellites:
     def tree_sequence(self, *, indel=False):
         # Microsatellites at 5 (2 repeats, but 4 in sample 0) and 12 (3 repeats), and
@@ -584,7 +658,7 @@ class TestMicrosatellites:
     def test_repeats_and_loci(self):
         # The GIG's haplotypes have the repeats at the positions given by the loci
         ts = self.tree_sequence()
-        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        gig, loci = with_sample_loci(ts, {5: "AT", 12: "CAG"})
         assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
         # Sample 0's first microsatellite has 4 repeats of AT (8 positions, for 1 position of
         # the tree sequence), so its second starts 7 positions later than in the tree sequence
@@ -649,15 +723,15 @@ class TestMicrosatellites:
         assert gig.haplotype(len(gig.nodes) - 2) == "NN"
         assert gig.haplotype(len(gig.nodes) - 1) == "NNN"
         assert gig.sequence_length(0) == 20 - 2 + 2 * 4 + 3 * 3
-        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: 2, 12: 3})
-        assert loci == indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})[1]
+        _, loci = with_sample_loci(ts, {5: 2, 12: 3})
+        assert loci == with_sample_loci(ts, {5: "AT", 12: "CAG"})[1]
 
     def test_with_an_indel(self):
         # Sample 1 has 2 repeats at 5 (so 4 fewer positions than sample 0) and a deletion of
         # 2 positions at 8, so its second microsatellite starts 6 positions earlier than
         # sample 0's
         ts = self.tree_sequence(indel=True)
-        gig, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG"})
+        gig, loci = with_sample_loci(ts, {5: "AT", 12: "CAG"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
         assert loci[1] == [(5, 2, 2), (13, 3, 3)]
         assert gig.haplotype(0)[15:18] == "AAA"
@@ -670,7 +744,7 @@ class TestMicrosatellites:
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG", 15: "GA"})
         assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
-        _, loci = indels._from_tree_sequence_with_microsatellite_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
+        _, loci = with_sample_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
 
     def test_alleles_must_be_numbers(self):
