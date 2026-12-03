@@ -310,8 +310,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         by proposing breaks of ``focal_parent`` uniformly until one is allowed
         (:func:`~giglib.tools.recombination.sample_crossover`). The rules aren't symmetrical
         (a chain's length is the stretch of ``focal_parent`` it spans), so swapping the two
-        can change which crossovers are allowed: the caller chooses which is focal (e.g. at
-        random, as ``add_inheritance_paths`` does).
+        can change which crossovers are allowed: the caller chooses which is focal (in a
+        simulation, the first of the parent's genomes is).
         """
         if self.sample_crossovers:
             breaks = recombination.sample_crossover(
@@ -350,10 +350,15 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         return _Intervals(starts, starts + self._units * nums)
 
     def add_inheritance_paths(self, parent_nodes, child, _):
-        # Choose at random which of the two parental genomes gives the left of the child's
-        # genome. It is also the focal one for the crossover (see find_crossover)
-        left_parent, right_parent = parent_nodes if self.rng.random() < 0.5 else parent_nodes[::-1]
-        left_break, right_break = self.find_crossover(left_parent, right_parent)
+        # The first parental genome is the focal one for the crossover (see find_crossover)
+        focal_parent, other_parent = parent_nodes
+        focal_break, other_break = self.find_crossover(focal_parent, other_parent)
+        breaks = {focal_parent: focal_break, other_parent: other_break}
+        # Choose at random which parent gives the left of the child's genome
+        left_parent, right_parent = (
+            (focal_parent, other_parent) if self.rng.random() < 0.5 else (other_parent, focal_parent)
+        )
+        left_break, right_break = breaks[left_parent], breaks[right_parent]
         right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
         # The child's genome, as a list of [parent, parent_start, length] segments in order
         segments = [

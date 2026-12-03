@@ -114,7 +114,7 @@ def sample_crossover(
       which skips over anything shorter than ``max_gap`` (e.g. a microsatellite) in one
       stab, and only tries other blocks if that one leads nowhere. As the length is
       measured in ``u``, swapping ``u`` and ``v`` can change which crossovers are allowed,
-      so a simulator should choose which genome is ``u`` at random.
+      so which genome is ``u`` is a choice for the caller.
 
     Two things differ from :func:`allowed_crossovers`. Blocks that overlap in ``v`` (e.g.
     near copy-number variants) end the walk rather than being trimmed. And where a region of

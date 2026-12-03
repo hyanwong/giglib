@@ -272,8 +272,9 @@ choosing `b` in `u` makes the method asymmetric. So does the rule itself: a chai
 the stretch of `u` it spans (including its gaps), which can differ from the stretch of `v` it
 spans, so swapping `u` and `v` can change which crossovers are allowed (e.g. a chain spanning 23
 positions of `u` but 20 of `v` is long enough for a `min_chain_length` of 23 in one order, but
-not the other). So whatever the weights, a simulator should choose which parent's genome plays
-the part of `u` at random, rather than for speed (see {ref}`sec_design_recombination_sampling_cost`).
+not the other). So whatever the weights, which parent's genome plays the part of `u` is a choice
+for the caller (e.g. at random, if neither should be favoured), not one to make for speed (see
+{ref}`sec_design_recombination_sampling_cost`).
 
 **Several offsets.** Here, a region of 15 positions was duplicated in `v`'s lineage, since its
 common ancestor with `u`, giving two tandem copies (`v`'s 40-55 and 55-70):
@@ -422,7 +423,7 @@ This is only allowed if it doesn't change the result, and swapping the roles doe
 measured by the stretch of `u` they span, so which crossovers are allowed depends a little on
 which genome is `u` (where gaps differ in length between the genomes), and with weights
 `1 / |D(b)|` so do their chances (e.g. in copy-number variants). So choosing the roles by length
-would tie the distribution to the genomes' lengths, and they should be chosen at random instead. Parents in a
+would tie the distribution to the genomes' lengths: the roles are for the caller to choose. Parents in a
 population usually have similar lengths, so the gain may be small, except where one has many more
 rearrangements than the other.
 

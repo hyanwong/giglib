@@ -167,8 +167,8 @@ only the homology near a proposed break, rather than listing every allowed cross
    ends, so usually costs the same as a single walk. Accept the break once the chain spans
    `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
    `u` only (the genome whose break is proposed), so a chain can span a slightly different length
-   of `v`, and swapping the genomes can change which breaks are allowed: a simulator should choose
-   which parent is `u` at random.
+   of `v`, and swapping the genomes can change which breaks are allowed, so which is `u` is a
+   choice for the caller.
 4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
    crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
    when most of `u` is excluded).
