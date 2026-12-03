@@ -300,42 +300,45 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                     parent_chromosome=chromosome,
                 )
 
-    def find_crossover(self, mum, dad):
+    def find_crossover(self, focal_parent, other_parent):
         """
-        Choose where to break ``mum`` and ``dad`` for a crossover, and return the two
-        breaks (each between two positions), using the rules of
-        :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
-        homology, in the same orientation in both parents, and not in a microsatellite of
-        either parent. One is chosen uniformly from all the allowed breaks, or, with
-        ``sample_crossovers``, by proposing breaks of ``mum`` uniformly until one is allowed
-        (:func:`~giglib.tools.recombination.sample_crossover`).
+        Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
+        crossover, and return the two breaks (each between two positions), using the rules
+        of :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
+        homology, in the same orientation in both, and not in a microsatellite of either.
+        One is chosen uniformly from all the allowed breaks, or, with ``sample_crossovers``,
+        by proposing breaks of ``focal_parent`` uniformly until one is allowed
+        (:func:`~giglib.tools.recombination.sample_crossover`). The rules aren't symmetrical
+        (a chain's length is the stretch of ``focal_parent`` it spans), so swapping the two
+        can change which crossovers are allowed: the caller chooses which is focal (e.g. at
+        random, as ``add_inheritance_paths`` does).
         """
         if self.sample_crossovers:
             breaks = recombination.sample_crossover(
                 self.tables,
-                mum,
-                dad,
+                focal_parent,
+                other_parent,
                 self.rng,
-                u_length=self.tables.iedges.max_pos_as_child(mum, chromosome=0),
-                v_length=self.tables.iedges.max_pos_as_child(dad, chromosome=0),
+                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0),
+                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0),
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
-                u_excluded=self._loci_intervals(mum),
-                v_excluded=self._loci_intervals(dad),
+                u_excluded=self._loci_intervals(focal_parent),
+                v_excluded=self._loci_intervals(other_parent),
             )
         else:
             allowed = recombination.allowed_crossovers(
                 self.tables,
-                mum,
-                dad,
+                focal_parent,
+                other_parent,
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
-                u_excluded=self._loci_intervals(mum),
-                v_excluded=self._loci_intervals(dad),
+                u_excluded=self._loci_intervals(focal_parent),
+                v_excluded=self._loci_intervals(other_parent),
             )
             breaks = recombination.random_crossover(allowed, self.rng)
         if breaks is None:
-            raise ValueError(f"No place for a crossover between {mum} and {dad}")
+            raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         return breaks
 
     def _loci_intervals(self, u):
@@ -347,11 +350,9 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         return _Intervals(starts, starts + self._units * nums)
 
     def add_inheritance_paths(self, parent_nodes, child, _):
-        mum, dad = parent_nodes
-        # Choose at random which parent gives the left of the child's genome. It is also the
-        # genome whose breaks are proposed, as the rules for crossovers aren't symmetrical
-        # (a chain's length is measured in that genome)
-        left_parent, right_parent = (mum, dad) if self.rng.random() < 0.5 else (dad, mum)
+        # Choose at random which of the two parental genomes gives the left of the child's
+        # genome. It is also the focal one for the crossover (see find_crossover)
+        left_parent, right_parent = parent_nodes if self.rng.random() < 0.5 else parent_nodes[::-1]
         left_break, right_break = self.find_crossover(left_parent, right_parent)
         right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
         # The child's genome, as a list of [parent, parent_start, length] segments in order
