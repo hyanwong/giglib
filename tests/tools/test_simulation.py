@@ -475,6 +475,20 @@ class TestMicrosatelliteSim:
             lengths.add(gig.sequence_length(u))
         assert len(lengths) > 1  # the microsatellites have mutated
 
+    def test_either_genome_is_focal(self, monkeypatch):
+        # Crossover rules aren't symmetrical in the parent's two genomes, so neither is
+        # always the focal one. An individual's maternal genome has the smaller node ID
+        focal_is_maternal = []
+        find_crossover = DTWF_microsatellite_sim.find_crossover
+
+        def recorded(sim, focal_parent, other_parent):
+            focal_is_maternal.append(focal_parent < other_parent)
+            return find_crossover(sim, focal_parent, other_parent)
+
+        monkeypatch.setattr(DTWF_microsatellite_sim, "find_crossover", recorded)
+        self.simulate()
+        assert set(focal_is_maternal) == {True, False}
+
     def test_crossovers_continue(self):
         # Every child has a crossover (inheriting from both parents), however much the
         # parents' microsatellites differ. (An unequal crossover would raise an error, as

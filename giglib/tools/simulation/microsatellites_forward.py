@@ -75,6 +75,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         many generations (and at the end)
     """
 
+    # A chain of homology is measured in the first of the parent's genomes (see
+    # find_crossover), so the parent's genomes are given in a random order, so that neither
+    # is favoured
+    random_genome_order = True
+
     def __init__(
         self,
         loci,
@@ -311,7 +316,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         (:func:`~giglib.tools.recombination.sample_crossover`). The rules aren't symmetrical
         (a chain's length is the stretch of ``focal_parent`` it spans), so swapping the two
         can change which crossovers are allowed: the caller chooses which is focal (in a
-        simulation, the first of the parent's genomes is).
+        simulation, the first of the parent's genomes, which are given in a random order).
         """
         if self.sample_crossovers:
             breaks = recombination.sample_crossover(
@@ -350,7 +355,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         return _Intervals(starts, starts + self._units * nums)
 
     def add_inheritance_paths(self, parent_nodes, child, _):
-        # The first parental genome is the focal one for the crossover (see find_crossover)
+        # The first parental genome is the focal one for the crossover (see find_crossover):
+        # new_population gives the parent's genomes in a random order (random_genome_order)
         focal_parent, other_parent = parent_nodes
         focal_break, other_break = self.find_crossover(focal_parent, other_parent)
         breaks = {focal_parent: focal_break, other_parent: other_break}
