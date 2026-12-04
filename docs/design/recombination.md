@@ -492,10 +492,12 @@ between two genomes is rare, so can be slower.
    puts it at a single position of the tree sequence, so msprime has, in effect, no recombination
    across it, and every founder has the same array, of copies of one unit of its own repeat
    ancestor; the arrays then vary in the forward generations. When crossovers are sampled
-   (`sample_crossovers=True`), breaks are never proposed in it, so it is never traced. Its
-   thousands of homologous units ({issue}`308`) only cost time when finding all the homology
-   between two genomes, whose arrays pair unit by unit wherever their numbers of units differ,
-   as `allowed_crossovers` does when crossovers aren't sampled (the default).
+   (`sample_crossovers=True`), a break proposed in it is rejected before any tracing, so it is
+   only traced if `max_tries` breaks are rejected in a row and the sampler falls back to
+   `allowed_crossovers`. Its thousands of homologous units ({issue}`308`) only cost time when
+   finding all the homology between two genomes, whose arrays pair unit by unit wherever their
+   numbers of units differ, as `allowed_crossovers` does: in every meiosis when crossovers aren't
+   sampled (the default), and in that fallback.
 2. **Maps of rates along each founder's genome:** piecewise constant, inherited by descent, and
    carried down to each child like the loci; breaks proposed in proportion to the focal genome's
    rate, as below. The excluded regions then become the parts of the map with rate zero.
