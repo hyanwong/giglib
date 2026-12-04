@@ -16,10 +16,11 @@ This note also records **where the discussion has reached** (see
 
 ## Summary
 
-- **Simplification removes nodes.** {meth}`~giglib.Tables.sample_resolve` only removes the
-  parts of iedges that don't lead to samples. Simplification would also remove nodes that carry
-  no information about the genealogy of the samples, such as unary nodes, as in _tskit_'s
-  `simplify()`.
+- **Simplification removes nodes.** It removes the parts of iedges that don't lead to samples,
+  and also nodes that carry no information about the genealogy of the samples, as in _tskit_'s
+  `simplify()`. Options say where nodes are kept (`keep`), and whether to change only the
+  iedges (`iedges_only`), which is what {meth}`~giglib.Tables.trim_to_ancestry` does (see
+  {ref}`sec_design_simplification_options`).
 - **Removing a node means composing iedges.** An iedge maps an interval of a child's genome to
   an interval of its parent's genome, by a shift, optionally reversed. Two such maps in a row
   give another one, so the iedges through a removed node can be replaced by iedges that skip
@@ -372,6 +373,32 @@ rather than row by row, also made a full simplification about 16% faster. How of
 in each way, as a simulation goes, is discussed, with measurements, in
 {ref}`sec_tools_simulation_realistic_start`.
 
+(sec_design_simplification_options)=
+
+### Options: where nodes are kept, and changing only the iedges
+
+**Status: Implemented** ({issue}`244`, for further options). `sample_resolve()` was a separate
+traversal, which kept every node wherever it was ancestral to the samples, and only changed the
+iedges (and removed mutations that no sample inherited). It is now `simplify()` with two
+options, so the two can't drift apart, and renamed `trim_to_ancestry(nodes=None)`, as the nodes
+whose ancestry is kept needn't be samples (and aren't flagged as samples):
+
+- **`keep`** says where the nodes ancestral to the samples are kept: `"coalescent"` (the
+  default), only at branch points of the position tree and where lineages end; or
+  `"ancestral"`, wherever they are ancestral to the samples, so that no node is bypassed (like
+  _tskit_'s `keep_unary=True`). Other values (e.g. keeping part-coalescent nodes in all their
+  ancestral regions, or nodes with given flags) are proposed in {issue}`244`.
+- **`iedges_only=True`** changes only the iedges table: the nodes (with their IDs and sample
+  flags), mutations and individuals are unchanged, as with _tskit_'s `filter_nodes=False`. It
+  needs `keep="ancestral"` (the default `keep` when it is set), as a bypassed node's mutations
+  would have to move. Mutations that no sample inherits are then kept, rather than removed.
+
+`trim_to_ancestry(nodes)` is `simplify(nodes, iedges_only=True)`. Its output is the same as
+`sample_resolve()`'s, apart from the mutations it no longer removes, and it is about 1.5 times
+slower (0.75 rather than 0.5 s for
+110,000 iedges), from the general per-row work of `simplify()`, which isn't on the critical path
+of simulations; the default `simplify()` is unchanged.
+
 (sec_design_simplification_incremental)=
 
 ### Incremental simplification: only what has changed
@@ -543,7 +570,6 @@ whole genomes, is deferred, now that crossovers are placed by stabbing single po
   flags, for other uses.
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
-- Should `sample_resolve()` become an option of `simplify()`?
 - Incremental simplification ({ref}`sec_design_simplification_incremental`): measured to save
   about 4 times the work of a full simplification late in a run, but less than half early on,
   and full simplification is only 13 to 14% of a run at 10,000 diploids. Is that worth its

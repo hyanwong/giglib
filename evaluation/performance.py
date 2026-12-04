@@ -186,7 +186,7 @@ def case_genome_length(size):
     crossovers with chains of homology of at least ``CHAIN``, by sampling, and also by listing
     every allowed crossover, which finds all the homology between the two parents of each
     meiosis); then seconds per pair of genomes for
-    find_homology, and to simplify and to sample_resolve, at the end. This is step 1 of
+    find_homology, and to simplify and to trim_to_ancestry (once sample_resolve), at the end. This is step 1 of
     #294: what grows with the genome length. (Each stage is timed once per repeat, as the
     largest sizes are slow.)
     """
@@ -274,7 +274,7 @@ def case_genome_length(size):
 
     tables = gig.dump_tables()
     start = time.perf_counter()
-    tables.sample_resolve()
+    tables.trim_to_ancestry()  # (sample_resolve before it was renamed, so labelled as before)
     yield {
         "variant": "sample_resolve",
         "size": size,

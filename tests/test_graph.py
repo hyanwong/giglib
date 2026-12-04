@@ -377,7 +377,7 @@ class TestImmutable:
             lambda t: t.change_times(1),
             lambda t: t.sort(),
             lambda t: t.decapitate(1),
-            lambda t: t.sample_resolve(),
+            lambda t: t.trim_to_ancestry(),
             lambda t: t.remove_non_ancestral_nodes(),
             lambda t: t.nodes.add_row(0),
             lambda t: t.iedges.add_row(0, 1),
@@ -683,39 +683,39 @@ class TestSampleResolving:
     Sample resolving is complicated enough that we want a whole class to test
     """
 
-    def test_simple_sample_resolve(self, simple_ts):
+    def test_simple_trim_to_ancestry(self, simple_ts):
         gig = gigl.Graph.from_tree_sequence(simple_ts.simplify())
-        new_gig = gig.sample_resolve()  # Shouldn't make any changes
+        new_gig = gig.trim_to_ancestry()  # Shouldn't make any changes
         assert gig.tables == new_gig.tables
 
-    def test_sample_resolve_keeps_mutation_flags(self):
+    def test_trim_to_ancestry_keeps_mutation_flags(self):
         # The mutations kept are above the same nodes, with the same parents, so their flags
         # are kept rather than checked, and really hold
         ts = msprime.sim_ancestry(5, sequence_length=100, recombination_rate=0.01, random_seed=1)
         ts = msprime.sim_mutations(ts, rate=0.01, random_seed=1)
         tables = gigl.Graph.from_tree_sequence(ts).dump_tables()
-        tables.sample_resolve()
+        tables.trim_to_ancestry()
         assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
         tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
 
-    def test_sample_resolve_no_edges(self):
+    def test_trim_to_ancestry_no_edges(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         gig = tables.graph()
-        new_gig = gig.sample_resolve()
+        new_gig = gig.trim_to_ancestry()
         assert len(new_gig.iedges) == 0
         assert len(new_gig.nodes) == 1
 
-    def test_sample_resolve_no_samples(self):
+    def test_trim_to_ancestry_no_samples(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0)
         gig = tables.graph()
-        new_gig = gig.sample_resolve()
+        new_gig = gig.trim_to_ancestry()
         assert len(new_gig.iedges) == 0
         # Sample resolution does not delete unconnected nodes
         assert len(new_gig.nodes) == 1
 
-    def test_sample_resolve_inversion(self):
+    def test_trim_to_ancestry_inversion(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         tables.nodes.add_row(1)
@@ -726,13 +726,13 @@ class TestSampleResolving:
         assert gig.iedges[0].parent == 2
         assert gig.iedges[0].parent_left == 0
         assert gig.iedges[0].parent_right == 100
-        new_gig = gig.sample_resolve()
+        new_gig = gig.trim_to_ancestry()
         assert len(new_gig.iedges) == 2
         assert new_gig.iedges[0].parent == 2
         assert new_gig.iedges[0].parent_left == 1
         assert new_gig.iedges[0].parent_right == 2
 
-    def test_sample_resolve_several_intervals_and_iedges(self):
+    def test_trim_to_ancestry_several_intervals_and_iedges(self):
         # Node 1 passes two separate intervals, [0, 10) and [20, 30), up through three
         # iedges, each of which overlaps none, one or both of them
         tables = gigl.Tables()
@@ -744,11 +744,11 @@ class TestSampleResolving:
         tables.iedges.add_row(1, 2, child_left=18, child_right=40)
         tables.iedges.add_row(0, 1, child_left=0, child_right=10)
         tables.iedges.add_row(0, 1, child_left=20, child_right=30)
-        new_gig = tables.graph().sample_resolve()
+        new_gig = tables.graph().trim_to_ancestry()
         intervals = [(ie.child, ie.child_left, ie.child_right) for ie in new_gig.iedges]
         assert sorted(intervals) == [(0, 0, 10), (0, 20, 30), (1, 0, 10), (1, 20, 30)]
 
-    def test_sample_resolve_double_inversion(self):
+    def test_trim_to_ancestry_double_inversion(self):
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         tables.nodes.add_row(1)
@@ -756,7 +756,7 @@ class TestSampleResolving:
         tables.iedges.add_row(1, 2, child_left=0, child_right=100, parent_left=100, parent_right=0)
         tables.iedges.add_row(0, 1, child_left=2, child_right=5, parent_left=5, parent_right=2)
         gig = tables.graph()
-        new_gig = gig.sample_resolve()
+        new_gig = gig.trim_to_ancestry()
         assert len(new_gig.iedges) == 2
         assert new_gig.iedges[0].parent == 2
         assert new_gig.iedges[0].parent_left == 98
@@ -776,9 +776,9 @@ class TestSampleResolving:
         assert ie.child_left == 10
         assert ie.child_right == 160
         assert ie.is_simple_inversion()
-        gig = extended_inversion_gig.sample_resolve()
+        gig = extended_inversion_gig.trim_to_ancestry()
 
-        # Now check sample resolving has correctly trimmed the inversion edge
+        # Now check trimming to the ancestry has correctly trimmed the inversion edge
         iedges = list(gig.iedges_for_child(0))
         assert len(iedges) == 1
         iedges = list(gig.iedges_for_child(iedges[0].parent))
@@ -790,12 +790,12 @@ class TestSampleResolving:
         assert ie.parent_left == 150
         assert ie.parent_right == 15
 
-    def test_all_svs_no_re_sample_resolve(self, all_sv_types_no_re_gig):
+    def test_all_svs_no_re_trim_to_ancestry(self, all_sv_types_no_re_gig):
         """
-        The all_sv_types_no_re_gig is not sample resolved, so we should see changes (in
+        The all_sv_types_no_re_gig is not trimmed to its ancestry, so we should see changes (in
         particular, 1->2 should be split into two edges, either side of the deletion)
         """
-        new_gig = all_sv_types_no_re_gig.sample_resolve()  # Should only split one iedge
+        new_gig = all_sv_types_no_re_gig.trim_to_ancestry()  # Should only split one iedge
         assert len(new_gig.iedges) - len(all_sv_types_no_re_gig.iedges) == 1
         new_edges = iter(new_gig.tables.iedges)
         for iedge_row in all_sv_types_no_re_gig.tables.iedges:
@@ -811,11 +811,11 @@ class TestSampleResolving:
             else:
                 assert iedge_row == next(new_edges)
 
-    def test_all_svs_1re_sample_resolve(self, all_sv_types_1re_gig):
+    def test_all_svs_1re_trim_to_ancestry(self, all_sv_types_1re_gig):
         """
         A gig with one re node. Some of the edges will be trimmed
         """
-        new_gig = all_sv_types_1re_gig.sample_resolve()
+        new_gig = all_sv_types_1re_gig.trim_to_ancestry()
         iedge_rows = list(all_sv_types_1re_gig.iedges_for_child(2))
         assert len(iedge_rows) == 1
         assert iedge_rows[0].parent == 1
@@ -834,14 +834,14 @@ class TestSampleResolving:
         re_nodes = np.where(new_gig.tables.nodes.flags & Const.NODE_IS_RE)[0]
         assert len(re_nodes) == 1
 
-    def test_all_svs_2re_sample_resolve(self, all_sv_types_2re_gig):
+    def test_all_svs_2re_trim_to_ancestry(self, all_sv_types_2re_gig):
         """
         An even more complicated gig. In particular, recombination means that some of
         the iedges leading into the RE nodes should be trimmed. We should still split
         the 1->2 iedge but also we have an internal edge from 5->7 that contains
         a missing section
         """
-        new_gig = all_sv_types_2re_gig.sample_resolve()
+        new_gig = all_sv_types_2re_gig.trim_to_ancestry()
         assert len(new_gig.iedges) - len(all_sv_types_2re_gig.iedges) == 2
         iedge_rows = list(all_sv_types_2re_gig.iedges_for_child(2))
         assert len(iedge_rows) == 1
@@ -876,8 +876,8 @@ class TestSampleResolving:
         assert iedge_rows[1].parent_left == iedge_rows[1].child_left == 170
         assert iedge_rows[1].parent_right == iedge_rows[1].child_right == 300
 
-    def test_sample_resolve_with_chromosomes(self, multi_chromosome_gig):
-        new_gig = multi_chromosome_gig.sample_resolve()
+    def test_trim_to_ancestry_with_chromosomes(self, multi_chromosome_gig):
+        new_gig = multi_chromosome_gig.trim_to_ancestry()
         assert len(new_gig.iedges) == len(multi_chromosome_gig.iedges)
         assert new_gig.iedges != multi_chromosome_gig.iedges
         assert new_gig.iedges[0].child_chromosome == 1
@@ -1497,7 +1497,7 @@ class TestDumpTables:
             lambda tables: tables.change_times(1),
             lambda tables: tables.iedges.squash(),
             lambda tables: tables.simplify(),
-            lambda tables: tables.sample_resolve(),
+            lambda tables: tables.trim_to_ancestry(),
             lambda tables: tables.decapitate(0.5),
             lambda tables: tables.remove_non_ancestral_nodes(),
             lambda tables: tables.clear(),

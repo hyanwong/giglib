@@ -114,7 +114,7 @@ subtle errors, so:
 | `Tables.find_homology()` | Positions found so far updated by bisection ({func}`~giglib.intervals.add`, {func}`~giglib.intervals.subtract`), and the check for stopping made lazy | Don't scan, Stop | {pr}`297` |
 | `Tables.simplify()` | Branch points found by counting; each lineage compared only with the branch points in its span | Count, Don't scan | {pr}`273` |
 | `Tables.simplify()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`299` |
-| `Tables.sample_resolve()` | Material passed up only through the iedges it overlaps | Don't scan | {pr}`301` |
+| `Tables.sample_resolve()` | Material passed up only through the iedges it overlaps (now `trim_to_ancestry()`, which is `simplify(iedges_only=True)`) | Don't scan | {pr}`301` |
 | `giglib.tools.homology` | Blocks found through an index; links between blocks found once, comparing only blocks within `max_gap` | Index, Don't scan | {pr}`269` |
 | `giglib.tools.recombination` | Crossovers placed using the longest path through each block, in one pass along the links in each direction, rather than a dynamic programming repeated for each greedy chain | Don't scan | {pr}`310` |
 | `giglib.tools.recombination` | Crossovers placed by stabbing proposed breaks, searching for the homology near each from a guess, rather than finding all the homology | Stop, Don't scan | {pr}`314` |
