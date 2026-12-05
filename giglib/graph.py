@@ -600,12 +600,13 @@ class Graph:
         u = as_id(u)
         return sum(self.sequence_length(u, chromosome=c) for c in self.chromosomes(u))
 
-    def to_tree_sequence(self, sequence_length=None, *, infinite_time=None):
+    def to_tree_sequence(self, sequence_length=None, *, chromosome=0, infinite_time=None):
         """
-        Convert this GIG to a tree sequence. This can only be done if
-        each iedge has the same child_left as parent_left and the same
-        child_right as parent_right, and all iedges and mutations are on the
-        same chromosome. This is mainly intended for testing.
+        Convert a chromosome of this GIG to a tree sequence (a tree sequence has a single
+        coordinate system: use :meth:`to_tree_sequences` for several chromosomes). This can
+        only be done if each iedge on the chromosome has the same child_left as parent_left
+        and the same child_right as parent_right, and none joins it to another chromosome.
+        This is mainly intended for testing.
 
         Mutations are grouped into sites by position. Since a GIG stores ancestral
         states as mutations above roots (see :ref:`sec_design_mutations`), the first
@@ -620,33 +621,83 @@ class Graph:
         time is arbitrary, and _tskit_'s branch-length statistics depend on it (its site
         statistics and the topology don't), so it must be chosen by the user.
 
-        :param int sequence_length: The sequence length in the resulting
-            tree sequence (if ``None``, take the maximum position of any edge).
+        The tree sequence has all the nodes and individuals of the GIG, with the same IDs
+        (nodes with no iedges on the chromosome are isolated).
+
+        :param int sequence_length: The sequence length of the resulting tree sequence
+            (if ``None``, the furthest position of any iedge on the chromosome)
+        :param int chromosome: The chromosome to convert (default 0)
         :param float infinite_time: The time given in the tree sequence to nodes whose time
             is infinite, which must be greater than the time of every other node and of
             every mutation with a known time (default: ``None``, raising an error if there
             are any such nodes)
         :return: A tree sequence
         :rtype: tskit.TreeSequence
-        :raises ValueError: If the GIG cannot be represented as a tree sequence
+        :raises ValueError: If the chromosome cannot be represented as a tree sequence
 
         """
-        for ie in self.iedges:
+        return self._chromosome_to_tree_sequence(int(chromosome), sequence_length, infinite_time)
+
+    def to_tree_sequences(self, sequence_length=None, *, chromosomes=None, infinite_time=None):
+        """
+        Convert several chromosomes of this GIG to tree sequences, one for each, as for
+        :meth:`to_tree_sequence`.
+
+        :param sequence_length: The sequence length of each tree sequence: a single value
+            for all of them, a list with one for each chromosome, or ``None`` (default) for
+            the furthest position of any iedge on each chromosome
+        :param list chromosomes: The chromosomes to convert, in order (default: all those
+            with iedges, in increasing order)
+        :param float infinite_time: As for :meth:`to_tree_sequence`
+        :return: A list of tree sequences, one for each chromosome, in the same order
+        :rtype: list
+        :raises ValueError: If a chromosome cannot be represented as a tree sequence
+        """
+        if chromosomes is None:
+            iedges = self.tables.iedges
+            chromosomes = np.unique(np.concatenate((iedges.child_chromosome, iedges.parent_chromosome)))
+        chromosomes = [int(c) for c in chromosomes]
+        if sequence_length is None or np.isscalar(sequence_length):
+            sequence_lengths = [sequence_length] * len(chromosomes)
+        else:
+            sequence_lengths = list(sequence_length)
+            if len(sequence_lengths) != len(chromosomes):
+                raise ValueError("Give one sequence length for each chromosome, or a single one for all")
+        return [
+            self._chromosome_to_tree_sequence(c, length, infinite_time)
+            for c, length in zip(chromosomes, sequence_lengths)
+        ]
+
+    def _chromosome_to_tree_sequence(self, chromosome, sequence_length, infinite_time):
+        """
+        Convert one chromosome of this GIG to a tree sequence (see :meth:`to_tree_sequence`)
+        """
+        iedges = self.tables.iedges
+        on_chromosome = (iedges.child_chromosome == chromosome) | (iedges.parent_chromosome == chromosome)
+        ids = np.flatnonzero(on_chromosome)
+        for i in ids.tolist():
+            ie = self.iedges[i]
+            if ie.child_chromosome != ie.parent_chromosome:
+                raise ValueError(
+                    f"Cannot convert chromosome {chromosome} to a tree sequence: iedge {ie.id} joins "
+                    f"chromosomes {ie.child_chromosome} and {ie.parent_chromosome}"
+                )
             if ie.child_left != ie.parent_left or ie.child_right != ie.parent_right:
                 raise ValueError(
                     f"Cannot convert to tree sequence: iedge {ie.id}: child "
                     f"and parent intervals are not the same in all iedges ({ie})"
                 )
-        iedges = self.tables.iedges
-        chromosomes = np.unique(
-            np.concatenate((iedges.child_chromosome, iedges.parent_chromosome, self.tables.mutations.chromosome))
-        )
-        if len(chromosomes) > 1:
-            raise ValueError("Cannot convert to tree sequence: iedges and mutations must all be on one chromosome")
         if sequence_length is None:
-            sequence_length = self.tables.iedges.child_right.max()
+            if len(ids) == 0:
+                present = np.unique(np.concatenate((iedges.child_chromosome, iedges.parent_chromosome)))
+                raise ValueError(
+                    f"Chromosome {chromosome} has no iedges, so its sequence length isn't known (give "
+                    f"sequence_length, or choose from the chromosomes with iedges: {present.tolist()})"
+                )
+            sequence_length = iedges.child_right[ids].max()
         tables = self._tskit_tables(sequence_length, infinite_time)
-        for ie in self.iedges:
+        for i in ids.tolist():
+            ie = self.iedges[i]
             tables.edges.add_row(
                 left=ie.child_left,
                 right=ie.child_right,
@@ -655,8 +706,9 @@ class Graph:
             )
         tables.provenances.add_row(record=json.dumps({"parameters": {"command": "gig.to_tree_sequence"}}))
         tables.sort()
-        if len(self.mutations) > 0:
-            self._add_tskit_mutations(tables)
+        mutations = [m for m in self.mutations if m.chromosome == chromosome]
+        if len(mutations) > 0:
+            self._add_tskit_mutations(tables, mutations)
         return tables.tree_sequence()
 
     def _tskit_tables(self, sequence_length, infinite_time=None):
@@ -713,16 +765,16 @@ class Graph:
             tables.individuals.add_row(parents=np.int32(individual.parents))  # can cast
         return tables
 
-    def _add_tskit_mutations(self, tables):
+    def _add_tskit_mutations(self, tables, mutations):
         """
         Add sites and mutations to a tskit TableCollection, which already contains
-        the nodes and edges of this GIG (see :meth:`to_tree_sequence`)
+        the nodes and edges of a chromosome of this GIG, given its mutations (see
+        :meth:`to_tree_sequence`)
         """
-        mutations = self.tables.mutations
-        if mutations.position.max() >= tables.sequence_length:
+        if max(m.position for m in mutations) >= tables.sequence_length:
             raise ValueError("Mutation positions must be less than the sequence length")
         by_position = {}
-        for m in self.mutations:  # in order of occurrence, for any one node and position
+        for m in mutations:  # in order of occurrence, for any one node and position
             by_position.setdefault(int(m.position), []).append(m)
         ts = tables.tree_sequence()
         tree = ts.first()
