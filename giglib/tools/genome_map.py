@@ -151,19 +151,24 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
     if not left < right:
         raise ValueError("left must be less than right")
     colours = {**COLOURS, **(colours or {})}
-    if ax is None:
-        _, ax = plt.subplots(figsize=(10, 1.5))
-    ax.broken_barh([(0, length)], (0.35, 0.3), facecolors="#dddddd", edgecolors="#999999", linewidth=0.5)
-    cycle = itertools.cycle(plt.rcParams["axes.prop_cycle"].by_key()["color"])
+    features = {kind: (np.asarray(starts), np.asarray(ends)) for kind, (starts, ends) in features.items()}
     for kind, (starts, ends) in features.items():
-        starts, ends = np.asarray(starts), np.asarray(ends)
         if len(starts) != len(ends):
             raise ValueError(f"The {kind} features must have as many ends as starts")
         if np.any(ends <= starts):
             raise ValueError(f"Each {kind} feature must end after it starts")
+    if ax is None:
+        _, ax = plt.subplots(figsize=(10, 1.5))
+    # The bar, except at the centromere, where the genome narrows to the centromere's band
+    starts, ends = features.get("centromere", ([], []))
+    centromere = intervals.normalise(list(zip(np.asarray(starts).tolist(), np.asarray(ends).tolist())))
+    bar = intervals.subtract([(0, length)], centromere)
+    ax.broken_barh([(a, b - a) for a, b in bar], (0.35, 0.3), facecolors="#dddddd", edgecolors="#999999", linewidth=0.5)
+    cycle = itertools.cycle(plt.rcParams["axes.prop_cycle"].by_key()["color"])
+    for kind, (starts, ends) in features.items():
         colour = colours[kind] if kind in colours else next(cycle)
-        # Features are bands across the bar; a centromere is a narrower band, in the middle
-        # of the bar, like the constriction of a chromosome
+        # Features are bands across the bar; a centromere is a narrower band, in place of
+        # the bar, like the constriction of a chromosome
         height = (0.42, 0.16) if kind == "centromere" else (0.35, 0.3)
         ax.broken_barh(
             list(zip(starts.tolist(), (ends - starts).tolist())),

@@ -34,17 +34,23 @@ class TestFeatures:
 class TestPlotGenome:
     def test_draws_each_kind(self):
         ax = genome_map.plot_genome(1000, genome_map.features(loci_with_centromere(), 0))
-        # The bar, then one collection for each kind of feature
+        # The bar (in two pieces, either side of the centromere), then one collection for
+        # each kind of feature
         assert len(ax.collections) == 3
-        assert [len(c.get_paths()) for c in ax.collections] == [1, 2, 1]
+        assert [len(c.get_paths()) for c in ax.collections] == [2, 2, 1]
         assert [t.get_text() for t in ax.get_legend().get_texts()] == ["microsatellite", "centromere"]
         assert ax.get_xlim() == (0, 1000)
+
+    def test_bar_narrows_at_the_centromere(self):
+        ax = genome_map.plot_genome(1000, {"centromere": ([200], [300])})
+        bar = ax.collections[0]
+        assert [(p.vertices[:, 0].min(), p.vertices[:, 0].max()) for p in bar.get_paths()] == [(0, 200), (300, 1000)]
 
     def test_zoomed(self):
         ax = genome_map.plot_genome(1000, genome_map.features(loci_with_centromere(), 0), left=150, right=350)
         assert ax.get_xlim() == (150, 350)
         # Every feature is drawn, not only those shown, so the plot can be panned
-        assert [len(c.get_paths()) for c in ax.collections] == [1, 2, 1]
+        assert [len(c.get_paths()) for c in ax.collections] == [2, 2, 1]
 
     def test_other_kinds_and_colours(self):
         features = {"exon": ([10, 50], [20, 60]), "centromere": ([30], [40])}
