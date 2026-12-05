@@ -47,6 +47,32 @@ for chromosome, ts in enumerate(gig.to_tree_sequences()):
     display(SVG(svg))
 ```
 
+Painting the genomes of the last generation by the founder (of the first generation) that each
+part descends from ({func}`~giglib.tools.genome_map.painted`), in a different colour for each
+founder, on {ref}`genome maps <sec_tools_genome_map>`, shows the same: each chromosome descends
+whole from a single founder, and the two chromosomes of a genome can descend from different
+founders, as each is inherited separately:
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+founders = [u.id for u in gig.nodes if u.time == 5]  # the first generation
+colours = dict(zip(founders, plt.cm.tab20.colors))
+fig, axes = plt.subplots(len(last_generation), 2, figsize=(9, 3.5), sharex="col")
+for u, row in zip(last_generation, axes):
+    for chromosome, ax in enumerate(row):
+        features = genome_map.painted(gig, u, founders, chromosome=chromosome)
+        length = gig.sequence_length(u, chromosome=chromosome)
+        genome_map.plot_genome(length, features, ax=ax, colours=colours, legend=False)
+        ax.label_outer()
+    row[0].set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+axes[0, 0].set_title("Chromosome 0")
+axes[0, 1].set_title("Chromosome 1")
+fig.tight_layout()
+```
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.no_recombination
   :members:

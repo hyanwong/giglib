@@ -36,7 +36,7 @@ map*. The features are drawn as follows:
 | Feature | Drawn as | From |
 |---|---|---|
 | Chromosome ends (telomeres) | the ends of the bar | the genome's length; if telomeres are modelled as terminal repeat arrays, as below |
-| Centromere | a constriction, or a dark block, of its length | `Loci.centromere` |
+| Centromere | a dark band narrower than the bar (a constriction), of its length | `Loci.centromere` |
 | Microsatellites (and other repeat arrays) | ticks, of width proportional to their length | `Loci` |
 | Transposable elements, exons (later) | blocks, coloured by kind | per-genome intervals (see {ref}`sec_design_annotations`) |
 
