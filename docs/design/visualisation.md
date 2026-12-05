@@ -11,7 +11,7 @@ of many genomes).
 
 ## Summary
 
-- **Three views:** an *ideogram* of one genome, a *stack* of a few genomes with their shared
+- **Three views:** a *genome map* of one genome (its features drawn along it), a *stack* of a few genomes with their shared
   features linked, and a *consensus* view summarising many genomes.
 - **The consensus view needs a common coordinate, which a reference-free GIG doesn't have.** The
   features that every genome has exactly once, in the same order (*landmarks*: here, the
@@ -25,12 +25,14 @@ of many genomes).
 - **Computing and drawing are separate:** the consensus coordinates are a tested function that
   returns arrays, and the plots are thin matplotlib functions in `giglib.tools` that take an
   `ax` and return it, as {func}`giglib.tools.homology.plot` does, so that views can be combined
-  (e.g. an ideogram above a dot plot, sharing its horizontal axis).
+  (e.g. a genome map above a dot plot, sharing its horizontal axis).
 
 ## What is shown
 
 A genome is drawn as a horizontal bar, of its length (e.g. the furthest position of its iedges, as
-the simulators find it), with its features as marks on it:
+the simulators find it), with its *features* (what is annotated on it) as marks on it: a *genome
+map*.
+
 
 | Feature | Drawn as | From |
 |---|---|---|
@@ -43,7 +45,7 @@ At chromosome scale (25,000 microsatellites in 50 Mb), individual ticks merge, s
 view draws their density, and individual features only when zoomed in (drawing many rectangles
 at once, with matplotlib collections, rather than one at a time).
 
-## View 1: an ideogram of one genome
+## View 1: a genome map
 
 Each feature at its position in that genome. This needs nothing new: the positions are those that
 the simulator records (`sim.loci[u]`, or `sim.loci.arrays(u)` as arrays).
@@ -98,7 +100,7 @@ every 2 kb, as in the simulations so far, this is far below what a plot of a chr
   sizes as a population drifts.
 - **Density tracks:** anything with positions in each genome, mapped to consensus coordinates and
   counted in bins, e.g. indels, crossovers in recent generations, or (later) transposable element
-  insertions, drawn as a histogram or heat strip under the consensus ideogram. Each must be
+  insertions, drawn as a histogram or heat strip under the consensus genome map. Each must be
   identified correctly: e.g. an indel is a join between two consecutive iedges of a genome *with
   the same parent* (and parent chromosome) at which the parent's coordinates jump (a deletion, or a
   duplication if they jump back), or a gap between iedges (inserted material). A join between
@@ -156,7 +158,7 @@ Consensus coordinates come first, as they need neither a graph nor an external t
 
 ## Possible API
 
-In a new module of `giglib.tools` (e.g. `giglib.tools.ideogram`). The plots take *features*,
+In a new module, `giglib.tools.genome_map`. The plots take *features*,
 rather than a `Loci`, so that they don't depend on the microsatellite simulator, and other kinds
 (exons, transposable elements, the annotations of {ref}`sec_design_annotations`) can be added
 without changing them: a mapping from each kind of feature to its intervals in one genome, as
