@@ -37,6 +37,7 @@ chapters:
   - file: design/mutations
   - file: design/insertions
   - file: design/annotations
+  - file: design/visualisation
   - file: design/deferred
     sections:
     - file: design/homology_index
