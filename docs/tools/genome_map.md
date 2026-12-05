@@ -28,20 +28,26 @@ at an indel: see the examples for {ref}`inversions <sec_tools_simulation_one_bre
 
 Here is a genome after 10 generations of a
 {ref}`forward simulation with microsatellites <sec_tools_simulation_microsatellites_forward>`,
-from founders simulated by msprime, with a centromere of 300 repeat units (of 171 positions) in
-the middle. All the features are drawn, and `left` and `right` choose the part shown, so the
-lower panel zooms in on the centromere (and an interactive plot, e.g. with `%matplotlib widget`
-in Jupyter, can be zoomed and panned):
+from founders simulated by msprime, with 100 microsatellites at random positions, and a
+centromere of 300 repeat units (of 171 positions) in the middle. All the features are drawn,
+and `left` and `right` choose the part shown, so the lower panel zooms in on the centromere (and
+an interactive plot, e.g. with `%matplotlib widget` in Jupyter, can be zoomed and panned). Each
+microsatellite is a band across the genome, as wide as it is long; in the upper panel they are
+all much narrower than a pixel, so all are drawn as lines of the same width, and their lengths
+only show when zoomed in:
 
 ```{code-cell}
 import matplotlib.pyplot as plt
+import numpy as np
 
 from giglib.tools import genome_map
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
 length = 500_000
-loci = [(x, "AC" if i % 2 else "GATA") for i, x in enumerate(range(1000, length, 5000))]
+rng = np.random.default_rng(1)
+positions = sorted(rng.choice(np.arange(1050, length, 100), size=100, replace=False).tolist())
+loci = [(x, str(rng.choice(["AC", "AT", "CAG", "GATA"]))) for x in positions]
 ts = microsatellites_tree_sequence(
     10, length, loci, max_units=20, population_size=1e4,
     recombination_rate=1e-8, mutation_rate=1e-4, random_seed=1,
@@ -56,7 +62,7 @@ u = gig.sample_nodes().ids[0]  # a genome of the last generation
 features = genome_map.features(sim.loci, u)
 fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
 genome_map.plot_genome(gig.sequence_length(u), features, ax=top)
-genome_map.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom)
+genome_map.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom, legend=False)
 top.indicate_inset_zoom(bottom, edgecolor="black")
 fig.tight_layout()
 ```

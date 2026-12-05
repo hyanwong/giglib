@@ -81,8 +81,9 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
     """
     Draw a genome as a bar of its length, with its features as blocks at their positions:
     e.g. ``plot_genome(gig.sequence_length(u), features(sim.loci, u))``. Each kind of
-    feature is drawn in one colour, with an outline, so that features too short to show at
-    the scale of the plot are still drawn (as lines). All the features are drawn, and
+    feature is drawn in one colour, as bands across the bar, with an outline, so that
+    features too short to show at the scale of the plot are still drawn, as lines of the
+    same width (so their lengths only show when zoomed in). All the features are drawn, and
     ``left`` and ``right`` set the part shown, so that the plot can also be zoomed and
     panned interactively (e.g. with ``%matplotlib widget`` in Jupyter).
 
@@ -121,14 +122,18 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
         if np.any(ends <= starts):
             raise ValueError(f"Each {kind} feature must end after it starts")
         colour = colours[kind] if kind in colours else next(cycle)
-        # (a centromere is taller than the bar, as a constriction would be narrower)
-        height = (0.15, 0.7) if kind == "centromere" else (0.3, 0.4)
+        # Features are bands across the bar; a centromere is taller than the bar, as a
+        # constriction would be narrower
+        height = (0.15, 0.7) if kind == "centromere" else (0.35, 0.3)
         ax.broken_barh(
             list(zip(starts.tolist(), (ends - starts).tolist())),
             height,
             facecolors=colour,
             edgecolors=colour,
             linewidth=0.5,
+            # (so that features narrower than a pixel are all drawn as lines of one pixel,
+            # rather than fainter or bolder depending on where they fall between pixels)
+            antialiased=False,
             label=kind,
         )
     ax.set_xlim(left, right)
