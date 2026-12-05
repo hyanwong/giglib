@@ -349,8 +349,8 @@ Some details to be aware of:
   single coordinate system. They only work for chromosomes without rearrangements, where all roots
   at each site agree on the ancestral state, and are mainly intended for testing. (Each tree
   sequence keeps all the GIG's nodes, with the same IDs, so nodes with nothing on that chromosome
-  are isolated in it, until simplified away.) Nodes at time +inf need a finite time in a tree sequence, given by
-  `infinite_time`.
+  are isolated in it, until simplified away.) Nodes at time +inf need a finite time in a tree
+  sequence, given by `infinite_time`.
 
 For the full design, and the reasons behind it, see {ref}`sec_design_mutations`.
 
