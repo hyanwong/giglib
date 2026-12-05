@@ -15,8 +15,11 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
     """
     A simple DTWF simulator with recombination, in which we do not allow recombination
     between regions which are in inverted orientation relative to each other (we simply
-    pick a different breakpoint). The simulator is slow, partially because of the large
-    number of recombination breakpoints generated (which does not depend on seq len)
+    pick a different breakpoint). Each crossover is placed by finding all the homology
+    between the two parents (:meth:`~giglib.Tables.find_homology`), which is complete but
+    slow: it is a reference, whose results match those of a simple tskit forward simulator
+    when there are no structural variants. Faster ways only look at the homology near a
+    proposed break (see :func:`~giglib.tools.recombination.sample_crossover`).
 
     We pick one breakpoint per meiosis, which essentially treats the genome as a whole
     chromosome regardless of the sequence length. Note that this means we are likely to
