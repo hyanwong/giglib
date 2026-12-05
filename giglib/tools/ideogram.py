@@ -39,7 +39,7 @@ def features(loci, u):
     return result
 
 
-def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None):
+def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, legend=True):
     """
     Draw a genome as a bar of its length, with its features as blocks at their positions:
     e.g. ``plot_genome(gig.sequence_length(u), features(sim.loci, u))``. Each kind of
@@ -59,6 +59,8 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None):
     :param ax: The matplotlib axes to draw on (default: a new figure)
     :param dict colours: The colour of each kind of feature (default: those in
         :data:`COLOURS`, then the matplotlib colour cycle)
+    :param bool legend: Whether to add a legend of the kinds of feature (default True; e.g.
+        False for all but one of several genomes drawn one above another)
     :return: The axes
     """
     import matplotlib.pyplot as plt
@@ -98,6 +100,6 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None):
         ax.spines[side].set_visible(False)
     ax.xaxis.set_major_formatter(EngFormatter(unit="b"))
     ax.set_xlabel("position")
-    if features:
+    if legend and features:
         ax.legend(loc="upper left", bbox_to_anchor=(1, 1), frameon=False)
     return ax

@@ -51,6 +51,10 @@ class TestPlotGenome:
         assert matplotlib.colors.same_color(exon.get_facecolor()[0], "red")
         assert matplotlib.colors.same_color(centromere.get_facecolor()[0], ideogram.COLOURS["centromere"])
 
+    def test_without_legend(self):
+        ax = ideogram.plot_genome(1000, ideogram.features(loci_with_centromere(), 0), legend=False)
+        assert ax.get_legend() is None
+
     def test_no_features(self):
         ax = ideogram.plot_genome(100, {})
         assert len(ax.collections) == 1
