@@ -77,10 +77,14 @@ every genome, so:
    consensus interval, and each stretch between two landmarks onto the stretch between their
    consensus intervals, scaled by the ratio of their lengths. A position within a microsatellite
    maps in the same way, so a unit's place in the array is kept proportionally.
-3. **The map is monotone,** because each landmark ends before the next one starts in every genome,
-   so also on average. Positions in the same order in a genome are in the same order in consensus
-   coordinates, and the map is invertible (to find the position in a genome that a consensus
-   position corresponds to).
+3. **The map is monotone,** because each landmark ends at or before the start of the next in every
+   genome, so also on average. Positions in the same order in a genome are in the same order in
+   consensus coordinates. The intervals are half-open, so a position is in exactly one landmark
+   or stretch, and a stretch of length zero (two landmarks that are adjacent in this genome, but
+   not in others) contains no positions. Consensus coordinates are continuous (not integers), so
+   the inverse (the position in a genome that a consensus coordinate corresponds to) is defined
+   too, except that the consensus interval of a stretch of length zero all maps to the single
+   break between its two landmarks.
 
 If all the genomes are identical, the map is the identity. Otherwise, a position between two
 landmarks is placed in proportion to the length of the stretch, so an indel of length `d` in a
@@ -93,9 +97,15 @@ every 2 kb, as in the simulations so far, this is far below what a plot of a chr
   position, and a band (quantiles) or small violin for its length. E.g. the spread of centromere
   sizes as a population drifts.
 - **Density tracks:** anything with positions in each genome, mapped to consensus coordinates and
-  counted in bins, e.g. indels (the joins of a genome's iedges at which the parent's coordinates
-  jump), crossovers in recent generations, or (later) transposable element insertions, drawn as a
-  histogram or heat strip under the consensus ideogram.
+  counted in bins, e.g. indels, crossovers in recent generations, or (later) transposable element
+  insertions, drawn as a histogram or heat strip under the consensus ideogram. Each must be
+  identified correctly: e.g. an indel is a join between two consecutive iedges of a genome *with
+  the same parent* (and parent chromosome) at which the parent's coordinates jump (a deletion, or a
+  duplication if they jump back), or a gap between iedges (inserted material). A join between
+  iedges with different parents is a crossover, and the parents' coordinates differ there because
+  of earlier indels, not one at the crossover. After simplification, an iedge can span many
+  generations, so its joins count the indels since the kept ancestor. Alternatively, a simulator
+  can record its events as it makes them.
 - **Features that aren't landmarks,** because genomes have different numbers of copies of them: a
   polymorphic insertion (0 or 1 copies), or any feature in a copy-number variant (e.g. an exon in a
   region duplicated or deleted by non-allelic homologous recombination, NAHR). Each copy is placed
