@@ -497,7 +497,13 @@ between two genomes is rare, so can be slower.
    `allowed_crossovers`. Its thousands of homologous units ({issue}`308`) only cost time when
    finding all the homology between two genomes, whose arrays pair unit by unit wherever their
    numbers of units differ, as `allowed_crossovers` does: in every meiosis when crossovers aren't
-   sampled (the default), and in that fallback.
+   sampled (the default), and in that fallback. Measured with arrays of 3,000 units of 171 bp
+   that had drifted to 2,955 to 3,068 units (100 diploids, 10 Mb, 20 generations from msprime
+   founders): sampling crossovers took the same time as without a centromere (2.1 ms per
+   meiosis), and listing them 14% longer (1.04 rather than 0.91 s), as `first_mrca` mostly stops
+   at allelic ancestors; but finding all the homology between two genomes took 8 times as long
+   with `mode="closest_homologues"` (41 rather than 5 s) and 15 times with `mode="all"` (116
+   rather than 7.7 s, with 9.7 rather than 0.66 million segments, mostly pairs of units).
 2. **Maps of rates along each founder's genome:** piecewise constant, inherited by descent, and
    carried down to each child like the loci; breaks proposed in proportion to the focal genome's
    rate, as below. The excluded regions then become the parts of the map with rate zero.
