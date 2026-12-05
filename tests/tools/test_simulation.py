@@ -150,6 +150,16 @@ class TestSimpleSims:
         gig = simulator.run_more(num_diploids=4, gens=new_gens, random_seed=1)
         assert len(np.unique(gig.tables.nodes.time)) == gens + new_gens + 1
 
+    def test_only_the_last_generation_are_samples(self):
+        # As in the other simulators, after run and after run_more
+        simulator = DTWF_no_recombination_sim()
+        gig = simulator.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        assert set(gig.tables.nodes.time[gig.sample_nodes().ids]) == {0}
+        assert len(gig.sample_nodes()) == 6
+        gig = simulator.run_more(num_diploids=4, gens=1, random_seed=1)
+        assert set(gig.tables.nodes.time[gig.sample_nodes().ids]) == {0}
+        assert len(gig.sample_nodes()) == 8
+
     def test_chromosomes_given_out_of_order(self):
         # Each genome's iedges are added in order of chromosome, so are valid as they are added
         simulator = DTWF_no_recombination_sim()

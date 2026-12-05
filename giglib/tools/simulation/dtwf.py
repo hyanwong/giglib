@@ -208,6 +208,22 @@ class DTWF_simulator:
         else:
             self.tables.validate(gigl.ValidFlags.IEDGES_ALL)
 
+    def output_graph(self):
+        """
+        The simulated GIG, in which only the last generation (at time 0) is flagged as
+        samples. Node IDs are those of the simulation's tables (which, in simulators that
+        have one, include the founders' common ancestor, at time +inf, through which the
+        founders are homologous, as during the simulation).
+        """
+        tables = self.tables.copy()
+        nodes = tables.nodes
+        for u, node in enumerate(nodes):
+            if node.time == 0:
+                nodes[u] = node._replace(flags=node.flags | gigl.NODE_IS_SAMPLE)
+            else:
+                nodes[u] = node._replace(flags=node.flags & ~gigl.NODE_IS_SAMPLE)
+        return tables.graph()
+
     def run(
         self,
         num_diploids,
@@ -230,7 +246,7 @@ class DTWF_simulator:
         ``initialise_population()`` method. ``further_node_flags`` will be passed
         to subsequent generations.
 
-        Returns a gig represeting the ancestry of the population at time 0
+        Returns a GIG of the ancestry of the population at time 0 (see :meth:`output_graph`)
         """
         self.rng = np.random.default_rng(random_seed)
         try:
@@ -249,7 +265,7 @@ class DTWF_simulator:
         self.horizon, self._generations_done = gens, 0
         self._run_generations(gens, num_diploids, node_flags=further_node_flags)
         self.tables.sort()
-        return self.tables.copy().graph()
+        return self.output_graph()
 
     def run_more(self, num_diploids, gens, random_seed=None):
         """
@@ -268,4 +284,4 @@ class DTWF_simulator:
         self.horizon += gens
         self._run_generations(gens, num_diploids)
         self.tables.sort()
-        return self.tables.copy().graph()
+        return self.output_graph()
