@@ -12,6 +12,8 @@ import itertools
 
 import numpy as np
 
+from giglib import intervals
+
 #: The colours of the kinds of feature drawn by default (others take the next colour of the
 #: matplotlib colour cycle)
 COLOURS = {"centromere": "#333333", "microsatellite": "#1f77b4"}
@@ -39,6 +41,40 @@ def features(loci, u):
     if loci.centromere is not None:
         result["centromere"] = (starts[is_centromere], ends[is_centromere])
     return result
+
+
+def compared_with(gig, u, other, *, chromosome=0, other_chromosome=0, mode="first_mrca"):
+    """
+    Features of genome ``u`` found from its homology with another genome, ``other``: where
+    that homology is reversed (``"reversed"``, e.g. an inversion), and where ``u`` has none
+    (``"unmatched"``, e.g. an insertion in ``u``, or a deletion in ``other``, since their
+    common ancestor). Any genome can be ``other``: an ancestor of ``u`` (e.g. a founder, or
+    the founders' common ancestor), or another sample, so no reference is needed. The
+    homology is found with :meth:`~giglib.Graph.find_homology`.
+
+    :param giglib.Graph gig: The GIG
+    :param int u: The genome whose features these are (they are in its coordinates)
+    :param int other: The genome it is compared with
+    :param int chromosome: The chromosome of ``u`` (default 0)
+    :param int other_chromosome: The chromosome of ``other`` (default 0)
+    :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
+        ``"first_mrca"``, which is enough without duplications)
+    :return: A dict mapping ``"reversed"`` and ``"unmatched"`` to the starts and ends of
+        their intervals in ``u``, as arrays (as for :func:`plot_genome`)
+    :rtype: dict
+    """
+    homology = gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome)
+    matched = intervals.normalise([(h.u.left, h.u.right) for h in homology])
+    reversed_ = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.is_reversed])
+    unmatched = intervals.subtract([(0, gig.sequence_length(u, chromosome=chromosome))], matched)
+
+    def as_arrays(pieces):
+        return (
+            np.array([left for left, _ in pieces], dtype=np.int64),
+            np.array([right for _, right in pieces], dtype=np.int64),
+        )
+
+    return {"reversed": as_arrays(reversed_), "unmatched": as_arrays(unmatched)}
 
 
 def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, legend=True):

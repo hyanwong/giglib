@@ -3,6 +3,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
+import giglib as gigl
 from giglib.tools import genome_map
 from giglib.tools.simulation.microsatellites_forward import Loci
 
@@ -84,3 +85,61 @@ class TestPlotGenome:
     def test_bad_arguments(self, length, features, kwargs, match):
         with pytest.raises(ValueError, match=match):
             genome_map.plot_genome(length, features, **kwargs)
+
+
+def graph(*iedges):
+    """
+    A root (node 0, time 1) and two samples (nodes 1 and 2, time 0), with the given iedges
+    from the root, as (child, child_left, child_right, parent_left, parent_right)
+    """
+    tables = gigl.Tables()
+    tables.nodes.add_row(1)
+    tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+    tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+    for child, child_left, child_right, parent_left, parent_right in iedges:
+        tables.iedges.add_row(
+            child,
+            0,
+            child_left=child_left,
+            child_right=child_right,
+            parent_left=parent_left,
+            parent_right=parent_right,
+        )
+    tables.sort()
+    return tables.graph()
+
+
+def as_lists(features):
+    return {kind: list(zip(starts.tolist(), ends.tolist())) for kind, (starts, ends) in features.items()}
+
+
+class TestComparedWith:
+    def test_inversion_relative_to_an_ancestor(self):
+        gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10), (1, 20, 30, 20, 30))
+        assert as_lists(genome_map.compared_with(gig, 1, 0)) == {"reversed": [(10, 20)], "unmatched": []}
+
+    def test_inversion_relative_to_another_sample(self):
+        gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10), (1, 20, 30, 20, 30), (2, 0, 30, 0, 30))
+        assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [(10, 20)], "unmatched": []}
+        assert as_lists(genome_map.compared_with(gig, 2, 1)) == {"reversed": [(10, 20)], "unmatched": []}
+
+    def test_insertion(self):
+        # Genome 1 has 5 new positions, 10 to 15, inherited from no one
+        gig = graph((1, 0, 10, 0, 10), (1, 15, 25, 10, 20), (2, 0, 20, 0, 20))
+        assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [], "unmatched": [(10, 15)]}
+        # In genome 2's coordinates, the insertion is a point, so nothing is unmatched
+        assert as_lists(genome_map.compared_with(gig, 2, 1)) == {"reversed": [], "unmatched": []}
+
+    def test_deletion_in_the_other(self):
+        # Genome 2 has lost the root's positions 5 to 10
+        gig = graph((1, 0, 20, 0, 20), (2, 0, 5, 0, 5), (2, 5, 15, 10, 20))
+        assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [], "unmatched": [(5, 10)]}
+
+    def test_same_arrangement(self):
+        gig = graph((1, 0, 20, 0, 20), (2, 0, 20, 0, 20))
+        assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [], "unmatched": []}
+
+    def test_drawn_on_a_genome_map(self):
+        gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10), (1, 25, 35, 20, 30))
+        ax = genome_map.plot_genome(gig.sequence_length(1), genome_map.compared_with(gig, 1, 0))
+        assert [len(c.get_paths()) for c in ax.collections] == [1, 1, 1]

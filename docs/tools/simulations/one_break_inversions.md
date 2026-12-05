@@ -85,8 +85,9 @@ gig = simulator.run(num_diploids=10, seq_lens=[300], gens=5, random_seed=1)
 ```
 
 Each genome's inverted region is where its homology with the founders' common ancestor is
-reversed. Drawn as a feature of each genome on a {ref}`genome map <sec_tools_genome_map>`, it
-shows which genomes of the last generation carry the inversion. They inherit it whole, as
+reversed, which {func}`~giglib.tools.genome_map.compared_with` finds. Drawn as a feature of each
+genome on a {ref}`genome map <sec_tools_genome_map>`, it shows which genomes of the last
+generation carry the inversion. They inherit it whole, as
 crossovers are never placed in it between a genome that carries it and one that doesn't:
 
 ```{code-cell}
@@ -96,8 +97,8 @@ from giglib.tools import genome_map
 
 
 def inverted(u):
-    reversed_homology = [h.u for h in gig.find_homology(u, simulator.grand_mrca) if h.is_reversed]
-    return {"inversion": ([s.left for s in reversed_homology], [s.right for s in reversed_homology])}
+    # The regions of u that are reversed relative to the founders' common ancestor
+    return {"inversion": genome_map.compared_with(gig, u, simulator.grand_mrca)["reversed"]}
 
 
 # Four genomes of the last generation that carry the inversion, and four that don't

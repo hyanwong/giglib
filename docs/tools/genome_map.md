@@ -21,7 +21,10 @@ along it: the first of the views proposed in
 the {ref}`visualisation design note <sec_design_visualisation>`. The features are given as a
 mapping from each kind of feature to the starts and ends of its intervals, so any kind can be
 drawn; {func}`~giglib.tools.genome_map.features` gives those of a genome in a simulation with
-microsatellites.
+microsatellites, and {func}`~giglib.tools.genome_map.compared_with` those found from a
+genome's homology with another (where it is reversed, as in an inversion, or missing, as
+at an indel: see the examples for {ref}`inversions <sec_tools_simulation_one_break>` and
+{ref}`small indels <sec_tools_simulation_indels_backward>`).
 
 Here is a genome after 10 generations of a
 {ref}`forward simulation with microsatellites <sec_tools_simulation_microsatellites_forward>`,
