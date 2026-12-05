@@ -31,8 +31,7 @@ of many genomes).
 
 A genome is drawn as a horizontal bar, of its length (e.g. the furthest position of its iedges, as
 the simulators find it), with its *features* (what is annotated on it) as marks on it: a *genome
-map*.
-
+map*. The features are drawn as follows:
 
 | Feature | Drawn as | From |
 |---|---|---|
