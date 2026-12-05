@@ -1,6 +1,6 @@
 """
-Ideograms: drawing a genome as a bar, with its features (e.g. its microsatellites and
-centromere) at their positions along it (see the visualisation design note).
+Genome maps: drawing a genome as a bar, with its features (what is annotated on it, e.g. its
+microsatellites and centromere) at their positions along it (see the visualisation design note).
 
 The features of a genome are given as a mapping from each kind of feature (e.g.
 ``"microsatellite"``) to its intervals in that genome, as a pair of arrays: their starts and their

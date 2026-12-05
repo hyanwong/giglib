@@ -17,7 +17,7 @@ chapters:
   sections:
   - file: tools/indels
   - file: tools/homology
-  - file: tools/ideogram
+  - file: tools/genome_map
   - file: tools/recombination
   - file: tools/simulations
     sections:

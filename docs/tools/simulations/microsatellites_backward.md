@@ -69,19 +69,19 @@ print("After 20 more generations, genome lengths:",
       sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
 ```
 
-Drawn with {func}`giglib.tools.ideogram.plot_genome`, a few of the resulting genomes show their
+Drawn with {func}`giglib.tools.genome_map.plot_genome`, a few of the resulting genomes show their
 microsatellites' different sizes:
 
 ```{code-cell}
 import matplotlib.pyplot as plt
 
-from giglib.tools import ideogram
+from giglib.tools import genome_map
 
 genomes = continued.sample_nodes().ids[:4]  # (of the last generation)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
-    features = ideogram.features(forward.loci, u)
-    ideogram.plot_genome(continued.sequence_length(u), features, ax=ax, legend=i == 0)
+    features = genome_map.features(forward.loci, u)
+    genome_map.plot_genome(continued.sequence_length(u), features, ax=ax, legend=i == 0)
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
     ax.label_outer()
 ```

@@ -2,7 +2,7 @@
 
 # Visualising genome structure
 
-**Status: Proposed; view 1 implemented** ({ref}`sec_tools_ideogram`). How to draw the structure of genomes (chromosome ends, centromere,
+**Status: Proposed; view 1 implemented** ({ref}`sec_tools_genome_map`). How to draw the structure of genomes (chromosome ends, centromere,
 microsatellites, and later transposable elements and exons) for one genome, for a few genomes
 side by side, and as a summary of many genomes, without a reference. Related: {issue}`78` (ideas
 for visualisation tools), {ref}`sec_design_annotations` (where the features come from),
@@ -48,7 +48,7 @@ at once, with matplotlib collections, rather than one at a time).
 
 Each feature at its position in that genome. This needs nothing new: the positions are those that
 the simulator records (`sim.loci[u]`, or `sim.loci.arrays(u)` as arrays). Implemented as
-{func}`giglib.tools.ideogram.plot_genome`.
+{func}`giglib.tools.genome_map.plot_genome`.
 
 ## View 2: a stack of genomes
 

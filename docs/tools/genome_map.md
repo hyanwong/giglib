@@ -11,15 +11,16 @@ kernelspec:
   name: python3
 ---
 
-(sec_tools_ideogram)=
+(sec_tools_genome_map)=
 
-# Ideograms
+# Genome maps
 
-The `giglib.tools.ideogram` module draws a genome as a bar, with its features (e.g. its
-microsatellites and centromere) at their positions along it: the first of the views proposed in
+The `giglib.tools.genome_map` module draws a *genome map*: a genome as a bar, with its
+*features* (what is annotated on it, e.g. its microsatellites and centromere) at their positions
+along it: the first of the views proposed in
 the {ref}`visualisation design note <sec_design_visualisation>`. The features are given as a
 mapping from each kind of feature to the starts and ends of its intervals, so any kind can be
-drawn; {func}`~giglib.tools.ideogram.features` gives those of a genome in a simulation with
+drawn; {func}`~giglib.tools.genome_map.features` gives those of a genome in a simulation with
 microsatellites.
 
 Here is a genome after 10 generations of a
@@ -32,7 +33,7 @@ in Jupyter, can be zoomed and panned):
 ```{code-cell}
 import matplotlib.pyplot as plt
 
-from giglib.tools import ideogram
+from giglib.tools import genome_map
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
@@ -49,15 +50,15 @@ sim = DTWF_microsatellite_sim(
 gig = sim.run_from_tree_sequence(ts, dict(loci), 10, random_seed=1)
 
 u = next(iter(sim.loci))  # a genome of the last generation
-features = ideogram.features(sim.loci, u)
+features = genome_map.features(sim.loci, u)
 fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
-ideogram.plot_genome(gig.sequence_length(u), features, ax=top)
-ideogram.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom)
+genome_map.plot_genome(gig.sequence_length(u), features, ax=top)
+genome_map.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom)
 top.indicate_inset_zoom(bottom, edgecolor="black")
 fig.tight_layout()
 ```
 
 ```{eval-rst}
-.. automodule:: giglib.tools.ideogram
+.. automodule:: giglib.tools.genome_map
   :members:
 ```
