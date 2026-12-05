@@ -662,6 +662,50 @@ class TestTskit:
         assert ts.at_index(2).num_edges == 0  # empty region at end
         assert ts.sequence_length == L
 
+    @staticmethod
+    def two_chromosomes():
+        # A simulation without recombination: each chromosome is a single tree
+        from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
+
+        return DTWF_no_recombination_sim().run(num_diploids=5, seq_lens=[50, 80], gens=4, random_seed=1)
+
+    def test_to_tree_sequence_one_chromosome(self):
+        gig = self.two_chromosomes()
+        ts = gig.to_tree_sequence(chromosome=1)
+        assert isinstance(ts, tskit.TreeSequence)
+        assert ts.sequence_length == 80
+        assert ts.num_trees == 1
+        assert ts.num_nodes == len(gig.nodes)
+        assert gig.to_tree_sequence(chromosome=np.int64(1)).tables.equals(ts.tables, ignore_provenance=True)
+        # Chromosome 0 by default
+        assert gig.to_tree_sequence().sequence_length == 50
+
+    def test_to_tree_sequence_several_chromosomes(self):
+        gig = self.two_chromosomes()
+        ts1, ts0 = gig.to_tree_sequences(chromosomes=[1, 0])
+        assert (ts1.sequence_length, ts0.sequence_length) == (80, 50)
+        # All the chromosomes, in order, by default
+        assert [ts.sequence_length for ts in gig.to_tree_sequences()] == [50, 80]
+        # Each chromosome is inherited separately, so has its own tree
+        assert ts0.num_edges == len([ie for ie in gig.iedges if ie.child_chromosome == 0])
+        assert ts1.num_edges == len([ie for ie in gig.iedges if ie.child_chromosome == 1])
+
+    def test_to_tree_sequence_sequence_lengths(self):
+        gig = self.two_chromosomes()
+        assert [ts.sequence_length for ts in gig.to_tree_sequences(100)] == [100, 100]
+        assert [ts.sequence_length for ts in gig.to_tree_sequences([60, 90])] == [60, 90]
+        with pytest.raises(ValueError, match="one sequence length for each chromosome"):
+            gig.to_tree_sequences([60], chromosomes=[0, 1])
+
+    def test_to_tree_sequence_iedge_between_chromosomes(self):
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(1, 0, child_right=10, child_chromosome=0, parent_chromosome=1)
+        tables.sort()
+        with pytest.raises(ValueError, match="iedge 0 joins chromosomes 0 and 1"):
+            tables.graph().to_tree_sequence()
+
     def test_to_tree_sequence_bad_length(self, degree2_2_tip_ts):
         gig = gigl.Graph.from_tree_sequence(degree2_2_tip_ts)
         L = degree2_2_tip_ts.sequence_length - 1
@@ -1635,21 +1679,27 @@ class TestToTreeSequenceWithMutations:
         with pytest.raises(ValueError, match="known and unknown times"):
             tables.graph().to_tree_sequence()
 
-    def test_multiple_chromosomes(self):
+    def test_mutations_on_other_chromosomes_left_out(self):
         tables = self.two_root_tables()
+        # Ancestral states above both roots at position 4 of chromosome 0, and a mutation
+        # at position 4 of chromosome 1
         tables.mutations.add_row(2, 4, "A")
-        tables.mutations.add_row(0, 4, "A", chromosome=1)
+        tables.mutations.add_row(5, 4, "A")
+        tables.mutations.add_row(0, 4, "C", chromosome=1)
         tables.sort()
-        with pytest.raises(ValueError, match="all be on one chromosome"):
-            tables.graph().to_tree_sequence()
+        ts = tables.graph().to_tree_sequence()
+        assert ts.num_sites == 1
+        assert ts.num_mutations == 0  # (the ancestral state is the site's)
 
-    def test_mutations_on_different_chromosome_to_iedges(self):
+    def test_chromosome_without_iedges(self):
         # The only mutation is on chromosome 1, but the iedges are on chromosome 0
         tables = self.two_root_tables()
         tables.mutations.add_row(2, 4, "A", chromosome=1)
         tables.sort()
-        with pytest.raises(ValueError, match="all be on one chromosome"):
-            tables.graph().to_tree_sequence()
+        gig = tables.graph()
+        assert gig.to_tree_sequence().num_sites == 0
+        with pytest.raises(ValueError, match=r"Chromosome 1 has no iedges.*\[0\]"):
+            gig.to_tree_sequence(chromosome=1)
 
     def test_position_beyond_sequence_length(self):
         tables = self.two_root_tables()

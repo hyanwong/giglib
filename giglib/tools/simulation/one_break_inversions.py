@@ -69,22 +69,6 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
             parent_chromosome=chromosome,
         )
 
-    def output_graph(self):
-        """
-        The simulated GIG, in which only the last generation (at time 0) is flagged as
-        samples. Node IDs are those of the simulation's tables, which include the founders'
-        common ancestor (the grand MRCA, at time +inf): the founders are homologous through
-        it, as during the simulation.
-        """
-        tables = self.tables.copy()
-        nodes = tables.nodes
-        for u, node in enumerate(nodes):
-            if node.time == 0:
-                nodes[u] = node._replace(flags=node.flags | gigl.NODE_IS_SAMPLE)
-            else:
-                nodes[u] = node._replace(flags=node.flags & ~gigl.NODE_IS_SAMPLE)
-        return tables.graph()
-
     def run(
         self,
         num_diploids,
