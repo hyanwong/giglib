@@ -78,10 +78,11 @@ import matplotlib.pyplot as plt
 from giglib.tools import genome_map
 
 genomes = continued.sample_nodes().ids[:4]  # (of the last generation)
+right = max(continued.sequence_length(u) for u in genomes)  # (the same scale for all)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
     features = genome_map.features(forward.loci, u)
-    genome_map.plot_genome(continued.sequence_length(u), features, ax=ax, legend=i == 0)
+    genome_map.plot_genome(continued.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
     ax.label_outer()
 ```
