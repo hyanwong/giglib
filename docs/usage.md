@@ -344,9 +344,10 @@ Some details to be aware of:
   print(gig.decapitate(1.5, discard_old_mutations=True).haplotype(1))  # NNNNNNNNNNNNNGN
   ```
 
-- **Converting to _tskit_** `gig.to_tree_sequence()` only works for GIGs without rearrangements,
-  on a single chromosome, where all roots at each site agree on the ancestral state. It is mainly
-  intended for testing. Nodes at time +inf need a finite time in a tree sequence, given by
+- **Converting to _tskit_** `gig.to_tree_sequence()` converts one chromosome (by default 0), and
+  `gig.to_tree_sequences()` each chromosome to its own tree sequence, as a tree sequence has a
+  single coordinate system. They only work for chromosomes without rearrangements, where all roots
+  at each site agree on the ancestral state, and are mainly intended for testing. Nodes at time +inf need a finite time in a tree sequence, given by
   `infinite_time`.
 
 For the full design, and the reasons behind it, see {ref}`sec_design_mutations`.
