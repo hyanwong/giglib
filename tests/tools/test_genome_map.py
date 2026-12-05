@@ -135,6 +135,10 @@ class TestComparedWith:
         gig = graph((1, 0, 20, 0, 20), (2, 0, 5, 0, 5), (2, 5, 15, 10, 20))
         assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [], "unmatched": [(5, 10)]}
 
+    def test_with_itself(self):
+        gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10))
+        assert as_lists(genome_map.compared_with(gig, 1, 1)) == {"reversed": [], "unmatched": []}
+
     def test_same_arrangement(self):
         gig = graph((1, 0, 20, 0, 20), (2, 0, 20, 0, 20))
         assert as_lists(genome_map.compared_with(gig, 1, 2)) == {"reversed": [], "unmatched": []}
@@ -164,6 +168,10 @@ class TestPainted:
         assert as_lists(genome_map.painted(gig, 3, [1, 2])) == {1: [(0, 8)], 2: [(8, 20)]}
         # Painted by an older ancestor of both founders, all of genome 3 descends from it
         assert as_lists(genome_map.painted(gig, 3, [0])) == {0: [(0, 20)]}
+
+    def test_founder_painted_by_itself(self):
+        gig = graph((1, 0, 20, 0, 20), (2, 0, 20, 0, 20))
+        assert as_lists(genome_map.painted(gig, 1, [1, 2])) == {1: [(0, 20)]}
 
     def test_new_material_not_painted(self):
         gig = graph((1, 0, 10, 0, 10), (1, 15, 25, 10, 20))

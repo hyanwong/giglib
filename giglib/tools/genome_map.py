@@ -63,18 +63,22 @@ def compared_with(gig, u, other, *, chromosome=0, other_chromosome=0, mode="firs
         their intervals in ``u``, as arrays (as for :func:`plot_genome`)
     :rtype: dict
     """
+    if u == other and chromosome == other_chromosome:
+        # Every position matches itself (find_homology leaves out this trivial homology)
+        return {"reversed": _as_arrays([]), "unmatched": _as_arrays([])}
     homology = gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome)
     matched = intervals.normalise([(h.u.left, h.u.right) for h in homology])
     reversed_ = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.is_reversed])
     unmatched = intervals.subtract([(0, gig.sequence_length(u, chromosome=chromosome))], matched)
+    return {"reversed": _as_arrays(reversed_), "unmatched": _as_arrays(unmatched)}
 
-    def as_arrays(pieces):
-        return (
-            np.array([left for left, _ in pieces], dtype=np.int64),
-            np.array([right for _, right in pieces], dtype=np.int64),
-        )
 
-    return {"reversed": as_arrays(reversed_), "unmatched": as_arrays(unmatched)}
+def _as_arrays(pieces):
+    # The starts and ends of a list of (left, right) intervals, as arrays
+    return (
+        np.array([left for left, _ in pieces], dtype=np.int64),
+        np.array([right for _, right in pieces], dtype=np.int64),
+    )
 
 
 def painted(gig, u, founders, *, chromosome=0, mode="first_mrca"):
@@ -101,13 +105,15 @@ def painted(gig, u, founders, *, chromosome=0, mode="first_mrca"):
     oldest = max(gig.nodes[f].time for f in founders) if founders else None
     result = {}
     for f in founders:
-        homology = gig.find_homology(u, f, mode=mode, u_chromosome=chromosome, time_cutoff=oldest)
-        parts = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.mrca == f])
+        if f == u:
+            # A founder descends from itself, all of it (find_homology leaves out this
+            # trivial homology)
+            parts = [(0, gig.sequence_length(u, chromosome=chromosome))]
+        else:
+            homology = gig.find_homology(u, f, mode=mode, u_chromosome=chromosome, time_cutoff=oldest)
+            parts = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.mrca == f])
         if parts:
-            result[f] = (
-                np.array([left for left, _ in parts], dtype=np.int64),
-                np.array([right for _, right in parts], dtype=np.int64),
-            )
+            result[f] = _as_arrays(parts)
     return result
 
 
