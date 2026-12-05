@@ -143,3 +143,33 @@ class TestComparedWith:
         gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10), (1, 25, 35, 20, 30))
         ax = genome_map.plot_genome(gig.sequence_length(1), genome_map.compared_with(gig, 1, 0))
         assert [len(c.get_paths()) for c in ax.collections] == [1, 1, 1]
+
+
+class TestPainted:
+    def test_one_founder(self):
+        gig = graph((1, 0, 20, 0, 20))
+        assert as_lists(genome_map.painted(gig, 1, [0])) == {0: [(0, 20)]}
+
+    def test_crossover(self):
+        # Genome 3 inherits positions 0-8 from founder 1, and 8-20 from founder 2
+        tables = gigl.Tables()
+        for t in (2, 1, 1, 0):
+            tables.nodes.add_row(t)
+        tables.iedges.add_row(1, 0, child_right=20)
+        tables.iedges.add_row(2, 0, child_right=20)
+        tables.iedges.add_row(3, 1, child_right=8)
+        tables.iedges.add_row(3, 2, child_left=8, child_right=20)
+        tables.sort()
+        gig = tables.graph()
+        assert as_lists(genome_map.painted(gig, 3, [1, 2])) == {1: [(0, 8)], 2: [(8, 20)]}
+        # Painted by an older ancestor of both founders, all of genome 3 descends from it
+        assert as_lists(genome_map.painted(gig, 3, [0])) == {0: [(0, 20)]}
+
+    def test_new_material_not_painted(self):
+        gig = graph((1, 0, 10, 0, 10), (1, 15, 25, 10, 20))
+        assert as_lists(genome_map.painted(gig, 1, [0])) == {0: [(0, 10), (15, 25)]}
+
+    def test_drawn_with_founder_ids_in_the_legend(self):
+        gig = graph((1, 0, 20, 0, 20))
+        ax = genome_map.plot_genome(20, genome_map.painted(gig, 1, [0]))
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["0"]

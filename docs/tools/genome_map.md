@@ -24,7 +24,10 @@ drawn; {func}`~giglib.tools.genome_map.features` gives those of a genome in a si
 microsatellites, and {func}`~giglib.tools.genome_map.compared_with` those found from a
 genome's homology with another (where it is reversed, as in an inversion, or missing, as
 at an indel: see the examples for {ref}`inversions <sec_tools_simulation_one_break>` and
-{ref}`small indels <sec_tools_simulation_indels_backward>`).
+{ref}`small indels <sec_tools_simulation_indels_backward>`). {func}`~giglib.tools.genome_map.painted`
+paints a genome by the founder each part descends from (see the examples with
+{ref}`no recombination <sec_tools_simulation_no_recombination>` and
+{ref}`one crossover <sec_tools_simulation_one_break>`).
 
 Here is a genome after 10 generations of a
 {ref}`forward simulation with microsatellites <sec_tools_simulation_microsatellites_forward>`,

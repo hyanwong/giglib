@@ -77,6 +77,40 @@ def compared_with(gig, u, other, *, chromosome=0, other_chromosome=0, mode="firs
     return {"reversed": as_arrays(reversed_), "unmatched": as_arrays(unmatched)}
 
 
+def painted(gig, u, founders, *, chromosome=0, mode="first_mrca"):
+    """
+    Paint genome ``u`` by its ancestry: for each of the ``founders`` (e.g. the genomes of
+    the first generation of a simulation), the parts of ``u`` that descend from it. These
+    are where the most recent common ancestor of ``u`` and the founder is the founder
+    itself (found with :meth:`~giglib.Graph.find_homology`, which only traces back to the
+    oldest founder). A genome with no recombination descends from one founder; each
+    crossover in its ancestry can add a junction between the parts of two founders.
+
+    :param giglib.Graph gig: The GIG
+    :param int u: The genome to paint (its features are in its coordinates)
+    :param list founders: The node IDs of the founders
+    :param int chromosome: The chromosome of ``u`` (default 0)
+    :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
+        ``"first_mrca"``)
+    :return: A dict mapping each founder (its node ID) from which ``u`` descends to the
+        starts and ends of the parts of ``u`` that descend from it, as arrays (as for
+        :func:`plot_genome`)
+    :rtype: dict
+    """
+    founders = [int(f) for f in founders]
+    oldest = max(gig.nodes[f].time for f in founders) if founders else None
+    result = {}
+    for f in founders:
+        homology = gig.find_homology(u, f, mode=mode, u_chromosome=chromosome, time_cutoff=oldest)
+        parts = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.mrca == f])
+        if parts:
+            result[f] = (
+                np.array([left for left, _ in parts], dtype=np.int64),
+                np.array([right for _, right in parts], dtype=np.int64),
+            )
+    return result
+
+
 def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, legend=True):
     """
     Draw a genome as a bar of its length, with its features as blocks at their positions:
@@ -134,7 +168,7 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
             # (so that features narrower than a pixel are all drawn as lines of one pixel,
             # rather than fainter or bolder depending on where they fall between pixels)
             antialiased=False,
-            label=kind,
+            label=str(kind),
         )
     ax.set_xlim(left, right)
     ax.set_ylim(0, 1)

@@ -45,6 +45,28 @@ print(f"{len(gig.nodes)} nodes and {len(gig.iedges)} iedges")
 print(f"As a tree sequence, this has {gig.to_tree_sequence(infinite_time=6).num_trees} trees")
 ```
 
+Painting some genomes of the last generation by the founder (of the first generation) that each
+part descends from ({func}`~giglib.tools.genome_map.painted`), in a different colour for each
+founder, on {ref}`genome maps <sec_tools_genome_map>`, shows the crossovers in their ancestry:
+each genome is a mosaic of parts of several founders (compare
+{ref}`no recombination <sec_tools_simulation_no_recombination>`, where each descends from one):
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+founders = [u.id for u in gig.nodes if u.time == 5]  # the first generation
+colours = dict(zip(founders, plt.cm.tab20.colors * 2))
+genomes = gig.sample_nodes(time=0).ids[:6]
+fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 3), sharex=True)
+for u, ax in zip(genomes, axes):
+    features = genome_map.painted(gig, u, founders)
+    genome_map.plot_genome(gig.sequence_length(u), features, ax=ax, colours=colours, legend=False)
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+    ax.label_outer()
+```
+
 ## An inversion
 
 The simulator doesn't create inversions itself: it only avoids crossing over in them. Here, half
