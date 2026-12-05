@@ -1,0 +1,63 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
+(sec_tools_ideogram)=
+
+# Ideograms
+
+The `giglib.tools.ideogram` module draws a genome as a bar, with its features (e.g. its
+microsatellites and centromere) at their positions along it: the first of the views proposed in
+the {ref}`visualisation design note <sec_design_visualisation>`. The features are given as a
+mapping from each kind of feature to the starts and ends of its intervals, so any kind can be
+drawn; {func}`~giglib.tools.ideogram.features` gives those of a genome in a simulation with
+microsatellites.
+
+Here is a genome after 10 generations of a
+{ref}`forward simulation with microsatellites <sec_tools_simulation_microsatellites_forward>`,
+from founders simulated by msprime, with a centromere of 300 repeat units (of 171 positions) in
+the middle. All the features are drawn, and `left` and `right` choose the part shown, so the
+lower panel zooms in on the centromere (and an interactive plot, e.g. with `%matplotlib widget`
+in Jupyter, can be zoomed and panned):
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import ideogram
+from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
+from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+
+length = 500_000
+loci = [(x, "AC" if i % 2 else "GATA") for i, x in enumerate(range(1000, length, 5000))]
+ts = microsatellites_tree_sequence(
+    10, length, loci, max_units=20, population_size=1e4,
+    recombination_rate=1e-8, mutation_rate=1e-4, random_seed=1,
+)
+sim = DTWF_microsatellite_sim(
+    [], mutation_rate=0.01, min_chain_length=20_000, max_gap=100, sample_crossovers=True,
+    centromere=(250_500, 171, 300), centromere_rate=0.5, centromere_mean_units=5,
+)
+gig = sim.run_from_tree_sequence(ts, dict(loci), 10, random_seed=1)
+
+u = next(iter(sim.loci))  # a genome of the last generation
+features = ideogram.features(sim.loci, u)
+fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
+ideogram.plot_genome(gig.sequence_length(u), features, ax=top)
+ideogram.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom)
+top.indicate_inset_zoom(bottom, edgecolor="black")
+fig.tight_layout()
+```
+
+```{eval-rst}
+.. automodule:: giglib.tools.ideogram
+  :members:
+```

@@ -2,7 +2,7 @@
 
 # Visualising genome structure
 
-**Status: Proposed.** How to draw the structure of genomes (chromosome ends, centromere,
+**Status: Proposed; view 1 implemented** ({ref}`sec_tools_ideogram`). How to draw the structure of genomes (chromosome ends, centromere,
 microsatellites, and later transposable elements and exons) for one genome, for a few genomes
 side by side, and as a summary of many genomes, without a reference. Related: {issue}`78` (ideas
 for visualisation tools), {ref}`sec_design_annotations` (where the features come from),
@@ -34,7 +34,7 @@ the simulators find it), with its features as marks on it:
 
 | Feature | Drawn as | From |
 |---|---|---|
-| Chromosome ends (telomeres) | rounded ends of the bar | the genome's length; if telomeres are modelled as terminal repeat arrays, as below |
+| Chromosome ends (telomeres) | the ends of the bar | the genome's length; if telomeres are modelled as terminal repeat arrays, as below |
 | Centromere | a constriction, or a dark block, of its length | `Loci.centromere` |
 | Microsatellites (and other repeat arrays) | ticks, of width proportional to their length | `Loci` |
 | Transposable elements, exons (later) | blocks, coloured by kind | per-genome intervals (see {ref}`sec_design_annotations`) |
@@ -46,7 +46,8 @@ at once, with matplotlib collections, rather than one at a time).
 ## View 1: an ideogram of one genome
 
 Each feature at its position in that genome. This needs nothing new: the positions are those that
-the simulator records (`sim.loci[u]`, or `sim.loci.arrays(u)` as arrays).
+the simulator records (`sim.loci[u]`, or `sim.loci.arrays(u)` as arrays). Implemented as
+{func}`giglib.tools.ideogram.plot_genome`.
 
 ## View 2: a stack of genomes
 
