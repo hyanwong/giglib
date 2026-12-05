@@ -49,7 +49,7 @@ sim = DTWF_microsatellite_sim(
 )
 gig = sim.run_from_tree_sequence(ts, dict(loci), 10, random_seed=1)
 
-u = next(iter(sim.loci))  # a genome of the last generation
+u = gig.sample_nodes().ids[0]  # a genome of the last generation
 features = genome_map.features(sim.loci, u)
 fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
 genome_map.plot_genome(gig.sequence_length(u), features, ax=top)

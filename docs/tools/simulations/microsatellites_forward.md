@@ -81,10 +81,11 @@ last_generation = gig.sample_nodes().ids
 by_centromere_size = sorted(last_generation, key=lambda u: simulator.loci[u][-1][2])
 n = len(by_centromere_size)
 genomes = [by_centromere_size[i] for i in (0, n // 3, 2 * n // 3, n - 1)]
+right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
     features = genome_map.features(simulator.loci, u)
-    genome_map.plot_genome(gig.sequence_length(u), features, ax=ax, legend=i == 0)
+    genome_map.plot_genome(gig.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
     ax.label_outer()
 ```

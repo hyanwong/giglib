@@ -8,6 +8,8 @@ ends. :func:`features` gives these for a genome of a simulation with microsatell
 :class:`~giglib.tools.simulation.microsatellites_forward.Loci`).
 """
 
+import itertools
+
 import numpy as np
 
 #: The colours of the kinds of feature drawn by default (others take the next colour of the
@@ -75,7 +77,7 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 1.5))
     ax.broken_barh([(0, length)], (0.35, 0.3), facecolors="#dddddd", edgecolors="#999999", linewidth=0.5)
-    cycle = iter(plt.rcParams["axes.prop_cycle"].by_key()["color"])
+    cycle = itertools.cycle(plt.rcParams["axes.prop_cycle"].by_key()["color"])
     for kind, (starts, ends) in features.items():
         starts, ends = np.asarray(starts), np.asarray(ends)
         if len(starts) != len(ends):

@@ -1,4 +1,5 @@
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -51,6 +52,13 @@ class TestPlotGenome:
         assert matplotlib.colors.same_color(exon.get_facecolor()[0], "red")
         assert matplotlib.colors.same_color(centromere.get_facecolor()[0], genome_map.COLOURS["centromere"])
 
+    def test_more_kinds_than_colours(self):
+        # The colour cycle repeats, rather than running out
+        num_colours = len(plt.rcParams["axes.prop_cycle"].by_key()["color"])
+        features = {f"kind {i}": ([i], [i + 1]) for i in range(num_colours + 2)}
+        ax = genome_map.plot_genome(100, features)
+        assert len(ax.collections) == 1 + num_colours + 2
+
     def test_without_legend(self):
         ax = genome_map.plot_genome(1000, genome_map.features(loci_with_centromere(), 0), legend=False)
         assert ax.get_legend() is None
@@ -61,7 +69,7 @@ class TestPlotGenome:
         assert ax.get_legend() is None
 
     def test_given_axes(self):
-        _, ax = matplotlib.pyplot.subplots()
+        _, ax = plt.subplots()
         assert genome_map.plot_genome(100, {}, ax=ax) is ax
 
     @pytest.mark.parametrize(
