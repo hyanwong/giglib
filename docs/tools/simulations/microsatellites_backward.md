@@ -69,6 +69,24 @@ print("After 20 more generations, genome lengths:",
       sorted({continued.sequence_length(u) for u in continued.sample_nodes().ids}))
 ```
 
+Drawn with {func}`giglib.tools.genome_map.plot_genome`, a few of the resulting genomes show their
+microsatellites' different sizes:
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+genomes = continued.sample_nodes().ids[:4]  # (of the last generation)
+right = max(continued.sequence_length(u) for u in genomes)  # (the same scale for all)
+fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
+for i, (u, ax) in enumerate(zip(genomes, axes)):
+    features = genome_map.features(forward.loci, u)
+    genome_map.plot_genome(continued.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+    ax.label_outer()
+```
+
 A centromere given to the forward simulator, as `(position, unit_length, num_units)`, is then
 at that position of the tree sequence: a single position, so msprime has, in effect, no
 recombination across it, and every founder has the same array of `num_units` units, all copies of

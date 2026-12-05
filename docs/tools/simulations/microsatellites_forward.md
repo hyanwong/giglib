@@ -68,6 +68,28 @@ gig = simulator.run(num_diploids=5, seq_lens=[400], gens=8, random_seed=1)
 print("Centromere sizes (units):", sorted(simulator.loci[u][-1][2] for u in gig.sample_nodes().ids))
 ```
 
+Drawing some of the genomes of the last generation (with {func}`giglib.tools.genome_map.plot_genome`),
+from the one with the smallest centromere to the one with the largest, shows how their
+centromeres and microsatellites have changed size, and so their lengths:
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+last_generation = gig.sample_nodes().ids
+by_centromere_size = sorted(last_generation, key=lambda u: simulator.loci[u][-1][2])
+n = len(by_centromere_size)
+genomes = [by_centromere_size[i] for i in (0, n // 3, 2 * n // 3, n - 1)]
+right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
+fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
+for i, (u, ax) in enumerate(zip(genomes, axes)):
+    features = genome_map.features(simulator.loci, u)
+    genome_map.plot_genome(gig.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+    ax.label_outer()
+```
+
 A population with realistic variation at its microsatellites, simulated backward in time with
 msprime, can be continued with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`, rather
