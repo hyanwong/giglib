@@ -274,7 +274,9 @@ def case_genome_length(size):
 
     tables = gig.dump_tables()
     start = time.perf_counter()
-    tables.trim_to_ancestry()  # (sample_resolve before it was renamed, so labelled as before)
+    # (sample_resolve in versions before #352, so labelled as before, for comparisons)
+    trim = tables.trim_to_ancestry if hasattr(tables, "trim_to_ancestry") else tables.sample_resolve
+    trim()
     yield {
         "variant": "sample_resolve",
         "size": size,
