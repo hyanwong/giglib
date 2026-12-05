@@ -167,10 +167,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start, unit_length, num_units)``
         tuples, in order along genome ``u``. Every genome has the same loci, in the same
         order (as crossovers are allelic), so the ``i``-th locus of each genome is the same
-        locus. To continue a simulation with :meth:`run_from_graph`, give it the loci of
-        the last generation (the founders must be at time 0), e.g.
-        ``sim.loci.subset(gig.sample_nodes(time=0).ids)``; continuing doesn't support a
-        centromere yet.
+        locus, and :attr:`Loci.centromere` says which, if any, is the centromere. To
+        continue a simulation with :meth:`run_from_graph`, give it the loci of the last
+        generation (the founders must be at time 0), e.g.
+        ``sim.loci.subset(gig.sample_nodes(time=0).ids)``.
 
         It is a snapshot, which doesn't change as the simulation continues, and is made
         once each time the loci change, so reading it repeatedly is cheap.
@@ -178,7 +178,9 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         :rtype: Loci
         """
         if self._loci_snapshot is None:
-            self._loci_snapshot = Loci._from_offsets(self._units, self._reference, self._loci)
+            self._loci_snapshot = Loci._from_offsets(
+                self._units, self._reference, self._loci, centromere=self._centromere_index
+            )
         return self._loci_snapshot
 
     def run_from_tree_sequence(self, ts, microsatellites, gens, *, num_diploids=None, random_seed=None):
@@ -197,7 +199,15 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         tree sequence's individuals, each with two sample nodes (as msprime makes for
         diploids), are the founders, and their ancestry (and mutations) are kept, so homology
         between the founders is found through it. The microsatellite loci given to the
-        constructor are ignored. A centromere isn't supported yet.
+        constructor are ignored.
+
+        A centromere given to the constructor, as ``(position, unit_length, num_units)``,
+        is at ``position`` of the tree sequence, which must be an integer position with no
+        site: there, every founder has the same array of ``num_units`` units (so the
+        centromere is a single position of the tree sequence, across which msprime has, in
+        effect, no recombination). It is converted like a microsatellite: its units are all
+        copies of one unit of its own repeat ancestor, so are homologous to each other, and
+        the founders' arrays then change as they do from identical founders.
 
         :param tskit.TreeSequence ts: The population to start from
         :param dict microsatellites: For each position of a site of ``ts`` that is a
@@ -210,15 +220,41 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
+        centromere = None
         if self.has_centromere:
-            raise ValueError("Starting from a tree sequence doesn't support a centromere yet")
+            ts, microsatellites, centromere = self._with_centromere(ts, microsatellites)
         gig, (samples, unit_lengths, reference, offsets, num_units) = (
             indels._from_tree_sequence_with_microsatellite_loci(ts, microsatellites)
         )
         loci = Loci._from_offsets(
-            unit_lengths, reference, {u: (offsets[i], num_units[i]) for i, u in enumerate(samples)}
+            unit_lengths,
+            reference,
+            {u: (offsets[i], num_units[i]) for i, u in enumerate(samples)},
+            centromere=centromere,
         )
         return self.run_from_graph(gig, loci, gens, num_diploids=num_diploids, random_seed=random_seed)
+
+    def _with_centromere(self, ts, microsatellites):
+        """
+        The tree sequence with the centromere given to the constructor as a site with
+        ``num_units`` repeats (and no mutations) at its position, the microsatellites
+        including it, and the index of the centromere among the loci of the result
+        """
+        position, unit, num = self._founder_loci[-1]
+        if int(position) != position or not 0 <= position < ts.sequence_length:
+            raise ValueError("The centromere's position must be an integer position of the tree sequence")
+        if position in microsatellites or np.any(ts.tables.sites.position == position):
+            raise ValueError("The centromere's position must not have a site, or be a microsatellite")
+        tables = ts.dump_tables()
+        tables.sites.add_row(position=position, ancestral_state=str(num))
+        tables.sort()
+        ts = tables.tree_sequence()
+        microsatellites = {**microsatellites, position: unit}
+        # The loci are those microsatellites with a site (see indels.from_tree_sequence), in
+        # order: the centromere's index is the number of them before it
+        with_sites = set(ts.tables.sites.position.tolist())
+        centromere = sum(1 for p in microsatellites if p in with_sites and p < position)
+        return ts, microsatellites, centromere
 
     def run_from_graph(self, gig, loci, gens, *, num_diploids=None, random_seed=None):
         """
@@ -229,9 +265,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         single chromosome (0), and their ancestry (and
         mutations) are kept, so homology between them is found through it. A GIG doesn't
         record where the microsatellites are, so they are given in ``loci`` (e.g.
-        ``sim.loci.subset(founders)``, from :attr:`loci` of an earlier simulation). The
-        microsatellite loci given to the constructor are ignored. A centromere isn't
-        supported yet.
+        ``sim.loci.subset(founders)``, from :attr:`loci` of an earlier simulation),
+        including which is the centromere, if any. The microsatellite loci and centromere
+        given to the constructor are ignored (though ``centromere_rate`` and
+        ``centromere_mean_units`` are used).
 
         :param giglib.Graph gig: The population to start from
         :param Loci loci: The microsatellites of each founder, in its coordinates
@@ -242,8 +279,6 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
-        if self.has_centromere:
-            raise ValueError("Starting from a GIG doesn't support a centromere yet")
         if not isinstance(loci, Loci):
             raise TypeError("loci must be a Loci, e.g. sim.loci.subset(founders) from an earlier simulation")
         founders = sorted(loci)
@@ -269,8 +304,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
         self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
         self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
-        self._founder_loci = loci[founders[0]]
-        self._set_loci_order(self._founder_loci)
+        # (The loci given to the constructor are kept, for starting from a tree sequence or
+        # from identical founders later: these founders' loci only replace them while running)
+        self._units = loci.unit_lengths
+        self._centromere_index = loci.centromere
         self._reference = loci._reference
         self._loci = {u: loci._genomes[u] for u in founders}
         self._loci_snapshot = None
@@ -558,9 +595,11 @@ class Loci(collections.abc.Mapping):
         genomes
     :param dict arrays: For each genome (a node ID), its loci as a pair of arrays: the start
         of each locus, and its number of units, in the same order as ``unit_lengths``
+    :param int centromere: The index of the locus that is the centromere, if any (default:
+        None, for no centromere)
     """
 
-    def __init__(self, unit_lengths, arrays):
+    def __init__(self, unit_lengths, arrays, *, centromere=None):
         unit_lengths = np.asarray(unit_lengths, dtype=np.int64)
         reference = np.zeros(len(unit_lengths), dtype=np.int64)
         if arrays:
@@ -571,25 +610,33 @@ class Loci(collections.abc.Mapping):
             if len(starts) != len(unit_lengths) or len(num_units) != len(unit_lengths):
                 raise ValueError(f"Genome {u} must have the same number of loci as the unit lengths given")
             genomes[u] = (indels._as_int32(starts - reference), indels._as_int32(num_units))
-        self._set(unit_lengths, reference, genomes)
+        self._set(unit_lengths, reference, genomes, centromere)
 
     @classmethod
-    def _from_offsets(cls, unit_lengths, reference, genomes):
+    def _from_offsets(cls, unit_lengths, reference, genomes, *, centromere=None):
         """
         As the constructor, but given each genome's loci as their offsets from the
         ``reference`` starts (as 32-bit integers, which are used as they are)
         """
         loci = cls.__new__(cls)
-        loci._set(unit_lengths, reference, genomes)
+        loci._set(unit_lengths, reference, genomes, centromere)
         return loci
 
-    def _set(self, unit_lengths, reference, genomes):
+    def _set(self, unit_lengths, reference, genomes, centromere):
+        if centromere is not None and not 0 <= centromere < len(unit_lengths):
+            raise ValueError("The centromere must be the index of one of the loci")
+        self._centromere = None if centromere is None else int(centromere)
         self._unit_lengths = _read_only(unit_lengths, np.int64)
         self._reference = _read_only(reference, np.int64)
         self._genomes = {
             int(u): (_read_only(offsets, np.int32), _read_only(num_units, np.int32))
             for u, (offsets, num_units) in genomes.items()
         }
+
+    @property
+    def centromere(self):
+        """The index of the locus that is the centromere, or None if there is none"""
+        return self._centromere
 
     @property
     def unit_lengths(self):
@@ -607,7 +654,12 @@ class Loci(collections.abc.Mapping):
 
     def subset(self, nodes):
         """The loci of the given genomes (node IDs)"""
-        return Loci._from_offsets(self._unit_lengths, self._reference, {int(u): self._genomes[int(u)] for u in nodes})
+        return Loci._from_offsets(
+            self._unit_lengths,
+            self._reference,
+            {int(u): self._genomes[int(u)] for u in nodes},
+            centromere=self._centromere,
+        )
 
     def __getitem__(self, u):
         starts, num_units = self.arrays(u)
