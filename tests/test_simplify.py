@@ -211,12 +211,13 @@ class TestWithoutStructuralVariants:
 class TestWithRearrangements:
     @pytest.mark.parametrize("seed", range(10))
     @pytest.mark.parametrize("recombination", [0, 0.3])
-    def test_haplotypes_unchanged(self, seed, recombination):
+    @pytest.mark.parametrize("keep", ["coalescent", "ancestral"])
+    def test_haplotypes_unchanged(self, seed, recombination, keep):
         tables = random_tables(seed, recombination=recombination)
         samples = [int(u) for u in tables.sample_nodes()]
         gig = tables.copy().graph()
         simplified = tables.copy()
-        node_map = simplified.simplify(samples)
+        node_map = simplified.simplify(samples, keep=keep)
         simplified = simplified.graph()
         assert len(simplified.nodes) < len(gig.nodes)
         for u in samples:
@@ -225,11 +226,12 @@ class TestWithRearrangements:
     @pytest.mark.parametrize("seed", range(10))
     @pytest.mark.parametrize("recombination", [0, 0.3])
     @pytest.mark.parametrize("mode", ["first_mrca", "closest_homologues", "all"])
-    def test_homology_unchanged(self, seed, recombination, mode):
+    @pytest.mark.parametrize("keep", ["coalescent", "ancestral"])
+    def test_homology_unchanged(self, seed, recombination, mode, keep):
         tables = random_tables(seed, recombination=recombination)
         samples = [int(u) for u in tables.sample_nodes()]
         simplified = tables.copy()
-        node_map = simplified.simplify(samples)
+        node_map = simplified.simplify(samples, keep=keep)
         check_homology_unchanged(tables, simplified, node_map, samples, mode)
 
     @pytest.mark.parametrize("seed", range(10))
@@ -525,3 +527,64 @@ class TestInStages:
         samples = [int(u) for u in np.flatnonzero(tables.nodes.time == 0)]
         older = [int(u) for u in np.flatnonzero(tables.nodes.time == 2)]
         self.check(tables, samples, older)
+
+
+class TestKeepAncestral:
+    def test_same_as_tskit_keep_unary(self):
+        # Keeping every node wherever it is ancestral to the samples, and changing only the
+        # iedges, is tskit's simplify with keep_unary=True and filter_nodes=False
+        gig = DTWF_one_break_no_rec_inversions_slow_sim().run(num_diploids=10, seq_lens=[200], gens=10, random_seed=1)
+        samples = gig.sample_nodes(time=0).ids
+        ours = gig.simplify(samples, iedges_only=True).to_tree_sequence(infinite_time=11).dump_tables()
+        expected = (
+            gig.to_tree_sequence(infinite_time=11)
+            .simplify(samples, keep_unary=True, filter_nodes=False, keep_input_roots=True)
+            .dump_tables()
+        )
+        ours.edges.squash()
+        expected.edges.squash()
+        assert ours.edges == expected.edges
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_iedges_only(self, seed):
+        tables = random_tables(seed, recombination=0.3)
+        samples = [int(u) for u in tables.sample_nodes()][::2]
+        gig = tables.copy().graph()
+        node_map = tables.simplify(samples, iedges_only=True)
+        assert node_map.tolist() == list(range(len(gig.nodes)))
+        assert tables.nodes == gig.tables.nodes  # (including the sample flags)
+        assert tables.mutations == gig.tables.mutations
+        assert len(tables.iedges) < len(gig.iedges)
+        simplified = tables.graph()
+        for u in samples:
+            assert simplified.haplotype(u) == gig.haplotype(u)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_simplify_after_trim_to_ancestry(self, seed):
+        # Removing the material that the samples don't inherit first changes nothing
+        tables = random_tables(seed, recombination=0.3)
+        resolved = tables.copy()
+        resolved.trim_to_ancestry()
+        assert resolved.simplify().tolist() == tables.simplify().tolist()
+        assert resolved == tables
+
+    def test_trim_to_ancestry_of_other_nodes(self):
+        # The nodes whose ancestry is kept needn't be samples, and aren't flagged as samples
+        tables = random_tables(1, recombination=0.3)
+        gig = tables.copy().graph()
+        nodes = [int(u) for u in np.flatnonzero(tables.nodes.flags & gigl.NODE_IS_SAMPLE == 0)][-3:]
+        trimmed = gig.trim_to_ancestry(nodes)
+        assert trimmed.tables.nodes == gig.tables.nodes
+        assert len(trimmed.iedges) < len(gig.iedges)
+        for u in nodes:
+            assert trimmed.haplotype(u) == gig.haplotype(u)
+
+    def test_iedges_only_needs_keep_ancestral(self):
+        tables = random_tables(1)
+        with pytest.raises(ValueError, match='iedges_only=True needs keep="ancestral"'):
+            tables.simplify(keep="coalescent", iedges_only=True)
+
+    def test_bad_keep(self):
+        tables = random_tables(1)
+        with pytest.raises(ValueError, match="keep must be"):
+            tables.simplify(keep="unary")

@@ -1763,6 +1763,9 @@ class Tables:
         """
         self._check_not_frozen()
         self._sort_mutations()
+        self._sort_iedges(shrink_memory=shrink_memory)
+
+    def _sort_iedges(self, shrink_memory=False):
         # index to sort edges so they are sorted by child time
         # and grouped by child id. Within each group with the same child ID,
         # the edges are sorted by child_left
@@ -2551,119 +2554,27 @@ class Tables:
         tables.iedges.set_bitflag(ValidFlags.IEDGES_FROM_TSKIT)
         return tables
 
-    def sample_resolve(self, sort=True):
+    def trim_to_ancestry(self, nodes=None):
         """
-        Sample resolve the Tables, keeping only those edge regions which
-        transmit information to the current samples. This is rather
-        like running the Hudson algorithm on a fixed graph, but without
-        counting up the number of samples under each node. This requires
-        the equivalent of making a new edges table, so is a costly operation.
+        Trim the iedges to the ancestry of the given nodes: remove the material of the
+        iedges that none of them inherits, changing only the iedges table. The node table
+        (including which nodes are flagged as samples), the mutations and the individuals
+        are unchanged, so the nodes given needn't be samples, and aren't flagged as samples.
+        This is :meth:`simplify` with ``iedges_only=True`` (which keeps every node wherever
+        it is ancestral to the nodes given), like _tskit_'s ``simplify()`` with
+        ``keep_unary=True`` and ``filter_nodes=False``.
 
-        The algorithm is implemented by using a stack that contains intervals
-        for each node, ordered by node time (oldest first). When considering a
-        node, we pop the (youngest) node off the end of the stack, which
-        ensures that we have collected all the intervals with that node as a
-        parent, before passing inheritance information upwards.
+        Only the ancestry of the nodes given is kept: a node flagged as a sample that isn't
+        one of them can lose the material it inherits, and so change its haplotype.
+        Mutations that none of the nodes inherits are kept, though unreachable from them:
+        ``simplify(nodes, keep="ancestral")`` removes them, with the nodes no longer needed.
 
-        Nodes are not removed, so mutations stay above the same nodes. Mutations at
-        positions that are not inherited by any sample are removed (mutations above
-        sample nodes are always kept).
+        :param list nodes: The IDs of the nodes whose ancestry is kept. If None (default),
+            use the sample nodes.
         """
-        # == Implementation details ==
-        # A. The intervals passed up to a node are collected in a list, and merged into
-        #    a set of intervals (see giglib.intervals) when the node is visited, joining
-        #    those that adjoin or overlap (coalesce). This reduces the number of
-        #    intervals and their fragmentation as we go up the stack.
-        # B. For simplicity we put all nodes onto the stack at the start, in time
-        #    order (relying on the fact that python dicts now preserve order). We
-        #    then fill out their intervals as we go, and gradually remove the items
-        #    from the stack as we work through it. Since sample_resolve() will touch
-        #    almost all nodes, declaring and filling the stack up-front is efficient.
-        #    An alternative if only a few nodes are likely to be visited would
-        #    be to create a dynamic stack continuously sorted by node time, e.g.
-        #        stack = sortedcontainers.SortedDict(lambda k: -nodes_time[k])
-        # C. This differs slightly from the similar tskit method
-        #    `.simplify(filter_nodes=False, keep_unary=True)`, because it does not
-        #    squash adjacent edges together. It should therefore preserve
-        #    "recombination diamonds". This could be useful for some applications,
-        self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "sample_resolve()")
-        # The mutations kept stay above the same nodes, with the same parents (as the
-        # iedges are only trimmed), so their flags still hold
-        kept_mutation_flags = self._current_mutation_flags()
+        self.simplify(nodes, iedges_only=True)
 
-        stack = {c: collections.defaultdict(list) for c in reversed(np.argsort(self.nodes.time))}
-        old_iedges = self.iedges
-        # The new iedges are trimmed copies of the old ones, so keep the guarantees that
-        # don't depend on the order of the iedges (sorting gives those that do)
-        kept_flags = self._order_independent_flags()
-        self.iedges = IEdgeTable()  # Make a new one
-        # The regions of each (non-sample) node inherited by samples, for filtering mutations
-        ancestral_regions = {}
-        while len(stack):
-            child, chromosomes = stack.popitem()
-            chromosomes = {chrom: interval_sets.normalise(intervals) for chrom, intervals in chromosomes.items()}
-            ancestral_regions[child] = chromosomes
-            # An internal sample might have some material passed-up from its children
-            # here, but we can replace that with everything passed up to parents
-            if self.nodes[child].is_sample():
-                chromosomes = {chrom: [(0, math.inf)] for chrom in old_iedges.chromosomes_as_child(child)}
-            # We can't add in the edges in the correct order because we are adding
-            # the youngest edges first, so we don't need to keep chromosomes in the
-            # right order (we will have to sort anyway). If we *did* want to keep
-            # chromosome order for edges, we could use sorted(chromosomes.keys())
-            # here instead.
-            for child_chr in chromosomes.keys():
-                for ie_id in old_iedges.ids_for_child(child, chromosome=child_chr):
-                    ie = old_iedges[ie_id]
-                    parent = ie.parent
-                    parent_chr = ie.parent_chromosome
-                    to_parent = PositionMap.from_iedge(ie)
-                    # Only look at the intervals that overlap the iedge (found by
-                    # bisection), as a node can have many of each
-                    for left, right in interval_sets.overlapping(chromosomes[child_chr], ie.child_left, ie.child_right):
-                        # The part of this interval that the iedge passes to the parent
-                        left, right = max(left, ie.child_left), min(right, ie.child_right)
-                        p = to_parent.interval(left, right)
-                        # For passing up, interval orientation doesn't matter, so
-                        # put the lowest position first
-                        stack[parent][parent_chr].append((min(p), max(p)))
-                        # Add the trimmed interval to the new edge table
-                        self.iedges.add_row(
-                            child,
-                            parent,
-                            child_left=left,
-                            child_right=right,
-                            parent_left=p[0],
-                            parent_right=p[1],
-                            child_chromosome=child_chr,
-                            parent_chromosome=parent_chr,
-                        )
-        self._remove_non_ancestral_mutations(ancestral_regions)
-        if sort:
-            self.sort()
-        self._keep_iedge_flags(kept_flags)
-        self._keep_mutation_flags(kept_mutation_flags)
-
-    def _remove_non_ancestral_mutations(self, ancestral_regions):
-        """
-        Remove mutations that are not in the regions of their nodes that are inherited
-        by samples. Mutations above sample nodes are always kept.
-        """
-        mutations = self.mutations
-        if len(mutations) == 0:
-            return
-        is_sample = (self.nodes.flags & NODE_IS_SAMPLE) != 0
-        keep = [
-            i
-            for i, (u, chrom, x) in enumerate(
-                zip(mutations.node.tolist(), mutations.chromosome.tolist(), mutations.position.tolist())
-            )
-            if is_sample[u] or interval_sets.contains(ancestral_regions.get(u, {}).get(chrom, []), x)
-        ]
-        if len(keep) < len(mutations):
-            mutations._subset(keep)
-
-    def simplify(self, samples=None, *, horizon=None):
+    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the position tree
@@ -2704,16 +2615,40 @@ class Tables:
         :ref:`sec_design_simplification_horizon`): set the horizon at the founders' time,
         and simplify fully (without one) from time to time, and at the end.
 
+        With ``keep="ancestral"``, no node is bypassed: every node is kept wherever it is
+        ancestral to the samples (like _tskit_'s ``keep_unary=True``), so mutations are
+        never moved, only removed where no sample inherits them, and only nodes that
+        aren't ancestral to the samples at all are removed. With ``iedges_only=True``, only
+        the iedges table changes: the nodes (and their IDs, and sample flags), mutations and
+        individuals are unchanged, so mutations that no sample inherits are kept. This
+        needs ``keep="ancestral"`` (bypassing a node would move its mutations), and is what
+        :meth:`trim_to_ancestry` does.
+
         :param list samples: The node IDs of the samples to simplify with respect to. In
             the result, these are the first nodes, in this order, and are the only nodes
-            flagged as samples. If None (default), use the current sample nodes.
+            flagged as samples (unless ``iedges_only`` is True, when the node table is
+            unchanged, so these are just the nodes whose ancestry is kept). If None
+            (default), use the current sample nodes.
         :param float horizon: The time back to which lineages are traced: nodes at least
             this old are kept unchanged, with their iedges and mutations. If None (default),
             lineages are traced to the roots.
+        :param str keep: Where the nodes ancestral to the samples are kept:
+            ``"coalescent"``, only where they are branch points (and where lineages end), or
+            ``"ancestral"``, wherever they are ancestral to the samples. If None (default),
+            ``"ancestral"`` if ``iedges_only`` is True, and ``"coalescent"`` otherwise.
+        :param bool iedges_only: If True, change only the iedges table (default: False)
         :return: For each node of the original tables, its ID in the simplified tables, or
-            ``NULL`` if it was removed
+            ``NULL`` if it was removed (with ``iedges_only``, its own ID)
         :rtype: numpy.ndarray
         """
+        if keep is None:
+            keep = "ancestral" if iedges_only else "coalescent"
+        if keep not in ("coalescent", "ancestral"):
+            raise ValueError(f'keep must be "coalescent" or "ancestral", not {keep!r}')
+        if iedges_only and keep != "ancestral":
+            raise ValueError(
+                'iedges_only=True needs keep="ancestral": bypassing a node would move its mutations to other nodes'
+            )
         self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
         # A mutation moved down to a node below its own is at least as old as that node,
         # and still younger than its parent there (the next kept ancestor, as old as its
@@ -2736,12 +2671,16 @@ class Tables:
 
         def output_node(u, is_sample):
             # The ID of node u in the simplified tables, adding it if needed
+            if iedges_only:
+                return u  # (the node table is unchanged)
             if node_map[u] == NULL:
                 row = old_nodes[u]
                 flags = row.flags | NODE_IS_SAMPLE if is_sample else row.flags & ~NODE_IS_SAMPLE
                 node_map[u] = nodes.add_row(row.time, flags=flags, individual=row.individual, metadata=row.metadata)
             return int(node_map[u])
 
+        if iedges_only:
+            node_map = np.arange(len(old_nodes), dtype=np.int64)
         for u in samples:
             output_node(u, is_sample=True)
 
@@ -2821,6 +2760,14 @@ class Tables:
                 inherit_all(arriving, out)
                 for chromosome in old_iedges.chromosomes_as_child(u):
                     passing_up[chromosome] = {(out, chromosome, identity): [(0, math.inf)]}
+            elif keep == "ancestral":
+                # u is kept wherever material arrives: it is inherited from u, which passes
+                # up all of it
+                out = output_node(u, is_sample=False)
+                inherit_all(arriving, out)
+                for chromosome, keys in arriving.items():
+                    intervals = [interval for key_intervals in keys.values() for interval in key_intervals]
+                    passing_up[chromosome] = {(out, chromosome, identity): interval_sets.normalise(intervals)}
             else:
                 for chromosome, keys in arriving.items():
                     sets = {key: interval_sets.normalise(intervals) for key, intervals in keys.items()}
@@ -2877,7 +2824,7 @@ class Tables:
             # Move u's mutations to the output node whose material covers them (u itself,
             # if u is kept there), or remove them if no material covers them. A sample keeps
             # all its mutations (even on chromosomes it doesn't pass up, e.g. as a root).
-            for i in old_mutations.ids_for_node(u):
+            for i in [] if iedges_only else old_mutations.ids_for_node(u):
                 m = old_mutations[i]
                 if u in sample_set:
                     keys = {(int(node_map[u]), m.chromosome, identity): [(0, math.inf)]}
@@ -2941,6 +2888,13 @@ class Tables:
             rows["child"] = node_map[rows["child"]]
             rows["parent"] = node_map[rows["parent"]]
             iedges._append_rows(rows)
+        if iedges_only:
+            self.iedges = iedges
+            self._sort_iedges()
+            self._squash_simplified(horizon)
+            self._keep_mutation_flags(kept_mutation_flags)
+            self.validate()
+            return node_map
         # Mutations moved down to a node are older than that node's own mutations, so must
         # come before them (at the same position): add them from the oldest original node
         # (the sort below is stable, so keeps this order at each node and position)
@@ -2956,15 +2910,19 @@ class Tables:
             mutations._append_rows(rows, [list(old_mutations._extra_data[i]) for i in ids.tolist()])
         self.nodes, self.iedges, self.mutations = nodes, iedges, mutations
         self.sort()
+        self._squash_simplified(horizon)
+        self._keep_mutation_flags(kept_mutation_flags)
+        self.validate()
+        return node_map
+
+    def _squash_simplified(self, horizon):
+        # Merge the iedges of the simplified tables that abut
         if horizon is None:
             self.iedges.squash()
         else:
             # Only the iedges below the horizon are merged: those at or above it are kept as
             # they were (node times are unchanged by simplifying)
             self.iedges._squash(mergeable=self.nodes.time[self.iedges.child] < horizon)
-        self._keep_mutation_flags(kept_mutation_flags)
-        self.validate()
-        return node_map
 
     def remove_non_ancestral_nodes(self):
         """
@@ -3212,8 +3170,8 @@ class Tables:
 
             # Transmit the remaining intervals upwards
             for ie_id in self.iedges.ids_for_child(node):
-                # See note in sample resolve algorithm re: efficiency and
-                # indexing by left coord. Note this is more complex here
+                # (As in simplify, the material is only passed up through the iedges it
+                # overlaps.) Note this is more complex here
                 # because we have to treat intervals with different
                 # offsets / orientations separately
                 ie = self.iedges[ie_id]

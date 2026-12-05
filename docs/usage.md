@@ -58,7 +58,8 @@ some degree), and its `mode` says which to find: see {ref}`sec_usage_homology` b
 **Simplifying and trimming.** `simplify()` keeps only what is needed to describe the ancestry of
 the samples (the samples, and the nodes where their lineages merge), like _tskit_'s `simplify()`,
 without changing their haplotypes or homology (see {ref}`sec_design_simplification`).
-`sample_resolve()` removes the material that doesn't reach the samples, but keeps every node, and
+`trim_to_ancestry()` only removes the material of the iedges that doesn't reach the samples (or
+other nodes, if given), leaving the nodes and mutations unchanged, and
 `decapitate()` removes everything older than a given time.
 
 **Tools.** The experimental {ref}`giglib.tools <sec_tools>` package has extras built on these:
@@ -333,8 +334,8 @@ Some details to be aware of:
   above it (which give the bases of inserted material, as it has no parent). So a node with no
   iedges or mutations has length 0, and missing data at the end of a genome is not counted: pass
   `right=` to `gig.haplotype()` to decode it.
-- **Algorithms** `sample_resolve()` and `remove_non_ancestral_nodes()` keep the mutations needed by
-  the remaining nodes. By default, `decapitate()` adds mutations (with unknown times) where needed,
+- **Algorithms** `simplify()` and `remove_non_ancestral_nodes()` keep the mutations needed by
+  the remaining nodes, and `trim_to_ancestry()` leaves the mutations unchanged. By default, `decapitate()` adds mutations (with unknown times) where needed,
   so that the haplotypes of the remaining nodes are unchanged. With `discard_old_mutations=True`, old
   mutations are simply removed, as in _tskit_, so alleles may become missing:
 

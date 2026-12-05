@@ -733,7 +733,7 @@ class TestValidate:
         tables.iedges.add_row(3, 1, child_left=0, child_right=5, child_chromosome=-1, parent_chromosome=-1)
         tables.validate(ValidFlags.IEDGES_INTEGERS)
 
-    @pytest.mark.parametrize("method", ["find_homology", "sample_resolve"])
+    @pytest.mark.parametrize("method", ["find_homology", "trim_to_ancestry"])
     def test_tracing_requires_all_its_flags(self, method):
         tables = self.valid_tables()
         tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # but not e.g. adjacency
@@ -1022,13 +1022,13 @@ class TestFlagsKeptByTableAlgorithms:
 
     @staticmethod
     def run(name, tables):
-        if name == "sample_resolve":
-            tables.sample_resolve()
+        if name == "trim_to_ancestry":
+            tables.trim_to_ancestry()
         else:
             # (a late enough cutoff to keep some iedges: an empty table satisfies everything)
             tables.decapitate(np.quantile(tables.nodes.time, 0.9))
 
-    @pytest.mark.parametrize("name", ["sample_resolve", "decapitate"])
+    @pytest.mark.parametrize("name", ["trim_to_ancestry", "decapitate"])
     def test_valid_input_keeps_all_flags(self, name, all_sv_types_2re_gig):
         for tables in (self.ts_tables(), all_sv_types_2re_gig.tables.copy()):
             assert tables.iedges.flags == ValidFlags.IEDGES_ALL
@@ -1037,24 +1037,24 @@ class TestFlagsKeptByTableAlgorithms:
             assert tables.iedges.flags == ValidFlags.IEDGES_ALL
             tables.validate(recheck=True)  # the flags are correct
 
-    def test_find_homology_after_sample_resolve(self):
+    def test_find_homology_after_trim_to_ancestry(self):
         # e.g. in a simulation that simplifies regularly, without validating again
         tables = self.ts_tables()
-        tables.sample_resolve()
+        tables.trim_to_ancestry()
         u, v = tables.sample_nodes()[:2]
         assert len(tables.find_homology(u, v)) > 0
 
-    @pytest.mark.parametrize("name", ["sample_resolve", "decapitate"])
-    def test_flags_not_added(self, name):
+    def test_flags_not_added(self):
+        # (trim_to_ancestry validates its output, as simplify does)
         tables = self.ts_tables()
         tables.iedges.unset_bitflag(ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE)
-        self.run(name, tables)
+        self.run("decapitate", tables)
         assert len(tables.iedges) > 0
         # Not claimed, as the input didn't have it (the others are still kept)
         assert not tables.iedges.has_all_bitflags(ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE)
         assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_TRACING)
 
-    @pytest.mark.parametrize("name", ["sample_resolve", "decapitate"])
+    @pytest.mark.parametrize("name", ["trim_to_ancestry", "decapitate"])
     def test_stale_node_time_flags_rechecked(self, name):
         # If the node table changes after validation, the flag saying that parents are
         # older than children may be stale, so it is rechecked rather than kept
@@ -1067,18 +1067,6 @@ class TestFlagsKeptByTableAlgorithms:
         assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # stale
         with pytest.raises(ValueError, match="not older than child"):
             self.run(name, tables)
-
-    def test_sample_resolve_without_sorting(self):
-        tables = self.ts_tables()
-        tables.sample_resolve(sort=False)
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_ORDER_INDEPENDENT)
-        tables.validate(ValidFlags.IEDGES_ORDER_INDEPENDENT, recheck=True)
-        # Without the ordering flags, tracing needs the tables to be sorted first
-        u, v = tables.sample_nodes()[:2]
-        with pytest.raises(ValueError, match="FOR_CHILD_ADJACENT"):
-            tables.find_homology(u, v)
-        tables.sort()
-        tables.find_homology(u, v)
 
 
 class TestNodeTable:
@@ -1369,11 +1357,11 @@ class TestFindHomology:
         whole = (0, 100, 0)
         assert same_homology(double_inversion_gig.tables.find_homology(0, 1), {(whole, whole, 3, whole)})
 
-    @pytest.mark.parametrize("sample_resolve", [True, False])
-    def test_extended_inversion(self, extended_inversion_gig, sample_resolve):
+    @pytest.mark.parametrize("trim_to_ancestry", [True, False])
+    def test_extended_inversion(self, extended_inversion_gig, trim_to_ancestry):
         gig = extended_inversion_gig
-        if sample_resolve:
-            gig = gig.sample_resolve()
+        if trim_to_ancestry:
+            gig = gig.trim_to_ancestry()
         assert set(gig.tables.sample_nodes()) == {0, 1}
         assert gig.min_pos_as_child(0) == 20
         assert gig.max_pos(0) == 155
@@ -2067,36 +2055,48 @@ class TestMutationsInAlgorithms:
         tables.validate()
         return tables
 
-    def test_sample_resolve(self):
+    def test_trim_to_ancestry(self):
         tables = self.partly_ancestral_tables()
         before = tables.copy().graph().haplotype(2, right=10)
-        tables.sample_resolve()
-        # mutations at R:8 and A:7 are not inherited by the sample; S:9 is on a sample
-        assert [(m.node, m.position) for m in tables.mutations] == [(0, 2), (1, 3), (2, 4), (2, 9)]
+        mutations = tables.mutations.copy()
+        tables.trim_to_ancestry()
+        # Only the iedges change: A now passes [0, 5) to S, and R passes [0, 5) to A
+        assert [(ie.child, ie.parent, ie.child_right) for ie in tables.iedges] == [(1, 0, 5), (2, 1, 5)]
+        assert tables.mutations == mutations  # (R:8 and A:7 are kept, though not inherited)
         assert tables.graph().haplotype(2, right=10) == before == "NNAGTNNNNA"
 
-    def test_sample_resolve_on_graph(self):
+    def test_simplify_keep_ancestral(self):
+        tables = self.partly_ancestral_tables()
+        before = tables.copy().graph().haplotype(2, right=10)
+        node_map = tables.simplify(keep="ancestral")
+        # Every node is kept (with S first, as the sample), and the mutations at R:8 and
+        # A:7 are removed, as no sample inherits them; S:9 is on a sample
+        assert node_map.tolist() == [2, 1, 0]
+        assert [(m.node, m.position) for m in tables.mutations] == [(2, 2), (1, 3), (0, 4), (0, 9)]
+        assert tables.graph().haplotype(0, right=10) == before == "NNAGTNNNNA"
+
+    def test_trim_to_ancestry_on_graph(self):
         gig = self.partly_ancestral_tables().graph()
-        new_gig = gig.sample_resolve()
-        assert len(gig.mutations) == 6
-        assert len(new_gig.mutations) == 4
+        new_gig = gig.trim_to_ancestry()
+        assert len(new_gig.iedges) == 2
+        assert new_gig.tables.mutations == gig.tables.mutations
 
     @pytest.mark.parametrize("seed", [1, 2])
-    def test_sample_resolve_keeps_haplotypes(self, seed):
+    def test_trim_to_ancestry_keeps_haplotypes(self, seed):
         ts = msprime.sim_ancestry(
             4, sequence_length=100, recombination_rate=0.01, record_full_arg=True, random_seed=seed
         )
         ts = msprime.sim_mutations(ts, rate=0.05, random_seed=seed)
-        # Stop half the samples being samples, so that some of the ancestry (and
-        # mutations) is no longer inherited by any sample
+        # Stop half the samples being samples, so that some of the ancestry is no longer
+        # inherited by any sample
         tables = ts.dump_tables()
         flags = tables.nodes.flags
         flags[ts.samples()[::2]] = 0
         tables.nodes.flags = flags
         gig = gigl.Graph.from_tree_sequence(tables.tree_sequence())
-        new_gig = gig.sample_resolve()
+        new_gig = gig.trim_to_ancestry()
         assert len(new_gig.iedges) < len(gig.iedges)
-        assert len(new_gig.mutations) < len(gig.mutations)
+        assert new_gig.tables.mutations == gig.tables.mutations  # (only the iedges change)
         for u in gig.sample_nodes():
             assert new_gig.haplotype(u, right=100) == gig.haplotype(u, right=100)
 
@@ -2482,7 +2482,7 @@ class TestValidatedRows:
     def test_whole_table_methods_need_all_rows(self):
         tables = self.tables_with_new_rows()
         with pytest.raises(ValueError, match="requires the iedges to have these validity flags"):
-            tables.sample_resolve()
+            tables.trim_to_ancestry()
         with pytest.raises(ValueError, match="not older than child 3"):
             tables.validate()
 
@@ -2509,14 +2509,6 @@ class TestValidationEdgeCases:
         tables.nodes = nodes_copy
         with pytest.raises(ValueError, match="not older than child"):
             tables.validate()
-
-    def test_sort_after_sample_resolve_keeps_flags(self):
-        tables = TestValidate.valid_tables()
-        tables.validate()
-        tables.sample_resolve(sort=False)
-        tables.sort()
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_TRACING)
-        tables.find_homology(2, 3)
 
     def test_validate_frozen_empty_tables(self):
         tables = gigl.Tables()

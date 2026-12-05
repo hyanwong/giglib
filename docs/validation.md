@@ -114,7 +114,7 @@ Some examples of what methods require:
 |---|---|
 | `tables.iedges.ids_for_child()` | `IEDGES_FOR_CHILD_ADJACENT`, `IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC` |
 | `tables.find_homology()` | `IEDGES_FOR_TRACING` |
-| `tables.sample_resolve()` | `IEDGES_FOR_TRACING` |
+| `tables.trim_to_ancestry()` | `IEDGES_FOR_TRACING` |
 | `tables.simplify()` | `IEDGES_FOR_TRACING` |
 | `tables.iedges.squash()` | `IEDGES_WITHIN_CHILD_SORTED` |
 | `tables.graph()` | `GIG` (everything) |
@@ -259,7 +259,7 @@ the iedges of particular nodes can use them:
 - {meth}`~giglib.Tables.find_homology` runs if the iedges of every node that it traces through
   are validated rows. Its error names the first node whose iedges are not.
 
-Methods that use the whole table (e.g. {meth}`~giglib.Tables.sample_resolve`, or creating a
+Methods that use the whole table (e.g. {meth}`~giglib.Tables.trim_to_ancestry`, or creating a
 `Graph`) still need all the rows to be validated.
 
 This is safe even if a later row adds to the iedges of a node whose earlier iedges were validated:
@@ -325,8 +325,7 @@ need, and the flags they leave on their output:
 
 | Method | Requires | Leaves |
 |---|---|---|
-| {meth}`~giglib.Tables.sample_resolve` | `IEDGES_FOR_TRACING` | the input's order-independent flags, plus the ordering flags (from sorting) |
-| {meth}`~giglib.Tables.simplify` | `IEDGES_FOR_TRACING` | all the flags (it builds new tables, and validates them) |
+| {meth}`~giglib.Tables.simplify` (and {meth}`~giglib.Tables.trim_to_ancestry`) | `IEDGES_FOR_TRACING` | all the flags (it builds new tables, and validates them) |
 | {meth}`~giglib.Tables.decapitate` | none, unless there are mutations to keep (with the default `discard_old_mutations=False`), when the tables must form a valid GIG | the input's order-independent flags, plus the ordering flags |
 | {meth}`~giglib.Tables.remove_non_ancestral_nodes` | `IEDGES_PARENT_OLDER_THAN_CHILD` (so that node IDs are valid) | all the flags |
 | {meth}`~giglib.Tables.sort` | (none) | adds the ordering flags |
@@ -335,20 +334,19 @@ The "order-independent" flags ({data}`~giglib.ValidFlags.IEDGES_ORDER_INDEPENDEN
 guarantees that still hold if iedges are removed or reordered, or trimmed to part of their
 interval (at integer positions, with the child and parent intervals trimmed to corresponding
 positions), with node times unchanged. An example is that parents are older than children.
-`sample_resolve()` and `decapitate()` build their output from the input iedges in this way, so
-they keep any of these flags that the input had ({issue}`181`). Those that depend on node times
+`decapitate()` builds its output from the input iedges in this way, so it keeps any of these
+flags that the input had ({issue}`181`). Those that depend on node times
 are rechecked first if the node table has changed since they were checked.
 
-They also keep the mutation flags, as their output is valid by construction:
-`sample_resolve()` keeps mutations above the same nodes, whose parents are unchanged, and
-`simplify()` moves a mutation down to a descendant node, below the same parent or an older one.
-So a `Graph` made from their output needn't check the mutations again.
+`simplify()` also keeps the mutation flags, as its output is valid by construction: it moves a
+mutation down to a descendant node, below the same parent or an older one, and with
+`iedges_only=True` (as in `trim_to_ancestry()`) it leaves the mutations unchanged, and removing
+iedges can't give a mutation a younger parent. So a `Graph` made from its output needn't check
+the mutations again.
 
-So, given valid tables, they give valid tables, and algorithms such as
+So, given valid tables, these methods give valid tables, and algorithms such as
 {meth}`~giglib.Tables.find_homology` can be run straight after simplifying, without
-validating again. This relies on the sorting that both methods do by default: with
-`sample_resolve(sort=False)`, the ordering flags are not set, so call {meth}`~giglib.Tables.sort`
-before running algorithms that need them.
+validating again.
 
 Locating homologous positions efficiently is also the purpose of the "homology index" (deferred:
 {issue}`140`; see {ref}`sec_design_homology_index`), which would need the same guarantees.
@@ -365,8 +363,8 @@ that cannot be complemented are flagged with a warning, if the GIG has inversion
 
 ## Possible improvements
 
-- **Keeping flags through future table algorithms:** like `sample_resolve()` and `decapitate()`,
-  node-removing simplification should keep the flags that its output satisfies by construction.
+- **Keeping flags through future table algorithms:** like `decapitate()`, simplification could
+  keep the flags that its output satisfies by construction, rather than validating it.
 - **Rechecking fewer mutations when iedges are added:** only those above the children of the new
   iedges can be given a younger parent, which the index of mutations by node could find, rather
   than checking all the mutations again.

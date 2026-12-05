@@ -314,7 +314,7 @@ def inverted_duplicate_gig():
     add_iedge(tables, 0, 5, 100, 105, c=A, p=2)  # inherited region at 100, 105 in prnt 2
     add_iedge(tables, 5, 15, 110, 100, c=A, p=2)  # duplicated inversion
     add_iedge(tables, 0, 10, 10, 20, c=B, p=3)
-    add_iedge(tables, 90, 190, 0, 100, c=2, p=3)  # an iedge which is not sample-resolved
+    add_iedge(tables, 90, 190, 0, 100, c=2, p=3)  # an iedge which is not trimmed to the ancestry
     tables.sort()
     return gigl.Graph(tables)
 
@@ -339,7 +339,7 @@ def inverted_duplicate_with_missing_gig():
     add_iedge(tables, 0, 5, 100, 105, c=A, p=2)  # inherited region at 100, 105 in prnt 2
     add_iedge(tables, 25, 35, 110, 100, c=A, p=2)  # duplicated inversion, with missing
     add_iedge(tables, 0, 10, 10, 20, c=B, p=3)
-    add_iedge(tables, 90, 190, 0, 100, c=2, p=3)  # an iedge which is not sample-resolved
+    add_iedge(tables, 90, 190, 0, 100, c=2, p=3)  # an iedge which is not trimmed to the ancestry
     tables.sort()
     return gigl.Graph(tables)
 

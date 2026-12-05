@@ -5,7 +5,7 @@
 **Status: Accepted, mostly implemented.** Implemented: the mutations table and the
 `gig.mutations` and `gig.mutations_for_node()` accessors, conversion to and from _tskit_, allele
 complements, `gig.allele_at()` and `gig.haplotype()`, and handling of mutations in
-`sample_resolve()`, `simplify()`, `remove_non_ancestral_nodes()` and `decapitate()`. Not yet
+`trim_to_ancestry()`, `simplify()`, `remove_non_ancestral_nodes()` and `decapitate()`. Not yet
 implemented: reference sequences and variants.
 Discussion: {issue}`5`. Related: {issue}`140` (portable reference sequences),
 {issue}`126` (pseudo-roots), {issue}`135` (structural change without recombination),
@@ -347,10 +347,10 @@ an inversion.
   the corresponding positions of the kept node below it (complemented through an odd number of
   inversions, see {ref}`sec_design_simplification_mutations`), so the haplotypes of the samples
   are unchanged.
-- Mutations in regions that are not inherited by any sample are removed, as in _tskit_, by both
-  {meth}`~giglib.Tables.simplify` and {meth}`~giglib.Tables.sample_resolve` (which never removes
-  nodes, so other mutations stay above the same nodes). Mutations above sample nodes are always
-  kept.
+- Mutations in regions that are not inherited by any sample are removed by
+  {meth}`~giglib.Tables.simplify`, as in _tskit_ (mutations above sample nodes are always kept),
+  except with `iedges_only=True` (as in {meth}`~giglib.Tables.trim_to_ancestry`), which leaves
+  the mutations unchanged.
 
 ## Decapitation
 

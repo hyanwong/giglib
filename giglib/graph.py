@@ -799,23 +799,22 @@ class Graph:
         tables.decapitate(time, discard_old_mutations=discard_old_mutations)
         return self.__class__(tables)
 
-    def sample_resolve(self):
+    def trim_to_ancestry(self, nodes=None):
         """
-        Sample resolve a GIG, keeping only those edge regions which
-        transmit information to the current samples. This is rather
-        like running the Hudson algorithm on a fixed graph, but without
-        counting up the number of samples under each node. This is
-        identical to the :meth:`Tables.sample_resolve` method, but returns
-        a new GIG instead.
+        Trim the iedges to the ancestry of the given nodes, changing only the iedges: this
+        is identical to the :meth:`Tables.trim_to_ancestry` method (which describes what is
+        kept), but returns a new GIG instead.
 
+        :param list nodes: The node IDs (or :class:`~giglib.graph.Node` objects) whose
+            ancestry is kept. If None (default), use the sample nodes.
         :return: A new GIG object
         :rtype: Graph
         """
         new_tables = self.dump_tables()
-        new_tables.sample_resolve()
+        new_tables.trim_to_ancestry(None if nodes is None else [as_id(u) for u in nodes])
         return new_tables.graph()
 
-    def simplify(self, samples=None, *, horizon=None):
+    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
         """
         Simplify a GIG, keeping only what is needed to describe the ancestry of the
         samples. This is identical to the :meth:`Tables.simplify` method (which describes
@@ -828,11 +827,21 @@ class Graph:
         :param float horizon: The time back to which lineages are traced, for restricted
             simplification: nodes at least this old are kept unchanged (see
             :meth:`Tables.simplify`). If None (default), lineages are traced to the roots.
+        :param str keep: Where the nodes ancestral to the samples are kept,
+            ``"coalescent"`` or ``"ancestral"`` (see :meth:`Tables.simplify`). If None
+            (default), ``"ancestral"`` if ``iedges_only`` is True, and ``"coalescent"``
+            otherwise.
+        :param bool iedges_only: If True, change only the iedges (default: False)
         :return: A new GIG object
         :rtype: Graph
         """
         new_tables = self.dump_tables()
-        new_tables.simplify(None if samples is None else [as_id(u) for u in samples], horizon=horizon)
+        new_tables.simplify(
+            None if samples is None else [as_id(u) for u in samples],
+            horizon=horizon,
+            keep=keep,
+            iedges_only=iedges_only,
+        )
         return new_tables.graph()
 
     def find_homology(

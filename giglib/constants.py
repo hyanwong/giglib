@@ -187,12 +187,12 @@ class ValidFlags(IntFlag):
     #: interval (at integer positions, trimming the child and parent intervals to
     #: corresponding positions), as long as node times are unchanged. Table algorithms
     #: that build new iedges from old ones in this way (e.g.
-    #: :meth:`~giglib.Tables.sample_resolve`) keep these flags.
+    #: :meth:`~giglib.Tables.trim_to_ancestry`) keep these flags.
     IEDGES_ORDER_INDEPENDENT = IEDGES_ALL & ~IEDGES_SORTED
 
     #: The requirements of algorithms that trace intervals up through the iedges on a
     #: set of tables, such as :meth:`~giglib.Tables.find_homology` and
-    #: :meth:`~giglib.Tables.sample_resolve`: parents older than children, valid
+    #: :meth:`~giglib.Tables.trim_to_ancestry`: parents older than children, valid
     #: intervals (non-negative, with the child interval increasing, and the same span as
     #: the parent interval), and the iedges for each child adjacent and ordered by
     #: chromosome (so that the iedges above a node can be found).

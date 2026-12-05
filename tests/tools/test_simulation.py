@@ -133,7 +133,7 @@ class TestSimpleSims:
         gens = 2
         simulator = DTWF_no_recombination_sim()
         gig = simulator.run(num_diploids=(2, 10, 20), seq_lens=[100, 50], gens=gens, random_seed=1)
-        gig = gig.sample_resolve()
+        gig = gig.trim_to_ancestry()
         for u in gig.tables.sample_nodes():
             assert set(gig.chromosomes(u)) == {0, 1}
             assert gig.sequence_length(u, chromosome=0) == gig.max_pos(u, chromosome=0) == 100
@@ -210,9 +210,9 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         ts.tables.assert_equals(gig.to_tree_sequence(infinite_time=gens + 1).tables, ignore_provenance=True)
         assert ts.num_trees > 0
 
-        # also test that sample_resolving is equivalent to simplifying with keep_nodes
+        # also test that trimming to the samples' ancestry is tskit's simplify with keep_unary
         ts = ts.simplify(keep_unary=True, filter_individuals=False, filter_nodes=False)
-        gig = gig.sample_resolve()
+        gig = gig.trim_to_ancestry()
         ts.tables.assert_equals(gig.to_tree_sequence(infinite_time=gens + 1).tables, ignore_provenance=True)
 
     def test_tandem_duplication(self):
@@ -390,9 +390,9 @@ class TestDTWF_one_break_no_rec_inversions_slow:
             assert decapitated_gig.nodes[ie.child].time + 1 == decapitated_gig.nodes[ie.parent].time
             assert ie.child_left == ie.parent_left
             assert ie.child_right == ie.parent_right
-        new_gig = decapitated_gig.sample_resolve()
+        new_gig = decapitated_gig.trim_to_ancestry()
         ts = new_gig.to_tree_sequence()
-        # check sample resolve has had an effect
+        # check trimming has had an effect
         assert len(new_gig.iedges) != len(decapitated_gig.iedges)
         assert new_gig.nodes[node_map[inverted_child_id]]
         self.ts = ts  # also store in the class
@@ -433,7 +433,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         # a few rounds of tiny population sizes, so that we get coalescence
         simulator.run(num_diploids=(2, 2, 2), seq_lens=[100, 50, 200], random_seed=1)
         gig = simulator.run_more(num_diploids=10, gens=gens, random_seed=1)
-        gig = gig.sample_resolve()
+        gig = gig.trim_to_ancestry()
         # No recombinations between chromosomes in this simulation: check there is no
         # homology between chromosomes
         s1 = gig.tables.sample_nodes()[0]
