@@ -162,9 +162,9 @@ def plot_genome(length, features, *, left=0, right=None, ax=None, colours=None, 
         if np.any(ends <= starts):
             raise ValueError(f"Each {kind} feature must end after it starts")
         colour = colours[kind] if kind in colours else next(cycle)
-        # Features are bands across the bar; a centromere is taller than the bar, as a
-        # constriction would be narrower
-        height = (0.15, 0.7) if kind == "centromere" else (0.35, 0.3)
+        # Features are bands across the bar; a centromere is a narrower band, in the middle
+        # of the bar, like the constriction of a chromosome
+        height = (0.42, 0.16) if kind == "centromere" else (0.35, 0.3)
         ax.broken_barh(
             list(zip(starts.tolist(), (ends - starts).tolist())),
             height,
