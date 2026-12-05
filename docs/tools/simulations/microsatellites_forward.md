@@ -41,6 +41,30 @@ gig = simulator.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=1)
 print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_nodes().ids}))
 ```
 
+Painting some genomes of the last generation by the founder (of the first generation) that each
+part descends from ({func}`~giglib.tools.genome_map.painted`), in a different colour for each
+founder, with the microsatellites on top in black, on
+{ref}`genome maps <sec_tools_genome_map>`, shows the crossovers in their ancestry, where the
+colour changes. (In a small population, one founder's genome can spread to all the genomes in a
+region, as on the left here, where crossovers then don't change the colour.)
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+founders = [u.id for u in gig.nodes if u.time == 8]  # the first generation
+colours = {**dict(zip(founders, plt.cm.tab20.colors)), "microsatellite": "black"}
+genomes = gig.sample_nodes(time=0).ids[:6]
+right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
+fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 3), sharex=True)
+for u, ax in zip(genomes, axes):
+    features = {**genome_map.painted(gig, u, founders), **genome_map.features(simulator.loci, u)}
+    genome_map.plot_genome(gig.sequence_length(u), features, right=right, ax=ax, colours=colours, legend=False)
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+    ax.label_outer()
+```
+
 ## A centromere
 
 A centromere can also be given: a long array of repeat units, which is excluded from crossovers
