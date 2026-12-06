@@ -1,8 +1,21 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
 (sec_design_visualisation)=
 
 # Visualising genome structure
 
-**Status: Proposed; views 1 and 2 implemented** ({ref}`sec_tools_genome_map`). How to draw the structure of genomes (chromosome ends, centromere,
+**Status: Proposed; views 1 and 2 implemented** ({ref}`sec_tools_viz`). How to draw the structure of genomes (chromosome ends, centromere,
 microsatellites, and later transposable elements and exons) for one genome, for a few genomes
 side by side, and as a summary of many genomes, without a reference. Related: {issue}`78` (ideas
 for visualisation tools), {ref}`sec_design_annotations` (where the features come from),
@@ -24,31 +37,107 @@ of many genomes).
   homology, so averaging over thousands of genomes costs about as much as reading their loci.
 - **Computing and drawing are separate:** the consensus coordinates are a tested function that
   returns arrays, and the plots are thin matplotlib functions in `giglib.tools` that take an
-  `ax` and return it, as {func}`giglib.tools.homology.plot` does, so that views can be combined
+  `ax` and return it, as {func}`giglib.tools.viz.plot_homology` does, so that views can be combined
   (e.g. a genome map above a dot plot, sharing its horizontal axis).
 
 ## What is shown
 
 A genome is drawn as a horizontal bar, of its length (e.g. the furthest position of its iedges, as
-the simulators find it), with its *features* (what is annotated on it) as marks on it: a *genome
-map*. The features are drawn as follows:
+the simulators find it), with its *features* (what is annotated on it) on it: a *genome map*. Each
+kind of information has its own visual channel, so that several (e.g. indels, microsatellites, the
+centromere, founders, and later TEs and CNVs) can be drawn in one figure without clashing:
 
-| Feature | Drawn as | From |
+| Channel | Shows | Status |
 |---|---|---|
-| Chromosome ends (telomeres) | the ends of the bar | the genome's length; if telomeres are modelled as terminal repeat arrays, as below |
-| Centromere | a dark band narrower than the bar (a constriction), of its length | `Loci.centromere` |
-| Microsatellites (and other repeat arrays) | ticks, of width proportional to their length | `Loci` |
-| Transposable elements, exons (later) | blocks, coloured by kind | per-genome intervals (see {ref}`sec_design_annotations`) |
+| A white bar, with an outline | the genome; its ends are the chromosome ends | implemented |
+| Greys, as bands across the bar | repeat arrays: microsatellites, darker for longer repeat units (grouped by unit length in the legend) | implemented |
+| The darkest grey, as a band narrower than the bar (the bar pinched) | the centromere | implemented |
+| Marks, extending above and below the bar (black by default) | small events that must stand out however short, e.g. indels | implemented |
+| Chevrons along a feature (thin forwards, bold reversed) | direction, e.g. of an inverted region, or of a TE copy | implemented |
+| Colours, filling the bar | similarity: which founder each part descends from (a painting), and later TE families and the copies in a CNV | paintings implemented; TEs and CNVs proposed |
+| Black outlines (optional) | picking out features drawn over a painting, e.g. microsatellites | implemented |
+| Bands between genomes (view 2) | homology, crossing over where reversed, coloured where they join features of the same kind | implemented |
 
-At chromosome scale (25,000 microsatellites in 50 Mb), individual ticks merge, so a zoomed-out
-view draws their density, and individual features only when zoomed in (drawing many rectangles
-at once, with matplotlib collections, rather than one at a time).
+For example, a genome painted by the two founders it descends from, with its microsatellites
+(outlined), its centromere, its indels (as marks), and a region that is reversed (shown only by its
+chevrons, over the painting):
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+from giglib.tools import viz
+
+features = {
+    "founder 1": ([0], [5200]),  # (the parts descended from each founder)
+    "founder 2": ([5200], [10000]),
+    "microsatellite": {
+        "2 bp repeat": ([800, 3100, 7400], [860, 3140, 7480], viz.unit_shade(2)),
+        "3 bp repeat": ([1900, 6300], [1990, 6360], viz.unit_shade(3)),
+        "4 bp repeat": ([8600], [8720], viz.unit_shade(4)),
+    },
+    "centromere": ([4400], [5600]),
+    "indel": ([1200, 2650, 2700, 6900, 9300], [1203, 2652, 2701, 6904, 9302]),
+    "reversed region": ([3900], [2300]),  # (its end before its start)
+}
+founder_colours = viz.founder_colours([1, 2])
+colours = {"founder 1": founder_colours[1], "founder 2": founder_colours[2], "reversed region": "none"}
+_, ax = plt.subplots(figsize=(10, 2.6))
+viz.plot_genome(10000, features, ax=ax, colours=colours, outline={"microsatellite"}, marks={"indel"});
+```
+
+And a stack of genomes (view 2, below), all descended from one ancestor, with genomes like it
+between those with structural variants: one with an inversion (its region's bands cross over), one
+with a tandem duplication, a copy-number variant (the region of the genomes next to it is joined
+to both copies), and one with a deletion (no band where the region is missing). Each region, found
+in every genome from its position in the ancestor with
+{func}`~giglib.tools.features.homologous_intervals`, has a colour, as do the bands joining it:
+
+```{code-cell}
+:tags: [hide-input]
+
+import giglib as gigl
+from giglib.tools.features import homologous_intervals
+
+tables = gigl.Tables()
+tables.nodes.add_row(1)  # the ancestor (node 0), of 1000 positions, then five genomes
+genomes = [tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(5)]
+# Each genome's iedges from the ancestor, as (child_left, child_right, parent_left, parent_right)
+inherited = [
+    [(0, 100, 0, 100), (100, 300, 300, 100), (300, 1000, 300, 1000)],  # positions 100-300 inverted
+    [(0, 1000, 0, 1000)],
+    [(0, 850, 0, 850), (850, 1050, 650, 850), (1050, 1200, 850, 1000)],  # 650-850 duplicated
+    [(0, 1000, 0, 1000)],
+    [(0, 380, 0, 380), (380, 900, 480, 1000)],  # 380-480 deleted
+]
+for u, iedges in zip(genomes, inherited):
+    for child_left, child_right, parent_left, parent_right in iedges:
+        tables.iedges.add_row(
+            u, 0, child_left=child_left, child_right=child_right, parent_left=parent_left, parent_right=parent_right
+        )
+tables.sort()
+gig = tables.graph()
+regions = {"inverted region": (100, 300), "deleted region": (380, 480), "duplicated region": (650, 850)}
+features = {
+    u: {name: homologous_intervals(gig, u, 0, left, right) for name, (left, right) in regions.items()} for u in genomes
+}
+colours = {"inverted region": "C1", "duplicated region": "C2", "deleted region": "C4"}
+_, ax = plt.subplots(figsize=(10, 4))
+# (outlined, so that the two copies of the duplicated region are seen to be two)
+viz.plot_genomes(gig, genomes, features=features, colours=colours, outline={"duplicated region"}, ax=ax);
+```
+
+Colour is kept for similarity: repeat arrays are grey, and marks black, so that founders, TE
+families and the copies in a CNV can each have a colour. Features narrower than a pixel (e.g. all
+the microsatellites of a chromosome-scale map) are drawn without antialiasing, so all are one pixel
+wide, rather than bolder or fainter depending on where they fall; their lengths show when zoomed in.
 
 ## View 1: a genome map
 
 Each feature at its position in that genome. This needs nothing new: the positions are those that
 the simulator records (`sim.loci[u]`, or `sim.loci.arrays(u)` as arrays). Implemented as
-{func}`giglib.tools.genome_map.plot_genome`.
+{func}`giglib.tools.viz.plot_genome`.
 
 ## View 2: a stack of genomes
 
@@ -60,14 +149,17 @@ bands, and a change in the size of a microsatellite as a band that widens or nar
 The features alone link the rows cheaply. Optionally, the homology between adjacent rows could be
 drawn too, as bands for its blocks (found with {meth}`~giglib.Tables.find_homology`, one call per
 pair of adjacent rows), which would show the indels and rearrangements between the features: a
-dot plot ({func}`giglib.tools.homology.plot`) unrolled into a line, for several genomes at once.
+dot plot ({func}`giglib.tools.viz.plot_homology`) unrolled into a line, for several genomes at once.
 
-Implemented with the homology bands, as {func}`giglib.tools.genome_map.plot_genomes`: a band
-whose homology is reversed crosses over, so an inversion shows as a twist. Features can also
-have a direction (an interval whose end is before its start is reversed, drawn with chevrons),
-e.g. the region homologous to part of an ancestor
-({func}`~giglib.tools.genome_map.homologous_intervals`). The rows are aligned at their left
-ends, so far.
+Implemented with the homology bands, as {func}`giglib.tools.viz.plot_genomes`: each end of
+a segment is joined to the homologous end of the other, so a band whose homology is reversed
+crosses over, and an inversion shows as a twist. Where a band joins features of the same kind in
+both genomes (only where both have them), it is drawn in a light shade of their colour, e.g. the
+same founder in two paintings, so the bands also link features, as first proposed. Features can
+also have a direction (an interval whose end is before its start is reversed, drawn with
+chevrons), e.g. the region homologous to part of an ancestor
+({func}`~giglib.tools.features.homologous_intervals`), or be drawn only as chevrons over a
+painting. The rows are aligned at their left ends, so far.
 
 ## View 3: a consensus of many genomes
 
@@ -163,22 +255,35 @@ PanGraphViewer is an interactive application), so the targets are:
 
 Consensus coordinates come first, as they need neither a graph nor an external tool.
 
-## Possible API
+## API
 
-In a new module, `giglib.tools.genome_map`. The plots take *features*,
-rather than a `Loci`, so that they don't depend on the microsatellite simulator, and other kinds
-(exons, transposable elements, the annotations of {ref}`sec_design_annotations`) can be added
-without changing them: a mapping from each kind of feature to its intervals in one genome, as
-arrays of starts and ends.
+Implemented in `giglib.tools.viz` (drawing) and `giglib.tools.features` (finding features from
+homology), which are separate so that computing features doesn't need matplotlib, and so that
+all the choices of how to draw (e.g. colours) are in one place; a separate package (e.g.
+`gigviz`) may follow. The plots take *features*, rather than a `Loci`, so that they don't depend
+on the microsatellite simulator, and other kinds (exons, transposable elements, the annotations of
+{ref}`sec_design_annotations`) can be added without changing them: a mapping from each kind of
+feature to its intervals in one genome, as arrays of starts and ends (optionally with a colour for
+the kind), or to a group of such kinds.
 
-- `features(loci, u)`: the features of genome `u` in a `Loci` (its microsatellites, and its
-  centromere if any), in that form.
-- `plot_genome(length, features, *, left=0, right=None, ax=None)`: view 1, of the positions from
-  `left` to `right`.
+In `giglib.tools.viz`:
+
+- `plot_genome(length, features, ...)`: view 1, with `left` and `right` for the part shown, and
+  options for colours, outlines, marks, the legend and the axis (e.g. for stacked genomes).
+- `plot_genomes(gig, genomes, features=...)`: view 2.
+- `plot_homology(gig, u, v)` and `plot_homology_matrix(gig, u, v)`: the homology between two
+  genomes, as a dot plot or a matrix.
+- `loci_features(loci, u)`: the features of genome `u` in a `Loci` (its microsatellites, and its
+  centromere if any), with each microsatellite's shade; `founder_colours(founders)`;
+  `direction_handles()` (legend entries for the chevrons).
+
+In `giglib.tools.features`: `homologous_intervals`, `compared_with` and `painted`.
+
+Proposed, for view 3:
+
 - `consensus(...)`: the consensus coordinates of the landmarks of a set of genomes, as an object
   holding the landmark arrays, with methods to map positions of a genome to consensus coordinates
   and back.
-- `plot_genomes(...)`: view 2, aligned at their left ends or at a landmark (e.g. the centromere).
 - `plot_consensus(consensus, *, tracks=(), ax=None)`: view 3, with optional density tracks given
   as positions per genome.
 
@@ -201,12 +306,11 @@ Building a zoomable interface is out of scope: existing tools do it.
 
 ## Steps
 
-1. **View 1**, from features (with `features()` for a `Loci`), with `left` and `right`, as a
-   visual check of the simulators (e.g. in their docs pages).
-2. **Consensus coordinates,** with tests: the identity for identical genomes, landmarks mapped
+1. **View 1** (done): genome maps, as a visual check of the simulators, in their docs pages.
+2. **View 2** (done): stacks of genomes, with homology bands.
+3. **Consensus coordinates,** with tests: the identity for identical genomes, landmarks mapped
    exactly onto their consensus intervals, a monotone map, and mapping there and back.
-3. **View 3,** with landmark spreads, then density tracks (indels first).
-4. **View 2**, with the optional homology bands.
+4. **View 3,** with landmark spreads, then density tracks (indels first).
 
 ## Open questions
 
@@ -225,3 +329,8 @@ Building a zoomable interface is out of scope: existing tools do it.
   they would be landmarks like any other, with their own length distribution.
 - **Polymorphic features** (insertions) aren't landmarks, so need their own consensus position:
   that of their insertion point, mapped from the genomes that carry them.
+- **Paintings and coloured features clash:** both fill the bar with colour, so a painting can't be
+  drawn with TEs or CNVs coloured by family. The painting could become a thin strip above or below
+  the bar, or be shown only through the bands of view 2, or in a separate panel.
+- **Legends for families of features:** TEs and CNVs will need a legend of families (each a
+  colour, perhaps with shades for the age of a copy), and a way to show copy number.

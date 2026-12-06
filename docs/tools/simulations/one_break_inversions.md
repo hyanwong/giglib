@@ -59,15 +59,16 @@ Scroll sideways to see all the trees:
 from IPython.display import HTML, display
 from matplotlib.colors import to_hex
 
-from giglib.tools import genome_map
+from giglib.tools import viz
+from giglib.tools.features import homologous_intervals, painted
 
 last_generation = gig.sample_nodes(time=0).ids
 founders = [u.id for u in gig.nodes if u.time == 3]  # the first generation
 # Paint each genome by founder (drawn below), and give colours to the founders from which any
 # of them descends (not all founders do)
-paintings = {u: genome_map.painted(gig, u, founders) for u in last_generation}
+paintings = {u: painted(gig, u, founders) for u in last_generation}
 ancestral = sorted({f for painting in paintings.values() for f in painting})
-colours = genome_map.founder_colours(ancestral)
+colours = viz.founder_colours(ancestral)
 tables = gig.dump_tables()
 node_map = tables.decapitate(4)  # (removes only the founders' common ancestor)
 ts = tables.graph().to_tree_sequence()
@@ -90,8 +91,8 @@ display(HTML(f'<div style="overflow-x: auto">{svg}</div>'))
 ```
 
 Painting the genomes of the last generation by the founder that each part descends from
-({func}`~giglib.tools.genome_map.painted`), in the founders' colours, on {ref}`genome maps
-<sec_tools_genome_map>`, summarises the same: each genome is a mosaic of parts of several
+({func}`~giglib.tools.features.painted`), in the founders' colours, on {ref}`genome maps
+<sec_tools_viz>`, summarises the same: each genome is a mosaic of parts of several
 founders, with a junction at a crossover in its ancestry wherever the founder changes (compare
 with {ref}`no recombination <sec_tools_simulation_no_recombination>`, where each chromosome
 descends from one founder):
@@ -104,7 +105,7 @@ from matplotlib.patches import Patch
 fig, axes = plt.subplots(len(last_generation), 1, figsize=(8, 2.5), sharex=True)
 for u, ax in zip(last_generation, axes):
     last = ax is axes[-1]
-    genome_map.plot_genome(gig.sequence_length(u), paintings[u], ax=ax, colours=colours, legend=False, xaxis=last)
+    viz.plot_genome(gig.sequence_length(u), paintings[u], ax=ax, colours=colours, legend=False, xaxis=last)
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
 # One legend for all the genomes: the founders from which any part of them descends
 handles = [Patch(color=colours[f], label=str(f)) for f in ancestral]
@@ -151,29 +152,26 @@ gig = simulator.run(num_diploids=10, seq_lens=[300], gens=5, random_seed=1)
 ```
 
 The inverted region of each genome is homologous to positions 100 to 200 of the founders' common
-ancestor, which {func}`~giglib.tools.genome_map.homologous_intervals` finds, with its direction:
+ancestor, which {func}`~giglib.tools.features.homologous_intervals` finds, with its direction:
 reversed in the genomes that carry the inversion. Here are two genomes of the last generation
-that carry it, between two that don't, drawn with {func}`~giglib.tools.genome_map.plot_genomes`:
-each is painted by the founder that each part descends from, and the inverted region is shown by
+that carry it, between two that don't, drawn with {func}`~giglib.tools.viz.plot_genomes`: each
+is painted by the founder that each part descends from, and the inverted region is shown by
 chevrons, pointing the other way (and bold) in the genomes that carry it. The bands join the
 homologous segments of each pair of genomes, in the founder's colour where both descend from the
-same founder; they cross over between a genome that carries the inversion and one that doesn't.
-No crossover between a genome that carries the inversion and one that doesn't (here, red and
-orange) can be placed within the inverted region, so the genomes that carry it inherit it whole;
-but such crossovers can be placed outside it, as in the ancestry of genome 104, which has orange
-after its inverted region:
+same founder; they cross over between a genome that carries the inversion and one that doesn't:
 
 ```{code-cell}
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
-from giglib.tools import genome_map
+from giglib.tools import viz
+from giglib.tools.features import homologous_intervals, painted
 
 
 def region(u):
     # The region of u homologous to the inverted region of the founders' common ancestor
     left, right = FoundersWithInversion.inversion
-    return genome_map.homologous_intervals(gig, u, simulator.grand_mrca, left, right)
+    return homologous_intervals(gig, u, simulator.grand_mrca, left, right)
 
 
 def carries_inversion(u):
@@ -186,14 +184,27 @@ carriers = [u for u in gig.sample_nodes().ids if carries_inversion(u)]
 others = [u for u in gig.sample_nodes().ids if not carries_inversion(u)]
 genomes = [others[0], carriers[0], carriers[1], others[1]]
 founders = [u.id for u in gig.nodes if u.time == 5]  # the first generation
-paintings = {u: genome_map.painted(gig, u, founders) for u in genomes}
+paintings = {u: painted(gig, u, founders) for u in genomes}
 ancestral = sorted({f for painting in paintings.values() for f in painting})
-colours = {**genome_map.founder_colours(ancestral), "inverted region": "none"}  # (only chevrons)
+colours = {**viz.founder_colours(ancestral), "inverted region": "none"}  # (only chevrons)
 features = {u: {**paintings[u], "inverted region": region(u)} for u in genomes}
-ax = genome_map.plot_genomes(gig, genomes, features=features, colours=colours, legend=False)
+ax = viz.plot_genomes(gig, genomes, features=features, colours=colours, legend=False)
 handles = [Patch(color=colours[f], label=str(f)) for f in ancestral]
-ax.legend(handles=handles, title="founder ID", loc="upper left", bbox_to_anchor=(1, 1), frameon=False);
+founder_legend = ax.legend(
+    handles=handles, title="founder ID", loc="upper left", bbox_to_anchor=(1, 1), frameon=False
+)
+ax.add_artist(founder_legend)  # (so that the second legend doesn't replace it)
+# A legend of the chevrons, just below the founders' (found once that is drawn)
+ax.figure.canvas.draw()
+below = founder_legend.get_window_extent().transformed(ax.transAxes.inverted()).y0
+directions = viz.direction_handles("normal\norientation", "inverted\norientation")
+ax.legend(handles=directions, numpoints=4, loc="upper left", bbox_to_anchor=(1, below), frameon=False);
 ```
+
+Note that no crossover between a genome that carries the inversion and one that doesn't (here,
+red and orange) can be placed within the inverted region, so the genomes that carry it inherit
+it whole; but such crossovers can be placed outside it, as in the ancestry of genome 104, which
+has orange after its inverted region.
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.one_break_inversions

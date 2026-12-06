@@ -299,9 +299,9 @@ The homology between two genomes is easiest to see in a dot plot (see
 all the homology:
 
 ```{code-cell}
-from giglib.tools import homology
+from giglib.tools import viz
 
-ax = homology.plot(tables, u, v)
+ax = viz.plot_homology(tables.copy().graph(), u, v)
 ax.set_xlabel("position in u")
 ax.set_ylabel("position in v")
 plt.show()

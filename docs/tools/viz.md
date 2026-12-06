@@ -11,23 +11,31 @@ kernelspec:
   name: python3
 ---
 
-(sec_tools_genome_map)=
+(sec_tools_viz)=
 
-# Genome maps
+# Visualisation
 
-The `giglib.tools.genome_map` module draws a *genome map*: a genome as a bar, with its
-*features* (what is annotated on it, e.g. its microsatellites and centromere) at their positions
-along it: the first of the views proposed in
-the {ref}`visualisation design note <sec_design_visualisation>`. The features are given as a
+The `giglib.tools.viz` module draws genomes and their homology (see the
+{ref}`visualisation design note <sec_design_visualisation>`): the homology between two genomes,
+as a dot plot ({func}`~giglib.tools.viz.plot_homology`) or a matrix
+({func}`~giglib.tools.viz.plot_homology_matrix`), for which see the examples in the
+{ref}`homology design note <sec_design_homology>`; and *genome maps*, below. Like the rest of
+`giglib.tools`, it is experimental, and it needs matplotlib, which _giglib_ itself doesn't.
+
+## Genome maps
+
+A *genome map* is a genome drawn as a bar, with its *features* (what is annotated on it, e.g.
+its microsatellites and centromere) at their positions along it. The features are given as a
 mapping from each kind of feature to the starts and ends of its intervals, so any kind can be
-drawn; {func}`~giglib.tools.genome_map.features` gives those of a genome in a simulation with
-microsatellites, and {func}`~giglib.tools.genome_map.compared_with` those found from a
+drawn; {func}`~giglib.tools.viz.loci_features` gives those of a genome in a simulation with
+microsatellites, and {ref}`giglib.tools.features <sec_tools_features>` those found from homology:
+{func}`~giglib.tools.features.compared_with` those found from a
 genome's homology with another (where it is reversed, as in an inversion, or missing, as
 at an indel: see the examples for {ref}`inversions <sec_tools_simulation_one_break>` and
-{ref}`small indels <sec_tools_simulation_indels_backward>`). {func}`~giglib.tools.genome_map.painted`
+{ref}`small indels <sec_tools_simulation_indels_backward>`). {func}`~giglib.tools.features.painted`
 paints a genome by the founder each part descends from (see the examples with
 {ref}`no recombination <sec_tools_simulation_no_recombination>` and
-{ref}`one crossover <sec_tools_simulation_one_break>`). {func}`~giglib.tools.genome_map.plot_genomes`
+{ref}`one crossover <sec_tools_simulation_one_break>`). {func}`~giglib.tools.viz.plot_genomes`
 draws several genomes one above another, with bands joining their homologous segments, which
 cross over where one is reversed relative to the other (see the example of an
 {ref}`inversion <sec_tools_simulation_one_break>`).
@@ -47,7 +55,7 @@ same width, and their lengths only show when zoomed in:
 import matplotlib.pyplot as plt
 import numpy as np
 
-from giglib.tools import genome_map
+from giglib.tools import viz
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
@@ -66,15 +74,15 @@ sim = DTWF_microsatellite_sim(
 gig = sim.run_from_tree_sequence(ts, dict(loci), 10, random_seed=1)
 
 u = gig.sample_nodes().ids[0]  # a genome of the last generation
-features = genome_map.features(sim.loci, u)
+features = viz.loci_features(sim.loci, u)
 fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
-genome_map.plot_genome(gig.sequence_length(u), features, ax=top)
-genome_map.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom, legend=False)
+viz.plot_genome(gig.sequence_length(u), features, ax=top)
+viz.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom, legend=False)
 top.indicate_inset_zoom(bottom, edgecolor="black")
 fig.tight_layout()
 ```
 
 ```{eval-rst}
-.. automodule:: giglib.tools.genome_map
+.. automodule:: giglib.tools.viz
   :members:
 ```

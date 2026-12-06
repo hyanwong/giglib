@@ -146,7 +146,7 @@ recent genome with a duplication against its parent (in the full graph, as its p
 kept by simplification):
 
 ```{code-cell}
-from giglib.tools import homology
+from giglib.tools import viz
 
 # The most recent genome with a duplication, i.e. that is longer than its parent: nodes are
 # numbered in the order they were made, so the most recent have the highest IDs
@@ -157,8 +157,8 @@ for child in reversed(range(1, len(gig.nodes))):
 
 fig, axes = plt.subplots(1, 3, figsize=(16, 5))
 for ax, (u, v) in zip(axes[:2], [(0, 1), (2, 3)]):
-    homology.plot(simplified.tables, u, v, mode="closest_homologues", ax=ax)
-homology.plot(gig.tables, child, parent, mode="closest_homologues", ax=axes[2])
+    viz.plot_homology(simplified, u, v, mode="closest_homologues", ax=ax)
+viz.plot_homology(gig, child, parent, mode="closest_homologues", ax=axes[2])
 axes[2].set_title("a genome against its parent")
 plt.show()
 ```
@@ -166,7 +166,7 @@ plt.show()
 As every position descends from the single base, *all* the homology between two genomes covers
 every pair of positions. So rather than a dot plot, it is clearer as a matrix, with a cell for
 each pair of positions, coloured by the time of their MRCA
-({func}`~giglib.tools.homology.plot_matrix`). The recent allelic homology runs along the diagonal (with its copies, made since the lineages split), within blocks of older
+({func}`~giglib.tools.viz.plot_homology_matrix`). The recent allelic homology runs along the diagonal (with its copies, made since the lineages split), within blocks of older
 homology between copies made earlier, nested like the clades of a tree:
 
 ```{code-cell}
@@ -174,7 +174,7 @@ homology between copies made earlier, nested like the clades of a tree:
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 for ax, (u, v) in zip(axes, [(0, 1), (2, 3)]):
-    homology.plot_matrix(simplified.tables, u, v, ax=ax)
+    viz.plot_homology_matrix(simplified, u, v, ax=ax)
 plt.show()
 ```
 
@@ -188,7 +188,7 @@ older copies, back to the single base:
 ```{code-cell}
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 for ax, mode in zip(axes, ["closest_homologues", "all"]):
-    homology.plot(simplified.tables, 0, 0, mode=mode, ax=ax)
+    viz.plot_homology(simplified, 0, 0, mode=mode, ax=ax)
     ax.set_title(mode)
 plt.show()
 ```
@@ -251,7 +251,7 @@ replacing each other, so the homology between two genomes is broken up much as b
 simplified_selected = selected.simplify()
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 for ax, (u, v) in zip(axes, [(0, 1), (2, 3)]):
-    homology.plot(simplified_selected.tables, u, v, mode="closest_homologues", ax=ax)
+    viz.plot_homology(simplified_selected, u, v, mode="closest_homologues", ax=ax)
 plt.show()
 ```
 
@@ -299,7 +299,7 @@ recent common ancestor, it is recent, and elsewhere older:
 ```{code-cell}
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 for ax, (u, v) in zip(axes, [(0, 1), (2, 3)]):
-    homology.plot(recombinant.tables, u, v, mode="closest_homologues", ax=ax)
+    viz.plot_homology(recombinant, u, v, mode="closest_homologues", ax=ax)
 plt.show()
 ```
 

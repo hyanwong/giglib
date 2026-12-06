@@ -137,7 +137,7 @@ older ancestor `R`, and `v` also has an inversion:
 import matplotlib.pyplot as plt
 
 import giglib as gigl
-from giglib.tools import homology
+from giglib.tools import viz
 
 tables = gigl.Tables()
 R = tables.nodes.add_row(3)  # an old ancestor, 40 positions long
@@ -156,7 +156,7 @@ tables.iedges.add_row(v, P, child_left=45, child_right=50, parent_left=45, paren
 tables.sort()
 tables.validate()
 
-ax = homology.plot(tables, u, v)
+ax = viz.plot_homology(tables.copy().graph(), u, v)
 ax.set_xlabel("position in genome u")
 ax.set_ylabel("position in genome v")
 plt.show()

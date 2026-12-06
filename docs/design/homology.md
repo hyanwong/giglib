@@ -98,7 +98,7 @@ genome assemblies), used here for homology by descent rather than similarity.
 
 The clearest way to see this is a **dot plot**: plot each position of `u` against its homologous
 position in `v`. Homology appears as line segments, one for each block. The plots on this page are
-drawn by _giglib_'s own {func}`giglib.tools.homology.plot`, from small GIGs (show the code to see
+drawn by _giglib_'s own {func}`giglib.tools.viz.plot_homology`, from small GIGs (show the code to see
 how), and colour each segment of homology by its time to the most recent common ancestor (TMRCA):
 
 ```{code-cell}
@@ -107,7 +107,7 @@ how), and colour each segment of homology by its time to the most recent common 
 import matplotlib.pyplot as plt
 
 import giglib as gigl
-from giglib.tools import homology
+from giglib.tools import viz
 
 # A small GIG: an old ancestor R, with a TE at its positions 100-105, and a recent common
 # ancestor P of genomes u and v, which inherits R's positions 0-90. u has 3 extra
@@ -128,7 +128,7 @@ for child, pieces in [
 tables.sort()
 tables.validate()
 
-ax = homology.plot(tables, u, v)
+ax = viz.plot_homology(tables.copy().graph(), u, v)
 ax.annotate("TE in v", (10, 13), xytext=(22, 6), arrowprops={"arrowstyle": "->"})
 ax.annotate("extra repeats in u", (31.5, 37), xytext=(36, 26), arrowprops={"arrowstyle": "->"})
 ax.annotate("extra repeats in v", (55, 58.5), xytext=(58, 48), arrowprops={"arrowstyle": "->"})
@@ -237,7 +237,7 @@ for child, pieces in [
 tables.sort()
 tables.validate()
 
-ax = homology.plot(tables, u, v)
+ax = viz.plot_homology(tables.copy().graph(), u, v)
 for x in (30, 40, 50, 60):
     ax.axvline(x, color="0.85", lw=0.5, zorder=0)
 for y in (30, 40, 50):
@@ -273,7 +273,7 @@ pairings of copies for allelic crossovers, and at what rate to allow unequal one
 
 A dot plot draws a line for each homologous segment. The same
 homology can also be drawn as a matrix, with a cell for each pair of positions, coloured by the time
-of their most recent common ancestor ({func}`giglib.tools.homology.plot_matrix`), so it shows the
+of their most recent common ancestor ({func}`giglib.tools.viz.plot_homology_matrix`), so it shows the
 *degree* of homology of every position with every other. Where few pairs of positions are
 homologous, as in the example above, this looks just like the dot plot. It comes into its own where
 most pairs are homologous at some level, when a dot plot is cluttered with overlapping lines. In
@@ -290,8 +290,8 @@ from giglib.tools.simulation.single_origin import sim_single_origin
 grown = sim_single_origin(10, 300, duplication_rate=0.05, deletion_rate=0.02, mean_length=6, random_seed=3)
 grown = grown.simplify()  # the samples (the last generation) are nodes 0 to 9
 fig, axes = plt.subplots(1, 2, figsize=(11, 5))
-homology.plot_matrix(grown.tables, 0, 1, ax=axes[0])
-homology.plot(grown.tables, 0, 1, mode="all", ax=axes[1])
+viz.plot_homology_matrix(grown, 0, 1, ax=axes[0])
+viz.plot_homology(grown, 0, 1, mode="all", ax=axes[1])
 axes[0].set_title("as a matrix")
 axes[1].set_title("as a dot plot")
 plt.show()

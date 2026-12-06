@@ -19,7 +19,11 @@ The tools are:
   sequences with insertions and deletions, whose coordinates are those of a multiple
   sequence alignment.
 - {ref}`sec_tools_homology` (`giglib.tools.homology`): finding the homology between two
-  genomes, joining it into chains, and plotting it.
+  genomes, and joining it into chains.
+- {ref}`sec_tools_features` (`giglib.tools.features`): features of a genome found from its
+  homology with others, e.g. an inversion, indels, or which founder each part descends from.
+- {ref}`sec_tools_viz` (`giglib.tools.viz`): plots of genomes (genome maps) and of the
+  homology between them.
 - {ref}`sec_tools_recombination` (`giglib.tools.recombination`): rules for placing crossovers
   between two genomes using their homology, shared by the simulators.
 - {ref}`sec_tools_simulation` (`giglib.tools.simulation`): simple simulators that record

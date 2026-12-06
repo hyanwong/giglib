@@ -1,11 +1,16 @@
 """
-Genome maps: drawing a genome as a bar, with its features (what is annotated on it, e.g. its
-microsatellites and centromere) at their positions along it (see the visualisation design note).
+Plots of genomes and their homology (see the visualisation design note): genome maps of one
+genome or several (:func:`plot_genome`, :func:`plot_genomes`), and the homology between two
+genomes, as a dot plot or a matrix (:func:`plot_homology`, :func:`plot_homology_matrix`).
 
-The features of a genome are given as a mapping from each kind of feature (e.g.
-``"microsatellite"``) to its intervals in that genome, as a pair of arrays: their starts and their
-ends. :func:`features` gives these for a genome of a simulation with microsatellites (from its
-:class:`~giglib.tools.simulation.microsatellites_forward.Loci`).
+On a genome map, a genome is a bar, with its *features* (what is annotated on it, e.g. its
+microsatellites and centromere) at their positions along it, given as a mapping from each kind of
+feature (e.g. ``"microsatellite"``) to its intervals in that genome: a pair of arrays, of their
+starts and ends. :func:`loci_features` gives these for a simulation with microsatellites, and
+:mod:`giglib.tools.features` gives features found from homology. Repeat arrays are drawn in
+greys, so that colours can be kept for other things.
+
+These need matplotlib, which is not a requirement of giglib itself.
 """
 
 import itertools
@@ -35,7 +40,7 @@ def unit_shade(unit_length):
     return str(round(max(0.35, 0.75 - 0.08 * (unit_length - 1)), 2))
 
 
-def features(loci, u):
+def loci_features(loci, u):
     """
     The features of genome ``u`` of a
     :class:`~giglib.tools.simulation.microsatellites_forward.Loci`: its microsatellites,
@@ -67,7 +72,7 @@ def features(loci, u):
 
 def founder_colours(founders):
     """
-    Colours for painting genomes by founder (see :func:`painted`): one for each founder,
+    Colours for painting genomes by founder (see :func:`~giglib.tools.features.painted`): one for each founder,
     from matplotlib's default palette (``tab10``) without its grey (which is kept for
     repeat arrays), so nine distinct colours, repeating after nine founders. Give it only
     the founders from which the genomes drawn descend (e.g. those in their paintings), as
@@ -83,115 +88,36 @@ def founder_colours(founders):
     return {int(f): palette[i % len(palette)] for i, f in enumerate(founders)}
 
 
-def homologous_intervals(gig, u, other, left, right, *, chromosome=0, other_chromosome=0, mode="first_mrca"):
+def direction_handles(forwards="forwards", backwards="reversed", colour="0.1"):
     """
-    The intervals of genome ``u`` that are homologous to the positions from ``left`` to
-    ``right`` of another genome, ``other``, as features for :func:`plot_genome`, each running
-    from the end homologous to ``left`` to the end homologous to ``right``: so an interval that
-    is reversed relative to ``other`` (e.g. through an inversion) runs backwards, its end
-    before its start. E.g. with an ancestor as ``other``, this finds the same region in each
-    of its descendants, and its direction there.
+    Legend entries for the chevrons that show the direction of features (see
+    :func:`plot_genome`): thin for forwards, bold for reversed, as in the plot. Draw them with
+    ``numpoints`` of 3 or more in the legend, to show a row of chevrons, e.g.
+    ``ax.legend(handles=direction_handles(), numpoints=4)``.
 
-    :param giglib.Graph gig: The GIG
-    :param int u: The genome whose intervals these are (in its coordinates)
-    :param int other: The genome whose positions they are homologous to
-    :param int left: The first position of ``other``
-    :param int right: The position of ``other`` after the last
-    :param int chromosome: The chromosome of ``u`` (default 0)
-    :param int other_chromosome: The chromosome of ``other`` (default 0)
-    :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
-        ``"first_mrca"``)
-    :return: The starts and ends of the intervals, as arrays
-    :rtype: tuple
+    :param str forwards: The label for forwards (default ``"forwards"``)
+    :param str backwards: The label for reversed (default ``"reversed"``)
+    :param colour: The colour of the chevrons (default: dark grey, as for features drawn only as
+        chevrons)
+    :return: The two legend entries, forwards then reversed
+    :rtype: list
     """
-    if u == other and chromosome == other_chromosome:
-        # Each position is homologous to itself (find_homology leaves out this trivial homology)
-        lo, hi = max(left, 0), min(right, gig.sequence_length(u, chromosome=chromosome))
-        return _as_arrays([(lo, hi)] if lo < hi else [])
-    starts, ends = [], []
-    for h in gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome):
-        # The part of h in [left, right) of other, mapped back to u
-        lo, hi = max(left, min(h.v.left, h.v.right)), min(right, max(h.v.left, h.v.right))
-        if lo >= hi:
-            continue
-        a, b = sorted(h.map.inverse().interval(lo, hi))
-        starts.append(b if h.is_reversed else a)
-        ends.append(a if h.is_reversed else b)
-    return np.array(starts, dtype=np.int64), np.array(ends, dtype=np.int64)
+    from matplotlib.lines import Line2D
 
-
-def compared_with(gig, u, other, *, chromosome=0, other_chromosome=0, mode="first_mrca"):
-    """
-    Features of genome ``u`` found from its homology with another genome, ``other``: where
-    that homology is reversed (``"reversed"``, e.g. an inversion), and where ``u`` has none
-    (``"unmatched"``, e.g. an insertion in ``u``, or a deletion in ``other``, since their
-    common ancestor). Any genome can be ``other``: an ancestor of ``u`` (e.g. a founder, or
-    the founders' common ancestor), or another sample, so no reference is needed. The
-    homology is found with :meth:`~giglib.Graph.find_homology`.
-
-    :param giglib.Graph gig: The GIG
-    :param int u: The genome whose features these are (they are in its coordinates)
-    :param int other: The genome it is compared with
-    :param int chromosome: The chromosome of ``u`` (default 0)
-    :param int other_chromosome: The chromosome of ``other`` (default 0)
-    :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
-        ``"first_mrca"``, which is enough without duplications)
-    :return: A dict mapping ``"reversed"`` and ``"unmatched"`` to the starts and ends of
-        their intervals in ``u``, as arrays (as for :func:`plot_genome`)
-    :rtype: dict
-    """
-    if u == other and chromosome == other_chromosome:
-        # Every position matches itself (find_homology leaves out this trivial homology)
-        return {"reversed": _as_arrays([]), "unmatched": _as_arrays([])}
-    homology = gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome)
-    matched = intervals.normalise([(h.u.left, h.u.right) for h in homology])
-    reversed_ = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.is_reversed])
-    unmatched = intervals.subtract([(0, gig.sequence_length(u, chromosome=chromosome))], matched)
-    return {"reversed": _as_arrays(reversed_), "unmatched": _as_arrays(unmatched)}
-
-
-def _as_arrays(pieces):
-    # The starts and ends of a list of (left, right) intervals, as arrays
-    return (
-        np.array([left for left, _ in pieces], dtype=np.int64),
-        np.array([right for _, right in pieces], dtype=np.int64),
-    )
-
-
-def painted(gig, u, founders, *, chromosome=0, mode="first_mrca"):
-    """
-    Paint genome ``u`` by its ancestry: for each of the ``founders`` (e.g. the genomes of
-    the first generation of a simulation), the parts of ``u`` that descend from it. These
-    are where the most recent common ancestor of ``u`` and the founder is the founder
-    itself (found with :meth:`~giglib.Graph.find_homology`, which only traces back to the
-    oldest founder). A genome with no recombination descends from one founder; each
-    crossover in its ancestry can add a junction between the parts of two founders.
-
-    :param giglib.Graph gig: The GIG
-    :param int u: The genome to paint (its features are in its coordinates)
-    :param list founders: The node IDs of the founders
-    :param int chromosome: The chromosome of ``u`` (default 0)
-    :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
-        ``"first_mrca"``)
-    :return: A dict mapping each founder (its node ID) from which ``u`` descends to the
-        starts and ends of the parts of ``u`` that descend from it, as arrays (as for
-        :func:`plot_genome`)
-    :rtype: dict
-    """
-    founders = [int(f) for f in founders]
-    oldest = max(gig.nodes[f].time for f in founders) if founders else None
-    result = {}
-    for f in founders:
-        if f == u:
-            # A founder descends from itself, all of it (find_homology leaves out this
-            # trivial homology)
-            parts = [(0, gig.sequence_length(u, chromosome=chromosome))]
-        else:
-            homology = gig.find_homology(u, f, mode=mode, u_chromosome=chromosome, time_cutoff=oldest)
-            parts = intervals.normalise([(h.u.left, h.u.right) for h in homology if h.mrca == f])
-        if parts:
-            result[f] = _as_arrays(parts)
-    return result
+    return [
+        Line2D(
+            [],
+            [],
+            linestyle="none",
+            marker=_chevron(direction),
+            markerfacecolor="none",
+            markeredgecolor=colour,
+            markeredgewidth=width,
+            markersize=6,
+            label=label,
+        )
+        for direction, width, label in [(1, 0.8, forwards), (-1, 2, backwards)]
+    ]
 
 
 def plot_genome(
@@ -212,9 +138,9 @@ def plot_genome(
     :param dict features: A mapping from each kind of feature (a name, used in the legend)
         to the starts and ends of its intervals, as a pair of sequences, optionally with a
         colour for the kind as a third item; or to a dict of such kinds, which form a group,
-        listed under its name in the legend (e.g. from :func:`features`, whose
+        listed under its name in the legend (e.g. from :func:`loci_features`, whose
         microsatellites are a group, of a kind for each length of repeat unit). An interval
-        whose end is before its start is reversed (e.g. from :func:`homologous_intervals`),
+        whose end is before its start is reversed (e.g. from :func:`~giglib.tools.features.homologous_intervals`),
         and the intervals of a kind with a reversed interval are drawn with chevrons showing
         their direction (only the chevrons, over other features, if its colour is ``"none"``)
     :param int left: The leftmost position shown (default 0)
@@ -285,7 +211,7 @@ def plot_genomes(
     end of the other, so where their homology is reversed (e.g. an inversion that one has and
     the other doesn't), the band crosses over. Where a band joins features of the same kind in
     both genomes, it is drawn in a light shade of their colour (e.g. the same region, found
-    with :func:`homologous_intervals`), and elsewhere in light grey. Where a genome has no
+    with :func:`~giglib.tools.features.homologous_intervals`), and elsewhere in light grey. Where a genome has no
     homology with the next (e.g. an insertion), there is no band.
 
     This needs matplotlib, which is not a requirement of giglib itself.
@@ -414,6 +340,8 @@ def _lighter(colour):
 
 
 # Chevrons, as open paths (so their lines can be thin or bold), pointing right and left
+
+
 def _chevron(direction):
     from matplotlib.path import Path
 
@@ -448,7 +376,8 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
         if name == "centromere"
         for interval in _sorted_intervals(starts, ends)
     ]
-    bar = intervals.subtract([(0, length)], intervals.normalise(centromere))
+    centromere = intervals.normalise(centromere)
+    bar = intervals.subtract([(0, length)], centromere)
     ax.broken_barh([(a, b - a) for a, b in bar], (base, height), facecolors="white", edgecolors="0.3", linewidth=0.8)
     handles = []  # for the legend
     listed_groups = set()
@@ -460,8 +389,15 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
         label = str(name) if group is None else f"   {name}"
         edge = "black" if name in outline or group in outline else colour
         if isinstance(colour, str) and colour == "none" and name in oriented:
-            # (drawn only as chevrons, so shown as a chevron)
-            chevron = dict(marker=_chevron(1), markerfacecolor="none", markeredgecolor="0.1")
+            # (drawn only as chevrons, so shown as a chevron: reversed, and bold, if all its
+            # intervals are reversed, as in the plot)
+            backwards = bool(np.all(ends < starts))
+            chevron = dict(
+                marker=_chevron(-1 if backwards else 1),
+                markerfacecolor="none",
+                markeredgecolor="0.1",
+                markeredgewidth=2 if backwards else 0.8,
+            )
             handles.append(Line2D([], [], linestyle="none", **chevron, label=label))
         elif name in marks or group in marks:
             handles.append(_Mark(colour, label))  # (a mark across a piece of genome, as in the plot)
@@ -478,10 +414,14 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
             band = (base - 0.3 * height, 1.6 * height)  # (extending above and below the bar)
         else:
             band = (base, height)
-        lefts, rights = np.minimum(starts, ends), np.maximum(starts, ends)
+        # (each interval drawn separately, even where they touch, e.g. tandem copies)
+        pieces = sorted(zip(np.minimum(starts, ends).tolist(), np.maximum(starts, ends).tolist()))
+        if name != "centromere" and name not in marks and group not in marks:
+            # (filled across the bar, so cut at the centromere, as the bar is)
+            pieces = intervals.subtract(pieces, centromere)
         unfilled = isinstance(colour, str) and colour == "none"  # (only its chevrons are drawn)
         ax.broken_barh(
-            list(zip(lefts.tolist(), (rights - lefts).tolist())),
+            [(left, right - left) for left, right in pieces],
             band,
             facecolors=colour,
             edgecolors=edge,
@@ -543,7 +483,7 @@ def _draw_mark(legend, handle, xdescent, ydescent, width, height, fontsize, tran
         (left, bottom + 0.25 * height), width, 0.5 * height, facecolor="white", edgecolor="0.3", linewidth=0.8
     )
     middle = left + width / 2
-    mark = Line2D([middle, middle], [bottom - 0.1 * height, bottom + 1.1 * height], color=handle.colour, linewidth=2)
+    mark = Line2D([middle, middle], [bottom - 0.1 * height, bottom + 1.1 * height], color=handle.colour, linewidth=1)
     bar.set_transform(transform)
     mark.set_transform(transform)
     return [bar, mark]
@@ -558,3 +498,133 @@ def _handler_map():
             return _draw_mark(legend, handle, xdescent, ydescent, width, height, fontsize, transform)
 
     return {_Mark: MarkHandler()}
+
+
+def plot_homology(
+    gig, u, v, *, mode="all", u_chromosome=0, v_chromosome=0, time_cutoff=None, ax=None, cmap="viridis", linewidth=3
+):
+    """
+    Plot the homology between a chromosome of genome ``u`` and a chromosome of genome
+    ``v`` as a dot plot: each homologous segment is a line from its start to its end, at
+    its position in ``u`` (horizontally) and in ``v`` (vertically), coloured by its time to
+    the most recent common ancestor (TMRCA). By default, all the homology is shown (found
+    with :meth:`~giglib.Graph.find_homology`, with ``mode="all"``), including that older
+    than a more recent common ancestor of other positions. If everything is ultimately
+    homologous (e.g. descends from a single ancestral position), that can be too much, and
+    ``mode="closest_homologues"`` shows only the closest homology of each position.
+    Allelic homology is a diagonal line, with a
+    recent TMRCA; copies (e.g. of a TE, or of a copy-number variant) are lines off the
+    diagonal, coloured by the age of the duplication; and reversed homology (e.g. an
+    inversion) runs from top left to bottom right. With the default colour map, recent
+    homology is dark blue and older homology lighter, up to yellow; places with no
+    homology are left white, as if their TMRCA were infinite. If ``u`` and ``v`` are the same
+    genome, the plot shows its paralogous homology (e.g. between the copies of a duplicated
+    region), symmetric about the diagonal, which is each position's homology with itself.
+    See :ref:`sec_design_homology`.
+
+    This needs matplotlib, which is not a requirement of giglib itself.
+
+    :param giglib.Graph gig: The GIG
+    :param int u: The first genome (node ID)
+    :param int v: The second genome (node ID)
+    :param str mode: Which homology to show: the ``mode`` of
+        :meth:`~giglib.Graph.find_homology` (default ``"all"``)
+    :param int u_chromosome: The chromosome of ``u`` (default 0)
+    :param int v_chromosome: The chromosome of ``v`` (default 0)
+    :param float time_cutoff: If given, only show homology with a TMRCA at most this old
+        (when everything is ultimately homologous, this hides ancient homology, and limits
+        the work done)
+    :param ax: The matplotlib axes to draw on (default: a new figure)
+    :param str cmap: The matplotlib colour map for the TMRCA (default ``"viridis"``, so
+        that more recent homology is darker)
+    :param float linewidth: The width of the lines
+    :return: The axes
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+
+    homology = gig.find_homology(
+        u, v, mode=mode, u_chromosome=u_chromosome, v_chromosome=v_chromosome, time_cutoff=time_cutoff
+    )
+    node_times = gig.tables.nodes.time
+    # Draw older homology first, so that more recent homology is drawn on top of it
+    homology.sort(key=lambda h: -node_times[h.mrca])
+    lines = [[(h.u.left, h.v.left), (h.u.right, h.v.right)] for h in homology]
+    times = [node_times[h.mrca] for h in homology]
+    if u == v and u_chromosome == v_chromosome and (time_cutoff is None or node_times[u] <= time_cutoff):
+        # A genome against itself: each position is trivially homologous to itself (with
+        # the genome as the MRCA), which find_homology leaves out, so add the diagonal
+        length = gig.sequence_length(u, chromosome=u_chromosome)
+        lines.append([(0, 0), (length, length)])
+        times.append(node_times[u])
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 6))
+    collection = LineCollection(lines, array=np.array(times), cmap=cmap, linewidths=linewidth)
+    ax.add_collection(collection)
+    # The axes cover every plotted end (in v, both ends, as a segment may be reversed), and
+    # the known length of each genome
+    u_ends = [x for h in homology for x in (h.u.left, h.u.right)]
+    v_ends = [y for h in homology for y in (h.v.left, h.v.right)]
+    ax.set_xlim(0, max([*u_ends, gig.sequence_length(u, chromosome=u_chromosome)]) or 1)
+    ax.set_ylim(0, max([*v_ends, gig.sequence_length(v, chromosome=v_chromosome)]) or 1)
+    ax.set_aspect("equal")
+    ax.set_xlabel(f"position in genome {u}")
+    ax.set_ylabel(f"position in genome {v}")
+    ax.figure.colorbar(collection, ax=ax, label="TMRCA", shrink=0.8)
+    return ax
+
+
+def plot_homology_matrix(
+    gig, u, v, *, mode="all", u_chromosome=0, v_chromosome=0, time_cutoff=None, ax=None, cmap="viridis"
+):
+    """
+    Plot the homology between a chromosome of genome ``u`` and a chromosome of genome ``v``
+    as a matrix, with a cell for each pair of positions (``u`` horizontally, ``v``
+    vertically), coloured by the time to the most recent common ancestor (TMRCA) of the
+    pair, and left white if they aren't homologous. Unlike :func:`plot_homology`, which draws a line
+    for each homologous segment, this shows every pair of positions, so homology at
+    different levels shows as nested blocks: e.g. recent allelic homology along the
+    diagonal, within blocks of older homology between copies made in earlier ancestors.
+    This is clearest when much of the homology is shared through old copies (e.g. when
+    everything descends from a single ancestral position), so by default all the homology
+    is shown (``mode="all"``). If ``u`` and ``v`` are the same genome, the diagonal is each
+    position's homology with itself, as in :func:`plot_homology`. A matrix has a cell for every pair
+    of positions, so this is only practical for genomes of up to a few thousand positions.
+
+    This needs matplotlib, which is not a requirement of giglib itself.
+
+    :param giglib.Graph gig: The GIG
+    :param int u: The first genome (node ID)
+    :param int v: The second genome (node ID)
+    :param str mode: Which homology to show: the ``mode`` of
+        :meth:`~giglib.Graph.find_homology` (default ``"all"``)
+    :param int u_chromosome: The chromosome of ``u`` (default 0)
+    :param int v_chromosome: The chromosome of ``v`` (default 0)
+    :param float time_cutoff: If given, only show homology with a TMRCA at most this old
+    :param ax: The matplotlib axes to draw on (default: a new figure)
+    :param str cmap: The matplotlib colour map for the TMRCA (default ``"viridis"``, so
+        that more recent homology is darker)
+    :return: The axes
+    """
+    import matplotlib.pyplot as plt
+
+    homology = gig.find_homology(
+        u, v, mode=mode, u_chromosome=u_chromosome, v_chromosome=v_chromosome, time_cutoff=time_cutoff
+    )
+    node_times = gig.tables.nodes.time
+    v_length = gig.sequence_length(v, chromosome=v_chromosome)
+    tmrca = np.full((v_length, gig.sequence_length(u, chromosome=u_chromosome)), np.nan)
+    for h in homology:
+        for x in range(h.u.left, h.u.right):
+            y = h.map.position(x)
+            tmrca[y, x] = np.fmin(tmrca[y, x], node_times[h.mrca])  # the most recent, if reported twice
+    if u == v and u_chromosome == v_chromosome and (time_cutoff is None or node_times[u] <= time_cutoff):
+        # Each position's trivial homology with itself, which find_homology leaves out
+        np.fill_diagonal(tmrca, node_times[u])
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 6))
+    image = ax.imshow(tmrca, origin="lower", cmap=cmap, interpolation="nearest")
+    ax.set_xlabel(f"position in genome {u}")
+    ax.set_ylabel(f"position in genome {v}")
+    ax.figure.colorbar(image, ax=ax, label="TMRCA", shrink=0.8)
+    return ax
