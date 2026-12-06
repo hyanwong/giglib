@@ -125,7 +125,7 @@ def plot_genome(
 ):
     """
     Draw a genome as a bar of its length, with its features as blocks at their positions:
-    e.g. ``plot_genome(gig.sequence_length(u), features(sim.loci, u))``. Each kind of
+    e.g. ``plot_genome(gig.sequence_length(u), loci_features(sim.loci, u))``. Each kind of
     feature is drawn in one colour, as bands across the bar, with an outline, so that
     features too short to show at the scale of the plot are still drawn, as lines of the
     same width (so their lengths only show when zoomed in). All the features are drawn, and
