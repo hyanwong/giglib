@@ -2,7 +2,7 @@
 
 # Visualising genome structure
 
-**Status: Proposed; view 1 implemented** ({ref}`sec_tools_genome_map`). How to draw the structure of genomes (chromosome ends, centromere,
+**Status: Proposed; views 1 and 2 implemented** ({ref}`sec_tools_genome_map`). How to draw the structure of genomes (chromosome ends, centromere,
 microsatellites, and later transposable elements and exons) for one genome, for a few genomes
 side by side, and as a summary of many genomes, without a reference. Related: {issue}`78` (ideas
 for visualisation tools), {ref}`sec_design_annotations` (where the features come from),
@@ -36,7 +36,7 @@ map*. The features are drawn as follows:
 | Feature | Drawn as | From |
 |---|---|---|
 | Chromosome ends (telomeres) | the ends of the bar | the genome's length; if telomeres are modelled as terminal repeat arrays, as below |
-| Centromere | a constriction, or a dark block, of its length | `Loci.centromere` |
+| Centromere | a dark band narrower than the bar (a constriction), of its length | `Loci.centromere` |
 | Microsatellites (and other repeat arrays) | ticks, of width proportional to their length | `Loci` |
 | Transposable elements, exons (later) | blocks, coloured by kind | per-genome intervals (see {ref}`sec_design_annotations`) |
 
@@ -61,6 +61,13 @@ The features alone link the rows cheaply. Optionally, the homology between adjac
 drawn too, as bands for its blocks (found with {meth}`~giglib.Tables.find_homology`, one call per
 pair of adjacent rows), which would show the indels and rearrangements between the features: a
 dot plot ({func}`giglib.tools.homology.plot`) unrolled into a line, for several genomes at once.
+
+Implemented with the homology bands, as {func}`giglib.tools.genome_map.plot_genomes`: a band
+whose homology is reversed crosses over, so an inversion shows as a twist. Features can also
+have a direction (an interval whose end is before its start is reversed, drawn with chevrons),
+e.g. the region homologous to part of an ancestor
+({func}`~giglib.tools.genome_map.homologous_intervals`). The rows are aligned at their left
+ends, so far.
 
 ## View 3: a consensus of many genomes
 

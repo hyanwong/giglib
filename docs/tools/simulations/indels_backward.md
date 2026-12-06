@@ -40,6 +40,31 @@ gig = indels.from_tree_sequence(ts)
 print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_nodes().ids}))
 ```
 
+Drawing each genome's material that one of them (the first) doesn't have, found from their
+homology with {func}`~giglib.tools.genome_map.compared_with`, on
+{ref}`genome maps <sec_tools_genome_map>`, shows where the indels are: insertions in a genome,
+or deletions in the first, since their common ancestor. (A deletion in a genome, or an insertion
+in the first, is a point in the genome's coordinates, so isn't drawn.)
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+from giglib.tools import genome_map
+
+first, *others = gig.sample_nodes().ids[:6]
+right = max(gig.sequence_length(u) for u in others)  # (the same scale for all)
+fig, axes = plt.subplots(len(others), 1, figsize=(8, 3), sharex=True)
+for i, (u, ax) in enumerate(zip(others, axes)):
+    kind = f"not in genome {first}"
+    features = {kind: genome_map.compared_with(gig, u, first)["unmatched"]}
+    last = i == len(others) - 1
+    # (drawn as marks, extending above and below the bar, as most are narrower than a pixel)
+    genome_map.plot_genome(
+        gig.sequence_length(u), features, right=right, ax=ax, marks={kind}, legend=i == 0, xaxis=last
+    )
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+```
+
 Indels can be added to a tree sequence with microsatellites (from
 {func}`~giglib.tools.simulation.microsatellites_backward.microsatellites_tree_sequence`): they
 avoid its existing sites, so the result can be converted with the `microsatellites` option, or
