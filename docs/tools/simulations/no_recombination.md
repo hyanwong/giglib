@@ -43,19 +43,20 @@ root, and as there is no recombination within a chromosome, each chromosome only
 from IPython.display import SVG, display
 from matplotlib.colors import to_hex
 
-from giglib.tools import genome_map
+from giglib.tools import viz
+from giglib.tools.features import painted
 
 last_generation = gig.sample_nodes(time=0).ids
 founders = [u.id for u in gig.nodes if u.time == 5]  # the first generation
 # Paint each chromosome of each genome by founder (drawn below), and give colours to the
 # founders from which any of them descends (not all founders do)
 paintings = {
-    (u, chromosome): genome_map.painted(gig, u, founders, chromosome=chromosome)
+    (u, chromosome): painted(gig, u, founders, chromosome=chromosome)
     for u in last_generation
     for chromosome in (0, 1)
 }
 ancestral = sorted({f for painting in paintings.values() for f in painting})
-colours = genome_map.founder_colours(ancestral)
+colours = viz.founder_colours(ancestral)
 drawings = []  # for each chromosome, its simplified tree sequence and how to draw it
 for chromosome, ts in enumerate(gig.to_tree_sequences()):
     ts, node_map = ts.simplify(last_generation, keep_input_roots=True, map_nodes=True)
@@ -83,8 +84,8 @@ display(SVG(svg + "".join(trees) + "</svg>"))
 ```
 
 Painting the genomes of the last generation by the founder that each part descends from
-({func}`~giglib.tools.genome_map.painted`), in the founders' colours, on {ref}`genome maps
-<sec_tools_genome_map>`, shows the same: each chromosome descends whole from a single founder
+({func}`~giglib.tools.features.painted`), in the founders' colours, on {ref}`genome maps
+<sec_tools_viz>`, shows the same: each chromosome descends whole from a single founder
 (the root of its tree), and the two chromosomes of a genome can descend from different founders,
 as each is inherited separately:
 
@@ -98,7 +99,7 @@ for u, row in zip(last_generation, axes):
     for chromosome, ax in enumerate(row):
         length = gig.sequence_length(u, chromosome=chromosome)
         last = u == last_generation[-1]
-        genome_map.plot_genome(length, paintings[u, chromosome], ax=ax, colours=colours, legend=False, xaxis=last)
+        viz.plot_genome(length, paintings[u, chromosome], ax=ax, colours=colours, legend=False, xaxis=last)
     row[0].set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
 axes[0, 0].set_title("Chromosome 0")
 axes[0, 1].set_title("Chromosome 1")

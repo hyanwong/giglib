@@ -19,7 +19,7 @@ homology index), {issue}`294` (realistic, chromosome-scale simulations),
   it) of `u`?", e.g. to place a crossover. But {meth}`~giglib.Tables.find_homology` traces the
   whole of `v`, as which of its positions are homologous to `x` isn't known in advance, so its cost
   grows with the length of `v` (and the depth of the graph), however small the question.
-- **Allelic homology is easy to see:** in a dot plot (see {func}`~giglib.tools.homology.plot`) it is
+- **Allelic homology is easy to see:** in a dot plot (see {func}`~giglib.tools.viz.plot_homology`) it is
   a line near the diagonal, continuous except at indels and rearrangements. So where to look in `v`
   can usually be guessed, and the guess checked and corrected, locally.
 - **A single position is cheap to trace up,** as each position has one parent: its lineage is a

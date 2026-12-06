@@ -163,7 +163,7 @@ long, the window only needs to cover `L` of its positions in blocks, plus its ga
 ### Illustrations
 
 The figures below are dot plots of the closest homology between two small genomes `u` and `v`
-(drawn with {func}`giglib.tools.homology.plot`), with `L = 30` and `g = 8`. Each line is a block,
+(drawn with {func}`giglib.tools.viz.plot_homology`), with `L = 30` and `g = 8`. Each line is a block,
 coloured by its TMRCA (dark for recent, yellow for old). The dotted line is the break `b`, and the
 grey band is the window traced: a window of `u`, but the whole of `v`, as all of `v` has to be
 traced to find the window's homologues (see {ref}`sec_design_recombination_sampling_cost`). A green circle marks an allowed crossover, at `b` in `u` and
@@ -176,7 +176,7 @@ ancestor `P`, and some of their material from an older ancestor `R` (show the co
 import matplotlib.pyplot as plt
 
 import giglib as gigl
-from giglib.tools import homology
+from giglib.tools import viz
 
 L, g = 30, 8
 
@@ -210,7 +210,7 @@ def show(ax, tables, u, v, b, windows, allowed=(), rejected=(), title=""):
     # A dot plot of the closest homology, with the break b, the windows (each a tuple of
     # half-width, shading and label), and the allowed and rejected crossovers (their
     # positions in v)
-    homology.plot(tables, u, v, mode="closest_homologues", ax=ax)
+    viz.plot_homology(tables.copy().graph(), u, v, mode="closest_homologues", ax=ax)
     ax.figure.axes[-1].remove()  # the colour bar
     for w, alpha, label in windows:
         ax.axvspan(max(b - w, 0), b + w, color="grey", alpha=alpha, lw=0)

@@ -189,27 +189,6 @@ class TestFindAllHomology:
         found = tables.find_homology(2, 3, mode="all", time_cutoff=5)
         assert {h.mrca for h in found} == {1}
 
-    def test_plot_genome_against_itself(self):
-        # Genome 2 has three copies of B (made in nodes 1 and 2), whose homology is
-        # symmetric about the diagonal (each position's homology with itself, at time 0)
-        ax = homology.plot(cnv_tables(), 2, 2)
-        (collection,) = ax.collections
-        segments = [tuple(map(tuple, s)) for s in collection.get_segments()]
-        assert ((0, 0), (100, 100)) in segments
-        assert {((y0, x0), (y1, x1)) for (x0, y0), (x1, y1) in segments} == set(segments)
-
-    def test_plot_shows_old_homology(self):
-        ax = homology.plot(cnv_tables(), 2, 3)
-        (collection,) = ax.collections
-        assert set(collection.get_array()) == {1, 10}
-
-    def test_plot_closest_homologues(self):
-        # Each copy's closest homologue is through the recent common ancestor (time 1), so
-        # the older homology between the copies (time 10) isn't shown
-        ax = homology.plot(cnv_tables(), 2, 3, mode="closest_homologues")
-        (collection,) = ax.collections
-        assert set(collection.get_array()) == {1}
-
 
 class TestRandomHomologousPositions:
     def test_both_positions_chosen(self):
@@ -270,73 +249,6 @@ class TestRandomHomologousPositions:
         assert offsets == {0, 10}
 
 
-class TestPlot:
-    @staticmethod
-    def recent_and_old_tables():
-        # u (node 2) has a copy of a segment from an older ancestor (node 0), and otherwise
-        # inherits from a recent one (node 1), as does v (node 3)
-        tables = gigl.Tables()
-        tables.nodes.add_row(10)
-        tables.nodes.add_row(1)
-        tables.nodes.add_row(0)
-        tables.nodes.add_row(0)
-        tables.iedges.add_row(1, 0, child_right=20)
-        tables.iedges.add_row(2, 1, child_right=20)
-        tables.iedges.add_row(2, 0, child_left=20, child_right=25, parent_left=30, parent_right=35)
-        tables.iedges.add_row(3, 1, child_right=20)
-        tables.iedges.add_row(3, 0, child_left=20, child_right=25, parent_left=30, parent_right=35)
-        tables.sort()
-        tables.validate()
-        return tables
-
-    def test_segments_coloured_by_tmrca(self):
-        ax = homology.plot(self.recent_and_old_tables(), 2, 3)
-        (collection,) = ax.collections
-        lines = sorted((tuple(map(tuple, seg)), t) for seg, t in zip(collection.get_segments(), collection.get_array()))
-        assert lines == [(((0, 0), (20, 20)), 1), (((20, 20), (25, 25)), 10)]
-
-    def test_matrix_coloured_by_tmrca(self):
-        # As above: positions 0-20 are homologous through node 1 (time 1), and 20-25 through
-        # node 0 (time 10), each with the same position of the other genome; no other pairs
-        tables = self.recent_and_old_tables()
-        ax = homology.plot_matrix(tables, 2, 3)
-        matrix = ax.images[0].get_array().filled(np.nan)
-        assert matrix.shape == (25, 25)
-        assert [matrix[x, x] for x in (0, 19, 20, 24)] == [1, 1, 10, 10]
-        assert np.isnan(matrix).sum() == 25 * 25 - 25
-
-    def test_matrix_genome_against_itself(self):
-        # Each position's homology with itself (at the genome's time) on the diagonal, and
-        # the homology between copies symmetric about it
-        ax = homology.plot_matrix(cnv_tables(), 2, 2)
-        matrix = ax.images[0].get_array().filled(np.nan)
-        assert (np.diag(matrix) == 0).all()
-        assert np.array_equal(matrix, matrix.T, equal_nan=True)
-
-    @staticmethod
-    def root_with_a_child():
-        # A root (node 0, time 1), known to have 10 positions only from its child's iedge
-        tables = gigl.Tables()
-        tables.nodes.add_row(1)
-        tables.nodes.add_row(0)
-        tables.iedges.add_row(1, 0, child_right=10)
-        tables.sort()
-        tables.validate()
-        return tables
-
-    def test_diagonal_of_a_root(self):
-        ax = homology.plot(self.root_with_a_child(), 0, 0)
-        (collection,) = ax.collections
-        assert [tuple(map(tuple, seg)) for seg in collection.get_segments()] == [((0, 0), (10, 10))]
-
-    def test_diagonal_older_than_time_cutoff(self):
-        # The diagonal is the homology of each position with itself, at the time of the
-        # genome, so it isn't shown if that is older than the cutoff
-        ax = homology.plot(self.root_with_a_child(), 0, 0, time_cutoff=0.5)
-        (collection,) = ax.collections
-        assert len(collection.get_segments()) == 0
-
-
 class TestReviewCases:
     def test_inverted_segment_with_two_copies(self):
         # u inherits the root's positions 0-10 inverted, and v has two (forward) copies
@@ -369,15 +281,3 @@ class TestReviewCases:
         )
         with pytest.raises(ValueError, match="validity flags"):
             tables.find_homology(0, 1)
-
-    def test_axes_cover_a_root(self):
-        # A root (0) has no iedges above it, but the axes cover its homology with a child
-        tables = gigl.Tables()
-        tables.nodes.add_row(1)
-        tables.nodes.add_row(0)
-        tables.iedges.add_row(1, 0, child_right=100, parent_left=100, parent_right=0)
-        tables.sort()
-        tables.validate(gigl.ValidFlags.IEDGES_FOR_TRACING)  # (only these flags)
-        ax = homology.plot(tables, 0, 1)
-        assert ax.get_xlim() == (0, 100)
-        assert ax.get_ylim() == (0, 100)

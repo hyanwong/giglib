@@ -42,9 +42,9 @@ print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_node
 ```
 
 Painting some genomes of the last generation by the founder (of the first generation) that each
-part descends from ({func}`~giglib.tools.genome_map.painted`), in a different colour for each
+part descends from ({func}`~giglib.tools.features.painted`), in a different colour for each
 founder, with the microsatellites on top (in grey, outlined in black), on
-{ref}`genome maps <sec_tools_genome_map>`, shows the crossovers in their ancestry, where the
+{ref}`genome maps <sec_tools_viz>`, shows the crossovers in their ancestry, where the
 colour changes. (In a small population, one founder's genome can spread to many of the genomes
 in a region, where crossovers between them then don't change the colour.)
 
@@ -52,20 +52,21 @@ in a region, where crossovers between them then don't change the colour.)
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
 
-from giglib.tools import genome_map
+from giglib.tools import viz
+from giglib.tools.features import painted
 
 founders = [u.id for u in gig.nodes if u.time == 8]  # the first generation
 genomes = gig.sample_nodes(time=0).ids[:6]
-paintings = {u: genome_map.painted(gig, u, founders) for u in genomes}
+paintings = {u: painted(gig, u, founders) for u in genomes}
 # (colours for the founders from which any of these genomes descends: not all founders do)
 ancestral = sorted({f for painting in paintings.values() for f in painting})
-colours = genome_map.founder_colours(ancestral)
+colours = viz.founder_colours(ancestral)
 right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 3), sharex=True)
 for u, ax in zip(genomes, axes):
-    features = {**paintings[u], **genome_map.features(simulator.loci, u)}
+    features = {**paintings[u], **viz.loci_features(simulator.loci, u)}
     last = ax is axes[-1]
-    genome_map.plot_genome(
+    viz.plot_genome(
         gig.sequence_length(u),
         features,
         right=right,
@@ -81,7 +82,7 @@ handles = [Patch(color=colours[f], label=str(f)) for f in ancestral]
 fig.legend(handles=handles, title="founder ID", loc="upper left", bbox_to_anchor=(0.92, 0.95), frameon=False)
 units = sorted({int(unit) for unit in simulator.loci.unit_lengths})
 handles = [
-    Patch(facecolor=genome_map.unit_shade(unit), edgecolor="black", label=f"{unit} bp repeat") for unit in units
+    Patch(facecolor=viz.unit_shade(unit), edgecolor="black", label=f"{unit} bp repeat") for unit in units
 ]
 fig.legend(handles=handles, title="microsatellite", loc="upper left", bbox_to_anchor=(1.04, 0.95), frameon=False);
 ```
@@ -113,14 +114,15 @@ gig = simulator.run(num_diploids=5, seq_lens=[400], gens=8, random_seed=1)
 print("Centromere sizes (units):", sorted(simulator.loci[u][-1][2] for u in gig.sample_nodes().ids))
 ```
 
-Drawing some of the genomes of the last generation (with {func}`giglib.tools.genome_map.plot_genome`),
+Drawing some of the genomes of the last generation (with {func}`giglib.tools.viz.plot_genome`),
 from the one with the smallest centromere to the one with the largest, shows how their
 centromeres and microsatellites have changed size, and so their lengths:
 
 ```{code-cell}
 import matplotlib.pyplot as plt
 
-from giglib.tools import genome_map
+from giglib.tools import viz
+from giglib.tools.features import painted
 
 last_generation = gig.sample_nodes().ids
 by_centromere_size = sorted(last_generation, key=lambda u: simulator.loci[u][-1][2])
@@ -129,9 +131,9 @@ genomes = [by_centromere_size[i] for i in (0, n // 3, 2 * n // 3, n - 1)]
 right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
-    features = genome_map.features(simulator.loci, u)
+    features = viz.loci_features(simulator.loci, u)
     last = i == len(genomes) - 1
-    genome_map.plot_genome(
+    viz.plot_genome(
         gig.sequence_length(u), features, right=right, ax=ax, outline={"microsatellite"}, legend=i == 0, xaxis=last
     )
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
