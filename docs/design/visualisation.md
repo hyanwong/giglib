@@ -53,7 +53,7 @@ centromere, founders, and later TEs and CNVs) can be drawn in one figure without
 | Greys, as bands across the bar | repeat arrays: microsatellites, darker for longer repeat units (grouped by unit length in the legend) | implemented |
 | The darkest grey, as a band narrower than the bar (the bar pinched) | the centromere | implemented |
 | Marks, extending above and below the bar (black by default) | small events that must stand out however short, e.g. indels | implemented |
-| Chevrons along a feature (thin forwards, bold reversed) | direction, e.g. of an inverted region, or of a TE copy | implemented |
+| Chevrons along a feature (thin forwards, bold reversed), for a kind with a reversed interval in the plot (its intervals then all have them) | direction, e.g. of an inverted region, or of a TE copy | implemented |
 | Colours, filling the bar | similarity: which founder each part descends from (a painting), and later TE families and the copies in a CNV | paintings implemented; TEs and CNVs proposed |
 | Black outlines (optional) | picking out features drawn over a painting, e.g. microsatellites | implemented |
 | Bands between genomes (view 2) | homology, crossing over where reversed, coloured where they join features of the same kind | implemented |
