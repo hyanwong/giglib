@@ -37,8 +37,53 @@ from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_
 # repeated 5, 4 and 6 times in the founders
 loci = [(20, 2, 5), (70, 3, 4), (120, 2, 6)]
 simulator = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20)
-gig = simulator.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=1)
+gig = simulator.run(num_diploids=5, seq_lens=[200], gens=8, random_seed=3)
 print("Genome lengths:", sorted({gig.sequence_length(u) for u in gig.sample_nodes().ids}))
+```
+
+Painting some genomes of the last generation by the founder (of the first generation) that each
+part descends from ({func}`~giglib.tools.genome_map.painted`), in a different colour for each
+founder, with the microsatellites on top (in grey, outlined in black), on
+{ref}`genome maps <sec_tools_genome_map>`, shows the crossovers in their ancestry, where the
+colour changes. (In a small population, one founder's genome can spread to many of the genomes
+in a region, where crossovers between them then don't change the colour.)
+
+```{code-cell}
+import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
+
+from giglib.tools import genome_map
+
+founders = [u.id for u in gig.nodes if u.time == 8]  # the first generation
+genomes = gig.sample_nodes(time=0).ids[:6]
+paintings = {u: genome_map.painted(gig, u, founders) for u in genomes}
+# (colours for the founders from which any of these genomes descends: not all founders do)
+ancestral = sorted({f for painting in paintings.values() for f in painting})
+colours = genome_map.founder_colours(ancestral)
+right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
+fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 3), sharex=True)
+for u, ax in zip(genomes, axes):
+    features = {**paintings[u], **genome_map.features(simulator.loci, u)}
+    last = ax is axes[-1]
+    genome_map.plot_genome(
+        gig.sequence_length(u),
+        features,
+        right=right,
+        ax=ax,
+        colours=colours,
+        outline={"microsatellite"},
+        legend=False,
+        xaxis=last,
+    )
+    ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
+# Legends of the founders, and of the microsatellites (by the length of their repeat units)
+handles = [Patch(color=colours[f], label=str(f)) for f in ancestral]
+fig.legend(handles=handles, title="founder ID", loc="upper left", bbox_to_anchor=(0.92, 0.95), frameon=False)
+units = sorted({int(unit) for unit in simulator.loci.unit_lengths})
+handles = [
+    Patch(facecolor=genome_map.unit_shade(unit), edgecolor="black", label=f"{unit} bp repeat") for unit in units
+]
+fig.legend(handles=handles, title="microsatellite", loc="upper left", bbox_to_anchor=(1.04, 0.95), frameon=False);
 ```
 
 ## A centromere
@@ -85,9 +130,11 @@ right = max(gig.sequence_length(u) for u in genomes)  # (the same scale for all)
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
     features = genome_map.features(simulator.loci, u)
-    genome_map.plot_genome(gig.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
+    last = i == len(genomes) - 1
+    genome_map.plot_genome(
+        gig.sequence_length(u), features, right=right, ax=ax, outline={"microsatellite"}, legend=i == 0, xaxis=last
+    )
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
-    ax.label_outer()
 ```
 
 A population with realistic variation at its microsatellites, simulated backward in time with

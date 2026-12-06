@@ -82,9 +82,11 @@ right = max(continued.sequence_length(u) for u in genomes)  # (the same scale fo
 fig, axes = plt.subplots(len(genomes), 1, figsize=(8, 2.5), sharex=True)
 for i, (u, ax) in enumerate(zip(genomes, axes)):
     features = genome_map.features(forward.loci, u)
-    genome_map.plot_genome(continued.sequence_length(u), features, right=right, ax=ax, legend=i == 0)
+    last = i == len(genomes) - 1
+    genome_map.plot_genome(
+        continued.sequence_length(u), features, right=right, ax=ax, outline={"microsatellite"}, legend=i == 0, xaxis=last
+    )
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
-    ax.label_outer()
 ```
 
 A centromere given to the forward simulator, as `(position, unit_length, num_units)`, is then
