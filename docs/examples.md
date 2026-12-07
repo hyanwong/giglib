@@ -142,17 +142,20 @@ of such simulations.
 segment of a common ancestor (see {ref}`finding homology <sec_usage_homology>`). Here is a small
 GIG to try it on. An ancestor `A` has two copies of a region of an older ancestor `R` (a tandem
 duplication). Genome `u` inherits both copies. Genome `v` inherits the first copy, with its second
-half inverted, and only the first half of the second copy. This *inheritance plot* draws each
-genome as a horizontal bar, and each iedge as a band joining an interval of a child (below) to the
-interval of its parent (above) that it inherits; a band that crosses itself is an inversion:
+half inverted, and only the first half of the second copy. This *inheritance plot*
+({func}`~giglib.tools.viz.plot_inheritance`) draws each genome as a horizontal bar, and each iedge
+as a band joining an interval of a child (below) to the interval of its parent (above) that it
+inherits; a band that crosses itself is an inversion, and the bands are translucent, so where they
+overlap (from the two copies in `A` to the one region of `R`), they are darker:
 
 ```{code-cell}
 :tags: [hide-input]
 
 import matplotlib.pyplot as plt
-from matplotlib.patches import Polygon, Rectangle
+from matplotlib.patches import Rectangle
 
 import giglib as gigl
+from giglib.tools import viz
 
 tables = gigl.Tables()
 R = tables.nodes.add_row(10)
@@ -171,8 +174,10 @@ tables.iedges.add_row(v, A, child_left=10, child_right=15, parent_left=10, paren
 tables.sort()
 tables.validate()
 
-# Where to draw each genome: (y, x offset, length, label)
-rows = {R: (2, 10, 10, "R"), A: (1, 5, 20, "A"), v: (0, 0, 15, "v"), u: (0, 18, 20, "u")}
+gig = tables.copy().graph()
+rows = [[R], [A], [v, u]]  # the genomes drawn, in rows from the top
+genome_labels = {R: "R", A: "A", u: "u", v: "v"}
+layout = viz.inheritance_layout(gig, rows)  # where each genome's bar is drawn
 # A colour for each record of homology, the same in every plot (all the homology includes every record)
 record_colours = dict(zip(tables.find_homology(u, v, mode="all"), plt.get_cmap("tab10").colors))
 
@@ -182,30 +187,14 @@ def draw(ax, records=(), title=None):
     Draw the GIG, with the segments of u, v and their MRCA in each homology record coloured:
     in the top half of each genome if the MRCA is A, and in the bottom half if it is R
     """
-    for y, x, length, label in rows.values():
-        ax.add_patch(Rectangle((x, y - 0.1), length, 0.2, color="0.75"))
-        ax.text(x - 0.5, y, label, ha="right", va="center", fontsize=12)
-        ax.text(x, y - 0.18, "0", ha="center", va="top", fontsize=8)
-        ax.text(x + length, y - 0.18, str(length), ha="center", va="top", fontsize=8)
-    for ie in tables.iedges:
-        (cy, cx, _, _), (py, px, _, _) = rows[ie.child], rows[ie.parent]
-        corners = [
-            (cx + ie.child_left, cy + 0.1),
-            (cx + ie.child_right, cy + 0.1),
-            (px + ie.parent_right, py - 0.1),
-            (px + ie.parent_left, py - 0.1),
-        ]
-        ax.add_patch(Polygon(corners, color="tab:blue", alpha=0.2))
+    viz.plot_inheritance(gig, rows, labels=genome_labels, ax=ax, legend=False)
     for h in records:
         colour = record_colours[h]
-        bottom = 0 if h.mrca == A else -0.1  # the top or bottom half of a genome
+        bottom = 0.15 if h.mrca == A else 0  # the top or bottom half of a genome's bar (0.3 high)
         for node, segment in [(u, h.u), (v, h.v), (h.mrca, h.mrca_segment)]:
-            y, x, _, _ = rows[node]
+            x, y = layout[node]
             left, right = sorted([segment.left, segment.right])
-            ax.add_patch(Rectangle((x + left + 0.1, y + bottom), right - left - 0.2, 0.1, color=colour))
-    ax.set_xlim(-2, 40)
-    ax.set_ylim(-0.5, 2.4)
-    ax.axis("off")
+            ax.add_patch(Rectangle((x + left + 0.1, y + bottom), right - left - 0.2, 0.15, color=colour))
     if title is not None:
         ax.set_title(title, loc="left")
 
