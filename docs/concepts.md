@@ -216,7 +216,11 @@ See {ref}`sec_design_mutations` for the full design, and the reasons behind it.
 
 Giglib does not provide explicit functions for simulating genomes.
 Instead, it is intended to be a base library for those who want to build their own
-genealogical simulators. 
+genealogical simulators. Unlike _tskit_, which also serves backward-time (coalescent) simulators,
+it is aimed mainly at *forward-time* simulation, in which structural variants arise as events at
+births: its tables can be traced up through, e.g. to find homology, while a simulation is adding to
+them, because each child's iedges are added together, in order, when it is born (see
+{ref}`sec_design_tracing`).
 
 Nevertheless, in the same way as for [tskit](https://tskit.dev),
 it is relatively easy to build a basic forward-time genealogical

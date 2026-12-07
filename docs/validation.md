@@ -75,7 +75,9 @@ Each flag records one guarantee about the iedges table:
 | `IEDGES_SECONDARY_ORDER_CHILD_ID_ASC` | ... and children of equal time by ID | yes |
 
 The first five define what a GIG *is*. The others define a canonical order of the iedges, which
-algorithms rely on for efficiency (e.g. to find the iedges above a node quickly).
+algorithms rely on for efficiency: e.g. with the iedges above each node adjacent, and ordered by
+`child_left`, the iedge above a node at a position is found by binary search, as each position has at
+most one parent (see {ref}`sec_design_tracing`).
 
 And each of these records one guarantee about the mutations table ({issue}`182`):
 
