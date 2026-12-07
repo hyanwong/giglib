@@ -368,6 +368,30 @@ ax.set_ylabel("position in v")
 plt.show()
 ```
 
+**Breaks in repeats that aren't excluded.** Excluded regions are rejected before any tracing, but
+a break can fall in a repeat that the caller hasn't excluded:
+
+- **In a microsatellite,** whose repeat units are copies of each other, so a position in one unit
+  is homologous to every unit of the array in `v`. The stab finds whichever unit the search reaches
+  from the guess: the allelic one, or one shifted by a whole number of units. If the arrays of `u`
+  and `v` differ in length by at most `max_gap`, the walk joins the block to the flanks either side
+  (as it skips microsatellites when walking past them), so the break is accepted. With a shifted
+  unit, the break in `v` is shifted by whole units too, and the child's array has a different
+  number of units from either parent's: an *unequal crossover*. The GIG records this correctly,
+  and it is a real mechanism (the centromere of the microsatellite simulator stands in for it on
+  purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
+  of their mutation model. A simulator that keeps its own record of each microsatellite's units
+  (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
+  exclude them, as its record assumes that crossovers are allelic. If the arrays differ by more
+  than `max_gap`, a shifted block isn't colinear with both flanks, and the break is rejected.
+- **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
+  goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes
+  up from the allelic site, so mapping back down the guess's path soon leaves an iedge, and the
+  search steps outwards a span at a time. Either it gives up (after `max_steps`), and the break is
+  rejected, or it finds `v`'s copy of the source element, which is ectopic (see below). Rejecting
+  the break is right, as `v` has nothing allelic there, and listing wouldn't allow it either, so
+  here a search that gives up doesn't bias where crossovers go (but see below for where it could).
+
 **Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
 {ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
 can find a homologue in another copy, elsewhere in `v`; but the sequence either side of a copy
