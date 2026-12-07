@@ -39,7 +39,11 @@ paints a genome by the founder each part descends from (see the examples with
 {ref}`one crossover <sec_tools_simulation_one_break>`). {func}`~giglib.tools.viz.plot_genomes`
 draws several genomes one above another, with bands joining their homologous segments, which
 cross over where one is reversed relative to the other (see the example of an
-{ref}`inversion <sec_tools_simulation_one_break>`).
+{ref}`inversion <sec_tools_simulation_one_break>`); they are aligned at their left ends, or with
+`align`, at their centres or right ends (e.g. for genomes of very different lengths).
+{func}`~giglib.tools.viz.plot_inheritance` draws genomes in rows, e.g. a small pedigree, with a
+band for each iedge joining a child to its parent (see the {ref}`example <sec_examples_homology>`
+of finding homology).
 
 Here is a genome after 10 generations of a {ref}`forward simulation with microsatellites
 <sec_tools_simulation_microsatellites_forward>`, from founders simulated by msprime, with 100

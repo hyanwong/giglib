@@ -159,7 +159,19 @@ same founder in two paintings, so the bands also link features, as first propose
 also have a direction (an interval whose end is before its start is reversed, drawn with
 chevrons), e.g. the region homologous to part of an ancestor
 ({func}`~giglib.tools.features.homologous_intervals`), or be drawn only as chevrons over a
-painting. The rows are aligned at their left ends, so far.
+painting. The bands are translucent, so where several overlap (e.g. from the copies of a
+duplicated region to one region of the next genome) they are darker. The rows are aligned at their
+left ends (sharing an axis of positions), or with `align`, at their centres or right ends, when
+each genome's ends are labelled with its own positions instead; aligning at a feature (e.g. the
+centromere) is still to do.
+
+A variant, {func}`giglib.tools.viz.plot_inheritance`, draws genomes in rows, several to a row
+(e.g. a small pedigree), with a band for each iedge joining a child to its parent, rather than
+homology between neighbours. It is a separate function, rather than an option of `plot_genomes`,
+so that each keeps a simple layout; both draw their bars and bands with the same private helpers,
+so they look alike. {func}`giglib.tools.viz.inheritance_layout` gives where each genome is drawn,
+so that more can be drawn on top (as in the {ref}`example <sec_examples_homology>` of finding
+homology, which colours the segments of each record of homology).
 
 ## View 3: a consensus of many genomes
 
@@ -270,7 +282,9 @@ In `giglib.tools.viz`:
 
 - `plot_genome(length, features, ...)`: view 1, with `left` and `right` for the part shown, and
   options for colours, outlines, marks, the legend and the axis (e.g. for stacked genomes).
-- `plot_genomes(gig, genomes, features=...)`: view 2.
+- `plot_genomes(gig, genomes, features=..., align=...)`: view 2.
+- `plot_inheritance(gig, rows, ...)` and `inheritance_layout(gig, rows)`: genomes in rows (e.g. a
+  pedigree), with a band for each iedge.
 - `plot_homology(gig, u, v)` and `plot_homology_matrix(gig, u, v)`: the homology between two
   genomes, as a homology plot (akin to a dot plot) or a matrix.
 - `loci_features(loci, u)`: the features of genome `u` in a `Loci` (its microsatellites, and its

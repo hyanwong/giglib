@@ -1,6 +1,7 @@
 """
 Plots of genomes and their homology (see the visualisation design note): genome maps of one
-genome or several (:func:`plot_genome`, :func:`plot_genomes`), and the homology between two
+genome or several (:func:`plot_genome`, :func:`plot_genomes`), how genomes inherit from each other
+(:func:`plot_inheritance`), and the homology between two
 genomes, as a homology plot (akin to a dot plot) or a matrix (:func:`plot_homology`,
 :func:`plot_homology_matrix`).
 
@@ -30,6 +31,21 @@ COLOURS = {"centromere": "0.15", "microsatellite": "0.55"}
 #: The most chevrons drawn along an interval (see :func:`plot_genome`), so that zooming in on a
 #: long interval doesn't draw a great many
 MAX_CHEVRONS = 1000
+
+#: How far each genome is moved along the plot, for each alignment of :func:`plot_genomes`, as
+#: a fraction of how much shorter it is than the longest genome
+_ALIGNMENTS = {"left": 0, "centre": 0.5, "right": 1}
+
+#: The height of each genome's bar in :func:`plot_genomes` and :func:`plot_inheritance`, in
+#: rows (so that bands fill the rest)
+_BAR_HEIGHT = 0.3
+
+#: The colour of the bands joining genomes, and its opacity (so that a band is light grey,
+#: and darker where bands overlap), and the opacity of the parts of bands that join features
+#: of a kind, in the features' colour, drawn over the grey
+_BAND_COLOUR = "0.5"
+_BAND_ALPHA = 0.3
+_FEATURE_BAND_ALPHA = 0.5
 
 
 def unit_shade(unit_length):
@@ -177,17 +193,11 @@ def plot_genome(
     handles = _draw_genome(
         ax, length, kinds, 0.25, colours, oriented, right - left, set(outline), set(marks), height=0.5
     )
-    _style_axes(ax, left, right)
+    _style_axes(ax, left, right, xaxis)
     ax.set_ylim(0, 1)
     ax.set_yticks([])
-    # (set either way, in case the axes are reused; tick_params, rather than removing the
-    # ticks, as the axis may be shared)
-    ax.spines["bottom"].set_visible(xaxis)
-    ax.tick_params(axis="x", bottom=xaxis, labelbottom=xaxis)
-    if not xaxis:
-        ax.set_xlabel("")
-    if legend and handles:
-        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1, 1), frameon=False, handler_map=_handler_map())
+    if legend:
+        _add_legend(ax, handles)
     return ax
 
 
@@ -198,6 +208,7 @@ def plot_genomes(
     features=None,
     chromosome=0,
     mode="first_mrca",
+    align="left",
     ax=None,
     colours=None,
     outline=(),
@@ -212,8 +223,15 @@ def plot_genomes(
     end of the other, so where their homology is reversed (e.g. an inversion that one has and
     the other doesn't), the band crosses over. Where a band joins features of the same kind in
     both genomes, it is drawn in a light shade of their colour (e.g. the same region, found
-    with :func:`~giglib.tools.features.homologous_intervals`), and elsewhere in light grey. Where a genome has no
-    homology with the next (e.g. an insertion), there is no band.
+    with :func:`~giglib.tools.features.homologous_intervals`), and elsewhere in light grey.
+    The bands are translucent, so where several overlap (e.g. joining the copies of a
+    duplicated region to one region of the next genome), they are darker. Where a genome has
+    no homology with the next (e.g. an insertion), there is no band.
+
+    The genomes are aligned at their left ends, with an axis of positions shared by all of
+    them, unless ``align`` is ``"centre"`` or ``"right"`` (e.g. for genomes of very different
+    lengths), in which case positions don't line up, so each genome's ends are labelled with
+    its positions instead.
 
     This needs matplotlib, which is not a requirement of giglib itself.
 
@@ -224,6 +242,8 @@ def plot_genomes(
     :param int chromosome: The chromosome drawn (default 0)
     :param str mode: The ``mode`` of :meth:`~giglib.Graph.find_homology` (default
         ``"first_mrca"``)
+    :param str align: Where the genomes are aligned: ``"left"`` (the default), ``"centre"`` or
+        ``"right"``
     :param ax: The matplotlib axes to draw on (default: a new figure)
     :param dict colours: The colour of each kind of feature, as for :func:`plot_genome`
     :param outline: The kinds of feature (or groups) to draw with a black outline, as for
@@ -234,34 +254,29 @@ def plot_genomes(
     :return: The axes
     """
     import matplotlib.pyplot as plt
-    from matplotlib.collections import PolyCollection
-    from matplotlib.patches import Patch
 
     genomes = [int(u) for u in genomes]
     if len(genomes) == 0:
         raise ValueError("There must be at least one genome")
-    features = {u: list(_leaf_kinds(features.get(u, {}))) for u in genomes} if features else {}
-    # The colour of each kind of feature, the same in every genome
-    colours = dict(colours or {})
-    cycle = itertools.cycle(plt.rcParams["axes.prop_cycle"].by_key()["color"])
-    for kinds in features.values():
-        for name, group, _, _, own_colour in kinds:
-            if name not in colours:
-                colours[name] = _default_colour(name, group, own_colour, marks, cycle)
+    if align not in _ALIGNMENTS:
+        raise ValueError(f"align must be one of {', '.join(map(repr, _ALIGNMENTS))}")
+    kinds, colours = _kinds_and_colours(genomes, features, colours, marks)
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 0.8 * len(genomes) + 0.6))
-    # Genome i's bar is from base[i] to base[i] + 0.3, the first at the top
-    base = [len(genomes) - 1 - i + 0.35 for i in range(len(genomes))]
+    lengths = [gig.sequence_length(u, chromosome=chromosome) for u in genomes]
+    longest = max(lengths)
+    # Where each genome's bar is drawn: from x along the plot, and from y up (the first at the top)
+    x = [_ALIGNMENTS[align] * (longest - length) for length in lengths]
+    y = [len(genomes) - 1 - i + (1 - _BAR_HEIGHT) / 2 for i in range(len(genomes))]
     bands = []  # of homology
     feature_bands, feature_colours = [], []  # the parts of bands that join features of a kind
     for i, (u, v) in enumerate(zip(genomes, genomes[1:])):
-        top, bottom = base[i], base[i + 1] + 0.3  # (the bottom of u's bar, the top of v's)
-        v_intervals = {name: _sorted_intervals(starts, ends) for name, _, starts, ends, _ in features.get(v, [])}
+        u_x, v_x = x[i], x[i + 1]
+        top, bottom = y[i], y[i + 1] + _BAR_HEIGHT  # (the bottom of u's bar, the top of v's)
+        v_intervals = {name: _sorted_intervals(starts, ends) for name, _, starts, ends, _ in kinds[v]}
         for h in gig.find_homology(u, v, mode=mode, u_chromosome=chromosome, v_chromosome=chromosome):
-            # Each end of u's segment is joined to the homologous end of v's, so where v's runs
-            # the other way (v.left > v.right), the band crosses over
-            bands.append([(h.u.left, top), (h.u.right, top), (h.v.right, bottom), (h.v.left, bottom)])
-            for name, _, starts, ends, _ in features.get(u, []):
+            bands.append(_band(u_x + h.u.left, u_x + h.u.right, top, v_x + h.v.left, v_x + h.v.right, bottom))
+            for name, _, starts, ends, _ in kinds[u]:
                 if name not in v_intervals or colours[name] == "none":
                     continue
                 for left, right in intervals.intersect(_sorted_intervals(starts, ends), [(h.u.left, h.u.right)]):
@@ -271,30 +286,214 @@ def plot_genomes(
                     for v_lo, v_hi in intervals.intersect([(min(v_ends), max(v_ends))], v_intervals[name]):
                         u_lo, u_hi = sorted(h.map.inverse().interval(v_lo, v_hi))
                         v_left, v_right = h.map.interval(u_lo, u_hi)  # (homologous to u_lo and u_hi)
-                        feature_bands.append([(u_lo, top), (u_hi, top), (v_right, bottom), (v_left, bottom)])
-                        feature_colours.append(_lighter(colours[name]))
-    ax.add_collection(PolyCollection(bands, facecolors="0.85", edgecolors="none"))
-    ax.add_collection(PolyCollection(feature_bands, facecolors=feature_colours, edgecolors="none"))
+                        feature_bands.append(_band(u_x + u_lo, u_x + u_hi, top, v_x + v_left, v_x + v_right, bottom))
+                        feature_colours.append(colours[name])
+    _draw_bands(ax, bands, _BAND_COLOUR, _BAND_ALPHA)
+    _draw_bands(ax, feature_bands, feature_colours, _FEATURE_BAND_ALPHA)
+    bars = list(zip(genomes, x, y, lengths))
+    handles = _draw_bars(ax, bars, kinds, colours, longest, outline, marks, label_ends=align != "left")
+    if bands:
+        handles.append(_band_handle("homology"))
+    _style_axes(ax, 0, longest, xaxis=align == "left")
+    ax.set_ylim(0, len(genomes))
+    ax.set_yticks([base + _BAR_HEIGHT / 2 for base in y], [f"genome {u}" for u in genomes])
+    ax.tick_params(axis="y", length=0)
+    if legend:
+        _add_legend(ax, handles)
+    return ax
+
+
+def inheritance_layout(gig, rows, *, chromosome=0):
+    """
+    Where :func:`plot_inheritance` draws each genome: the rows one above another (the first at
+    the top), each with its genomes side by side, from left to right, separated by a tenth of
+    the length of the longest genome, and centred on the widest row. Each genome is a bar
+    0.3 high, in the middle of its row, which is 1 high, so that more can be drawn on the same
+    axes at the same places (e.g. segments of homology, on top of the bars).
+
+    :param giglib.Graph gig: The GIG
+    :param list rows: The rows of genomes (node IDs), from the top, each a list of genomes
+        from left to right
+    :param int chromosome: The chromosome drawn (default 0)
+    :return: A dict mapping each genome to the position of the bottom left corner of its bar,
+        as (x, y), where x is in positions along the plot, and y counts the rows from the
+        bottom, from 0 (so the bar of a genome in the bottom row is from 0.35 to 0.65)
+    :rtype: dict
+    """
+    rows = [[int(u) for u in row] for row in rows]
+    genomes = [u for row in rows for u in row]
+    if len(genomes) == 0:
+        raise ValueError("There must be at least one genome")
+    if len(set(genomes)) < len(genomes):
+        raise ValueError("Each genome can only be drawn once")
+    lengths = {u: gig.sequence_length(u, chromosome=chromosome) for u in genomes}
+    gap = max(lengths.values()) / 10
+    widths = [sum(lengths[u] for u in row) + gap * (len(row) - 1) for row in rows]
+    layout = {}
+    for i, (row, width) in enumerate(zip(rows, widths)):
+        x = (max(widths) - width) / 2  # (centred on the widest row)
+        for u in row:
+            layout[u] = (x, len(rows) - 1 - i + (1 - _BAR_HEIGHT) / 2)
+            x += lengths[u] + gap
+    return layout
+
+
+def plot_inheritance(
+    gig,
+    rows,
+    *,
+    features=None,
+    labels=None,
+    chromosome=0,
+    ax=None,
+    colours=None,
+    outline=(),
+    marks=(),
+    legend=True,
+):
+    """
+    Draw how genomes inherit from each other, e.g. in a small pedigree: the genomes in rows
+    (placed by :func:`inheritance_layout`), older ones above, each as in :func:`plot_genome`,
+    with a band for each iedge between genomes drawn, joining the interval of the child (at
+    the top of its bar) to the interval of the parent it inherits (at the bottom of the
+    parent's bar). Each end of the child's interval is joined to the corresponding end of the
+    parent's, so the band of an inversion crosses over, as in :func:`plot_genomes`. The
+    bands are translucent, so where several overlap (e.g. from the two copies of a tandem
+    duplication, to one region of the parent), they are darker. The genomes don't share an
+    axis of positions, so each genome's ends are labelled with its positions instead.
+
+    This needs matplotlib, which is not a requirement of giglib itself.
+
+    :param giglib.Graph gig: The GIG
+    :param list rows: The rows of genomes (node IDs), from the top, each a list of genomes
+        from left to right. Parents are expected to be above their children
+    :param dict features: The features of each genome (a dict mapping genomes to features, in
+        the form taken by :func:`plot_genome`), if any (default: none)
+    :param dict labels: The label of each genome, drawn to the left of its bar (default: its
+        node ID)
+    :param int chromosome: The chromosome drawn (default 0)
+    :param ax: The matplotlib axes to draw on (default: a new figure)
+    :param dict colours: The colour of each kind of feature, as for :func:`plot_genome`
+    :param outline: The kinds of feature (or groups) to draw with a black outline, as for
+        :func:`plot_genome`
+    :param marks: The kinds of feature (or groups) to draw as marks, extending above and below
+        the bar, as for :func:`plot_genome`
+    :param bool legend: Whether to add a legend (default True)
+    :return: The axes
+    """
+    import matplotlib.pyplot as plt
+
+    layout = inheritance_layout(gig, rows, chromosome=chromosome)
+    labels = labels or {}
+    kinds, colours = _kinds_and_colours(layout, features, colours, marks)
+    if ax is None:
+        _, ax = plt.subplots(figsize=(10, 0.8 * len(rows) + 0.6))
+    bands = []  # of inheritance, through iedges
+    for child, (child_x, child_y) in layout.items():
+        for ie in gig.iedges_for_child(child, chromosome=chromosome):
+            if ie.parent in layout and ie.parent_chromosome == chromosome:
+                parent_x, parent_y = layout[ie.parent]
+                # (from the bottom of the parent's bar to the top of the child's)
+                top, bottom = parent_y, child_y + _BAR_HEIGHT
+                bands.append(
+                    _band(
+                        parent_x + ie.parent_left,
+                        parent_x + ie.parent_right,
+                        top,
+                        child_x + ie.child_left,
+                        child_x + ie.child_right,
+                        bottom,
+                    )
+                )
+    _draw_bands(ax, bands, _BAND_COLOUR, _BAND_ALPHA)
+    lengths = {u: gig.sequence_length(u, chromosome=chromosome) for u in layout}
+    width = max(x + lengths[u] for u, (x, _) in layout.items())
+    bars = [(u, x, y, lengths[u]) for u, (x, y) in layout.items()]
+    handles = _draw_bars(ax, bars, kinds, colours, width, outline, marks, label_ends=True)
+    for u, (x, y) in layout.items():
+        ax.annotate(
+            str(labels.get(u, u)),
+            (x, y + _BAR_HEIGHT / 2),
+            xytext=(-6, 0),
+            textcoords="offset points",
+            ha="right",
+            va="center",
+        )
+    if bands:
+        handles.append(_band_handle("inherited"))
+    _style_axes(ax, 0, width, xaxis=False)
+    ax.set_ylim(0, len(rows))
+    ax.set_yticks([])
+    if legend:
+        _add_legend(ax, handles)
+    return ax
+
+
+def _band(top_left, top_right, top, bottom_left, bottom_right, bottom):
+    # A band joining an interval at the top to an interval at the bottom: each end at the top
+    # is joined to the corresponding end at the bottom, so where the bottom one runs the other
+    # way (bottom_left > bottom_right, e.g. an inversion), the band crosses over
+    return [(top_left, top), (top_right, top), (bottom_right, bottom), (bottom_left, bottom)]
+
+
+def _draw_bands(ax, bands, colours, alpha):
+    from matplotlib.collections import PolyCollection
+
+    ax.add_collection(PolyCollection(bands, facecolors=colours, edgecolors="none", alpha=alpha))
+
+
+def _band_handle(label):
+    # The legend entry for the bands, as a single band is drawn
+    from matplotlib.patches import Patch
+
+    return Patch(facecolor=_BAND_COLOUR, alpha=_BAND_ALPHA, label=label)
+
+
+def _kinds_and_colours(genomes, features, colours, marks):
+    # The kinds of feature of each genome (from _leaf_kinds), and the colour of each kind, the
+    # same in every genome
+    import matplotlib.pyplot as plt
+
+    features = features or {}
+    kinds = {u: list(_leaf_kinds(features.get(u, {}))) for u in genomes}
+    colours = dict(colours or {})
+    cycle = itertools.cycle(plt.rcParams["axes.prop_cycle"].by_key()["color"])
+    for genome_kinds in kinds.values():
+        for name, group, _, _, own_colour in genome_kinds:
+            if name not in colours:
+                colours[name] = _default_colour(name, group, own_colour, marks, cycle)
+    return kinds, colours
+
+
+def _draw_bars(ax, bars, kinds, colours, scale, outline, marks, label_ends):
+    """
+    Draw the genomes of ``bars``, given as (genome, x, y, length), each a bar from ``x`` along
+    the plot and from ``y`` up, with its ``kinds`` of feature (see :func:`_draw_genome`), and
+    with the positions of its ends labelled if ``label_ends``, and return the handles for a
+    legend of their features (one for each kind)
+    """
+    from matplotlib.ticker import EngFormatter
+
     # (a kind with a reversed interval in any genome is drawn with its direction in all of them)
-    oriented = {name for kinds in features.values() for name, _, starts, ends, _ in kinds if np.any(ends < starts)}
+    oriented = {name for k in kinds.values() for name, _, starts, ends, _ in k if np.any(ends < starts)}
     handles = {}
-    longest = max(gig.sequence_length(u, chromosome=chromosome) for u in genomes)
-    for u, y in zip(genomes, base):
-        length = gig.sequence_length(u, chromosome=chromosome)
+    for u, x, y, length in bars:
         for handle in _draw_genome(
-            ax, length, features.get(u, []), y, colours, oriented, longest, set(outline), set(marks)
+            ax, length, kinds[u], y, colours, oriented, scale, set(outline), set(marks), offset=x
         ):
             handles.setdefault(handle.get_label(), handle)
-    if bands:
-        handles["homology"] = Patch(facecolor="0.85", label="homology")
-    _style_axes(ax, 0, longest)
-    ax.set_ylim(0, len(genomes))
-    ax.set_yticks([y + 0.15 for y in base], [f"genome {u}" for u in genomes])
-    ax.tick_params(axis="y", length=0)
-    if legend and handles:
-        handles = list(handles.values())
-        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1, 1), frameon=False, handler_map=_handler_map())
-    return ax
+        if label_ends:
+            for position, end in [(0, x), (length, x + length)]:
+                ax.annotate(
+                    EngFormatter(unit="b")(position),
+                    (end, y),
+                    xytext=(0, -2),
+                    textcoords="offset points",
+                    ha="center",
+                    va="top",
+                    fontsize=8,
+                )
+    return list(handles.values())
 
 
 def _leaf_kinds(features, group=None):
@@ -333,13 +532,6 @@ def _sorted_intervals(starts, ends):
     return intervals.normalise(list(zip(np.minimum(starts, ends).tolist(), np.maximum(starts, ends).tolist())))
 
 
-def _lighter(colour):
-    # A light shade of a colour (halfway to white)
-    from matplotlib.colors import to_rgb
-
-    return tuple(0.5 + 0.5 * c for c in to_rgb(colour))
-
-
 # Chevrons, as open paths (so their lines can be thin or bold), pointing right and left
 
 
@@ -349,9 +541,10 @@ def _chevron(direction):
     return Path([(-0.5 * direction, 1), (0.5 * direction, 0), (-0.5 * direction, -1)], [1, 2, 2])
 
 
-def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, marks, height=0.3):
+def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, marks, height=_BAR_HEIGHT, offset=0):
     """
-    Draw a genome as a bar from ``base`` to ``base + height`` (see :func:`plot_genome`), with its
+    Draw a genome as a bar from ``base`` to ``base + height`` (see :func:`plot_genome`), starting
+    ``offset`` along the plot (so that its position 0 is drawn at ``offset``), with its
     ``kinds`` of feature (from :func:`_leaf_kinds`), chevrons showing the direction of each
     interval of the ``oriented`` kinds (one every ``scale / 60`` positions, ``scale`` being the
     length of the plot), a black outline round the features of the kinds (or groups) in
@@ -379,7 +572,9 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
     ]
     centromere = intervals.normalise(centromere)
     bar = intervals.subtract([(0, length)], centromere)
-    ax.broken_barh([(a, b - a) for a, b in bar], (base, height), facecolors="white", edgecolors="0.3", linewidth=0.8)
+    ax.broken_barh(
+        [(offset + a, b - a) for a, b in bar], (base, height), facecolors="white", edgecolors="0.3", linewidth=0.8
+    )
     handles = []  # for the legend
     listed_groups = set()
     for name, group, starts, ends, colour in to_draw:
@@ -422,7 +617,7 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
             pieces = intervals.subtract(pieces, centromere)
         unfilled = isinstance(colour, str) and colour == "none"  # (only its chevrons are drawn)
         ax.broken_barh(
-            [(left, right - left) for left, right in pieces],
+            [(offset + left, right - left) for left, right in pieces],
             band,
             facecolors=colour,
             edgecolors=edge,
@@ -437,7 +632,7 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
             for start, end in zip(starts.tolist(), ends.tolist()):
                 # (at most MAX_CHEVRONS, e.g. for a long feature when zoomed in)
                 num = max(1, min(round(60 * abs(end - start) / scale), MAX_CHEVRONS))
-                xs = [start + (end - start) * (i + 0.5) / num for i in range(num)]
+                xs = [offset + start + (end - start) * (i + 0.5) / num for i in range(num)]
                 forwards = end > start
                 ax.plot(
                     xs,
@@ -452,8 +647,8 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
     return handles
 
 
-def _style_axes(ax, left, right):
-    # The axes of a genome map: positions along the bottom, from left to right
+def _style_axes(ax, left, right, xaxis):
+    # The axes of a genome map: positions along the bottom, from left to right, if xaxis
     from matplotlib.ticker import EngFormatter
 
     ax.set_xlim(left, right)
@@ -461,7 +656,17 @@ def _style_axes(ax, left, right):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_position(("outward", 6))  # (a little below the genomes, and any marks)
     ax.xaxis.set_major_formatter(EngFormatter(unit="b"))
-    ax.set_xlabel("position")
+    # (set either way, in case the axes are reused; tick_params, rather than removing the
+    # ticks, as the axis may be shared)
+    ax.spines["bottom"].set_visible(xaxis)
+    ax.tick_params(axis="x", bottom=xaxis, labelbottom=xaxis)
+    ax.set_xlabel("position" if xaxis else "")
+
+
+def _add_legend(ax, handles):
+    # A legend of the handles (if any), to the right of the plot
+    if handles:
+        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1, 1), frameon=False, handler_map=_handler_map())
 
 
 class _Mark:

@@ -335,6 +335,96 @@ class TestPlotGenomes:
         with pytest.raises(ValueError, match="at least one genome"):
             viz.plot_genomes(graph((1, 0, 30, 0, 30)), [])
 
+    def test_translucent_bands(self):
+        # So that overlapping bands (e.g. from two copies of a region) show darker
+        ax = viz.plot_genomes(self.inversion(), [1, 2])
+        assert ax.collections[0].get_alpha() < 1
+
+    def test_left_aligned(self):
+        # Genome 1 is 20 long and genome 2 is 10 (the root's positions 10 to 20)
+        gig = graph((1, 0, 20, 0, 20), (2, 0, 10, 10, 20))
+        ax = viz.plot_genomes(gig, [1, 2])
+        (band,) = ax.collections[0].get_paths()
+        assert band.vertices[:4, 0].tolist() == [10, 20, 10, 0]
+        assert ax.xaxis.get_visible()
+        assert ax.get_xlabel() == "position"
+
+    @pytest.mark.parametrize(("align", "shift"), [("centre", 5), ("right", 10)])
+    def test_aligned(self, align, shift):
+        # The shorter genome 2 is moved along, and its band with it
+        gig = graph((1, 0, 20, 0, 20), (2, 0, 10, 10, 20))
+        ax = viz.plot_genomes(gig, [1, 2], align=align)
+        (band,) = ax.collections[0].get_paths()
+        assert band.vertices[:4, 0].tolist() == [10, 20, 10 + shift, shift]
+        # Positions are labelled on each genome, rather than on a shared axis
+        assert ax.get_xlabel() == ""
+        assert [t.get_text() for t in ax.texts] == ["0 b", "20 b", "0 b", "10 b"]
+
+    def test_bad_align(self):
+        with pytest.raises(ValueError, match="align must be one of"):
+            viz.plot_genomes(graph((1, 0, 30, 0, 30), (2, 0, 30, 0, 30)), [1, 2], align="center")
+
+
+def pedigree():
+    """
+    A parent (node 0, 30 long) with two children: node 1 inherits it all, with positions 10 to
+    20 inverted, and node 2 inherits positions 0 to 10 twice (a tandem duplication, so is 20 long)
+    """
+    return graph(
+        (1, 0, 10, 0, 10),
+        (1, 10, 20, 20, 10),
+        (1, 20, 30, 20, 30),
+        (2, 0, 10, 0, 10),
+        (2, 10, 20, 0, 10),
+    )
+
+
+class TestInheritanceLayout:
+    def test_rows(self):
+        # The children are side by side, 3 apart (a tenth of the longest), and the parent is
+        # centred above them
+        layout = viz.inheritance_layout(pedigree(), [[0], [1, 2]])
+        assert layout == {0: (11.5, 1.35), 1: (0, 0.35), 2: (33, 0.35)}
+
+    def test_no_genomes(self):
+        with pytest.raises(ValueError, match="at least one genome"):
+            viz.inheritance_layout(pedigree(), [[]])
+
+    def test_genome_drawn_twice(self):
+        with pytest.raises(ValueError, match="only be drawn once"):
+            viz.inheritance_layout(pedigree(), [[0], [1, 0]])
+
+
+class TestPlotInheritance:
+    def test_a_band_for_each_iedge(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]])
+        assert len(ax.collections[0].get_paths()) == 5
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["inherited"]
+
+    def test_inversion_crosses_over(self):
+        # The band of node 1's inverted iedge, from the bottom of the parent's bar (placed at
+        # 11.5) to the top of the child's (at 0)
+        ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]])
+        band = ax.collections[0].get_paths()[1]
+        top_left, top_right, bottom_right, bottom_left = band.vertices[:4]
+        assert (top_left[0], top_right[0]) == (11.5 + 20, 11.5 + 10)
+        assert (bottom_right[0], bottom_left[0]) == (20, 10)
+
+    def test_only_iedges_between_genomes_drawn(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]])
+        assert len(ax.collections[0].get_paths()) == 3
+
+    def test_labels(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]], labels={0: "P"})
+        texts = [t.get_text() for t in ax.texts]
+        assert "P" in texts
+        assert "1" in texts  # (by default, its node ID)
+        assert "30 b" in texts  # (the end of the parent)
+
+    def test_features(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]], features={2: {"exon": ([5], [8])}})
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["exon", "inherited"]
+
 
 class TestPlotHomology:
     @staticmethod
