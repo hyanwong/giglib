@@ -38,7 +38,7 @@ of many genomes).
 - **Computing and drawing are separate:** the consensus coordinates are a tested function that
   returns arrays, and the plots are thin matplotlib functions in `giglib.tools` that take an
   `ax` and return it, as {func}`giglib.tools.viz.plot_homology` does, so that views can be combined
-  (e.g. a genome map above a dot plot, sharing its horizontal axis).
+  (e.g. a genome map above a homology plot, sharing its horizontal axis).
 
 ## What is shown
 
@@ -149,7 +149,7 @@ bands, and a change in the size of a microsatellite as a band that widens or nar
 The features alone link the rows cheaply. Optionally, the homology between adjacent rows could be
 drawn too, as bands for its blocks (found with {meth}`~giglib.Tables.find_homology`, one call per
 pair of adjacent rows), which would show the indels and rearrangements between the features: a
-dot plot ({func}`giglib.tools.viz.plot_homology`) unrolled into a line, for several genomes at once.
+homology plot ({func}`giglib.tools.viz.plot_homology`) unrolled into a line, for several genomes at once.
 
 Implemented with the homology bands, as {func}`giglib.tools.viz.plot_genomes`: each end of
 a segment is joined to the homologous end of the other, so a band whose homology is reversed
@@ -272,7 +272,7 @@ In `giglib.tools.viz`:
   options for colours, outlines, marks, the legend and the axis (e.g. for stacked genomes).
 - `plot_genomes(gig, genomes, features=...)`: view 2.
 - `plot_homology(gig, u, v)` and `plot_homology_matrix(gig, u, v)`: the homology between two
-  genomes, as a dot plot or a matrix.
+  genomes, as a homology plot (akin to a dot plot) or a matrix.
 - `loci_features(loci, u)`: the features of genome `u` in a `Loci` (its microsatellites, and its
   centromere if any), with each microsatellite's shade; `founder_colours(founders)`;
   `direction_handles()` (legend entries for the chevrons).

@@ -96,10 +96,12 @@ orientation, on the same pair of chromosomes, and separated by gaps of at most `
 each genome. Chains are a standard idea in comparing whole genomes (e.g. the "chains" used to align
 genome assemblies), used here for homology by descent rather than similarity.
 
-The clearest way to see this is a **dot plot**: plot each position of `u` against its homologous
-position in `v`. Homology appears as line segments, one for each block. The plots on this page are
-drawn by _giglib_'s own {func}`giglib.tools.viz.plot_homology`, from small GIGs (show the code to see
-how), and colour each segment of homology by its time to the most recent common ancestor (TMRCA):
+The clearest way to see this is a **homology plot** (akin to a dot plot, which shows the similarity
+of two sequences, rather than their homology by descent): plot each position of `u` against its
+homologous position in `v`. Homology appears as line segments, one for each block. The plots on
+this page are drawn by _giglib_'s own {func}`giglib.tools.viz.plot_homology`, from small GIGs (show
+the code to see how), and colour each segment of homology by its time to the most recent common
+ancestor (TMRCA):
 
 ```{code-cell}
 :tags: [hide-input]
@@ -271,15 +273,15 @@ pairings of copies for allelic crossovers, and at what rate to allow unequal one
 
 ### All the homology, as a matrix
 
-A dot plot draws a line for each homologous segment. The same
+A homology plot draws a line for each homologous segment. The same
 homology can also be drawn as a matrix, with a cell for each pair of positions, coloured by the time
 of their most recent common ancestor ({func}`giglib.tools.viz.plot_homology_matrix`), so it shows the
 *degree* of homology of every position with every other. Where few pairs of positions are
-homologous, as in the example above, this looks just like the dot plot. It comes into its own where
-most pairs are homologous at some level, when a dot plot is cluttered with overlapping lines. In
+homologous, as in the example above, this looks just like the homology plot. It comes into its own where
+most pairs are homologous at some level, when a homology plot is cluttered with overlapping lines. In
 the extreme, every position descends from a single ancestral position, as in
 {ref}`genomes grown from a single base pair <sec_tools_simulation_single_origin>`. Here are two such
-genomes, as a matrix (left) and as a dot plot (right): the matrix shows the recent homology as a few
+genomes, as a matrix (left) and as a homology plot (right): the matrix shows the recent homology as a few
 dark diagonals, and the older homology as nested blocks, like the clades of a tree.
 
 ```{code-cell}
@@ -293,7 +295,7 @@ fig, axes = plt.subplots(1, 2, figsize=(11, 5))
 viz.plot_homology_matrix(grown, 0, 1, ax=axes[0])
 viz.plot_homology(grown, 0, 1, mode="all", ax=axes[1])
 axes[0].set_title("as a matrix")
-axes[1].set_title("as a dot plot")
+axes[1].set_title("as a homology plot")
 plt.show()
 ```
 

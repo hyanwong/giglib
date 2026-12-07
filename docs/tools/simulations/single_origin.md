@@ -121,8 +121,8 @@ homologues (those with the most recent common ancestor, usually allelic), rather
 much smaller than all the homology (`mode="all"`), which covers every pair of positions. (It can
 still cover many pairs, if many copies are equally close: see below.)
 
-As soon as a genome replicates, its two children share every position at the split, so the dot
-plot of any two genomes has a strong leading diagonal (see
+As soon as a genome replicates, its two children share every position at the split, so the
+homology plot of any two genomes has a strong collinear backbone (see
 {ref}`homology in the concepts <sec_concepts_homology>`): their allelic homology, with steps where
 later duplications or deletions shifted one genome. This is why two genomes usually have a single
 long chain of homology: replication copies the whole genome at once, so the allelic homology
@@ -164,7 +164,7 @@ plt.show()
 ```
 
 As every position descends from the single base, *all* the homology between two genomes covers
-every pair of positions. So rather than a dot plot, it is clearer as a matrix, with a cell for
+every pair of positions. So rather than a homology plot, it is clearer as a matrix, with a cell for
 each pair of positions, coloured by the time of their MRCA
 ({func}`~giglib.tools.viz.plot_homology_matrix`). The recent allelic homology runs along the diagonal (with its copies, made since the lineages split), within blocks of older
 homology between copies made earlier, nested like the clades of a tree:
@@ -178,7 +178,7 @@ for ax, (u, v) in zip(axes, [(0, 1), (2, 3)]):
 plt.show()
 ```
 
-The same idea applies within a single genome ({issue}`135`). A dot plot of a genome against itself
+The same idea applies within a single genome ({issue}`135`). A homology plot of a genome against itself
 has each position's homology with itself on the diagonal (at the time of the genome, 0), and its
 paralogous homology off the diagonal, symmetric about it. Two copies of a region meet in the genome
 that was duplicated, so each line off the diagonal is coloured by when that duplication happened.
@@ -346,7 +346,7 @@ print(f"Genome {latest} (at time {gig.nodes[latest].time:.0f}) has the events {e
 - **Homology can be all at one MRCA.** If two genomes' common ancestor lived while genomes were
   still very short, every position of each is a copy of the same few positions, made after their
   lineages split. Then every position of one is a closest homologue of every position of the
-  other, through the same MRCA, and a dot plot is a solid block. To see structure, the population
+  other, through the same MRCA, and a homology plot is a solid block. To see structure, the population
   needs to be small enough (or the simulation long enough) that lineages split after the genomes
   have grown. It also means many records of homology (one for each pair of copies), which is a
   reason to consider a grouped form of the records (see the open questions of the

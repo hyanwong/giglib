@@ -126,10 +126,11 @@ position can be traced back through the iedges to its position in each ancestor:
 **homologous** if they trace back to the same position in a common ancestor. This is homology by
 descent, recorded in the graph, rather than similarity of sequence.
 
-Homology is easiest to see in a *dot plot*, which draws each homologous segment of two genomes as a
-line, at its position in one genome (horizontally) and in the other (vertically). Here, genomes `u`
-and `v` inherit from a common ancestor `P`, which has a copy of a region that was duplicated in an
-older ancestor `R`, and `v` also has an inversion:
+Homology is easiest to see in a *homology plot* (akin to a dot plot, which shows the similarity of
+two sequences, rather than their homology by descent), which draws each homologous segment of two
+genomes as a line, at its position in one genome (horizontally) and in the other (vertically).
+Here, genomes `u` and `v` inherit from a common ancestor `P`, which has a copy of a region that was
+duplicated in an older ancestor `R`, and `v` also has an inversion:
 
 ```{code-cell}
 :tags: [hide-input]

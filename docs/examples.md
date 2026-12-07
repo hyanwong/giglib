@@ -294,9 +294,9 @@ for ax, mode in zip(axes, ["first_mrca", "closest_homologues", "all"]):
 plt.show()
 ```
 
-The homology between two genomes is easiest to see in a dot plot (see
-{ref}`the homology tools <sec_tools_homology>`), coloured by the time of the MRCA. This one shows
-all the homology:
+The homology between two genomes is easiest to see in a homology plot (akin to a dot plot, but of
+homology by descent rather than sequence similarity: see {ref}`the homology tools
+<sec_tools_homology>`), coloured by the time of the MRCA. This one shows all the homology:
 
 ```{code-cell}
 from giglib.tools import viz

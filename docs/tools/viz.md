@@ -15,12 +15,13 @@ kernelspec:
 
 # Visualisation
 
-The `giglib.tools.viz` module draws genomes and their homology (see the
-{ref}`visualisation design note <sec_design_visualisation>`): the homology between two genomes,
-as a dot plot ({func}`~giglib.tools.viz.plot_homology`) or a matrix
-({func}`~giglib.tools.viz.plot_homology_matrix`), for which see the examples in the
-{ref}`homology design note <sec_design_homology>`; and *genome maps*, below. Like the rest of
-`giglib.tools`, it is experimental, and it needs matplotlib, which _giglib_ itself doesn't.
+The `giglib.tools.viz` module draws genomes and their homology (see the {ref}`visualisation design
+note <sec_design_visualisation>`): the homology between two genomes, as a homology plot (akin to a
+dot plot, but of homology by descent rather than sequence similarity:
+{func}`~giglib.tools.viz.plot_homology`) or a matrix
+({func}`~giglib.tools.viz.plot_homology_matrix`), for which see the examples in the {ref}`homology
+design note <sec_design_homology>`; and *genome maps*, below. Like the rest of `giglib.tools`, it
+is experimental, and it needs matplotlib, which _giglib_ itself doesn't.
 
 ## Genome maps
 

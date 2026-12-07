@@ -1,7 +1,8 @@
 """
 Plots of genomes and their homology (see the visualisation design note): genome maps of one
 genome or several (:func:`plot_genome`, :func:`plot_genomes`), and the homology between two
-genomes, as a dot plot or a matrix (:func:`plot_homology`, :func:`plot_homology_matrix`).
+genomes, as a homology plot (akin to a dot plot) or a matrix (:func:`plot_homology`,
+:func:`plot_homology_matrix`).
 
 On a genome map, a genome is a bar, with its *features* (what is annotated on it, e.g. its
 microsatellites and centromere) at their positions along it, given as a mapping from each kind of
@@ -505,7 +506,9 @@ def plot_homology(
 ):
     """
     Plot the homology between a chromosome of genome ``u`` and a chromosome of genome
-    ``v`` as a dot plot: each homologous segment is a line from its start to its end, at
+    ``v`` as a *homology plot* (akin to a dot plot, which shows the similarity of two
+    sequences, rather than their homology by descent): each homologous segment is a line
+    from its start to its end, at
     its position in ``u`` (horizontally) and in ``v`` (vertically), coloured by its time to
     the most recent common ancestor (TMRCA). By default, all the homology is shown (found
     with :meth:`~giglib.Graph.find_homology`, with ``mode="all"``), including that older
