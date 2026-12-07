@@ -162,7 +162,7 @@ long, the window only needs to cover `L` of its positions in blocks, plus its ga
 
 ### Illustrations
 
-The figures below are dot plots of the closest homology between two small genomes `u` and `v`
+The figures below are homology plots of the closest homology between two small genomes `u` and `v`
 (drawn with {func}`giglib.tools.viz.plot_homology`), with `L = 30` and `g = 8`. Each line is a block,
 coloured by its TMRCA (dark for recent, yellow for old). The dotted line is the break `b`, and the
 grey band is the window traced: a window of `u`, but the whole of `v`, as all of `v` has to be
@@ -207,7 +207,7 @@ def two_genomes(u_pieces, v_pieces, p_length=90):
 
 
 def show(ax, tables, u, v, b, windows, allowed=(), rejected=(), title=""):
-    # A dot plot of the closest homology, with the break b, the windows (each a tuple of
+    # A homology plot of the closest homology, with the break b, the windows (each a tuple of
     # half-width, shading and label), and the allowed and rejected crossovers (their
     # positions in v)
     viz.plot_homology(tables.copy().graph(), u, v, mode="closest_homologues", ax=ax)
