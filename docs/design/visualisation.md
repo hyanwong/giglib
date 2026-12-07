@@ -70,8 +70,8 @@ import matplotlib.pyplot as plt
 from giglib.tools import viz
 
 features = {
-    "founder 1": ([0], [5200]),  # (the parts descended from each founder)
-    "founder 2": ([5200], [10000]),
+    "founder 1": ([0], [5900]),  # (the parts descended from each founder: the crossover is outside the centromere)
+    "founder 2": ([5900], [10000]),
     "microsatellite": {
         "2 bp repeat": ([800, 3100, 7400], [860, 3140, 7480], viz.unit_shade(2)),
         "3 bp repeat": ([1900, 6300], [1990, 6360], viz.unit_shade(3)),
