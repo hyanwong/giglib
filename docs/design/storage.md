@@ -86,7 +86,9 @@ Tables and graphs maintain indexes, to avoid scanning whole tables:
 - **Iedges for each child** (`IEdgeTable._id_range_for_child`): a dict mapping each child to a
   dict of `{chromosome: [start, end]}` row ranges. It is updated as each row is added (this is
   only meaningful if iedges are grouped by child, which the validity flags record), and rebuilt
-  by `Tables.sort()`. It is used by `ids_for_child()` and many algorithms.
+  by `Tables.sort()`. It is used by `ids_for_child()` and many algorithms (see
+  {ref}`sec_design_tracing`, for how it is used to trace up the graph, and why it can be trusted
+  for the validated rows).
 - **Mutations for each node** (`MutationTable._id_range_for_node`): the equivalent for
   mutations. It is updated as each row is added, with an internal flag
   (`_node_ranges_valid`) recording whether mutations are still grouped by node, and ordered

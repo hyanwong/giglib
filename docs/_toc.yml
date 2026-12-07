@@ -31,11 +31,12 @@ chapters:
 - file: design
   sections:
   - file: design/storage
+  - file: design/tracing
   - file: design/performance
-  - file: design/homology
-  - file: design/recombination
   - file: design/simplification
+  - file: design/homology
   - file: design/finding_homology
+  - file: design/recombination
   - file: design/mutations
   - file: design/insertions
   - file: design/annotations
