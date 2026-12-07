@@ -36,7 +36,8 @@ flags, and {ref}`validated rows <sec_validation_validated_rows>`),
   and a node is only traced through if all its rows are validated. So algorithms can trace through
   older genomes while new rows are being added, without validating each one.
 - **This suits forward simulation,** in which a child's iedges are all added at once, when it is
-  born, so they are adjacent and in order by construction, and only ever appended. It suits
+  born, so they are adjacent by construction, and in order if the simulator adds them in order of
+  chromosome and then of position (as it naturally does), and only ever appended. It suits
   backward (coalescent) simulation less well, as a node's iedges are found piecemeal and would
   need sorting first. So _giglib_ is aimed mainly at forward simulation, unlike _tskit_.
 
@@ -174,9 +175,11 @@ again if the node table changes (see {ref}`sec_validation_incremental`).
 ## Why this suits forward simulation
 
 In a forward simulation, a child's iedges are known when it is born, as soon as its parents'
-crossovers and rearrangements are chosen, and are added together. Children are born in order, so
-the table is built by appending, and is in the canonical order (each child's iedges adjacent and
-ordered, and children from oldest to youngest) by construction. Validation then costs time
+crossovers and rearrangements are chosen, and are added together, in order of chromosome and then
+of position along the child (as a simulator naturally builds them; adding them together keeps them
+adjacent, but doesn't by itself put them in order). Children are born in order, so the table is built
+by appending, and is in the canonical order (each child's iedges adjacent and ordered, and children
+from oldest to youngest) by construction. Validation, which checks this, then costs time
 proportional to the number of new rows, the index costs constant time per row, and the table never
 needs sorting, which would take time growing with its whole size, as well as rebuilding the index.
 
