@@ -819,6 +819,57 @@ resuming. For values held only by the simulator (kind D), it is the only record,
 There is no need to keep the whole history of such values just to resume, and conversely, keeping
 the current genomes' values doesn't make past ones recoverable.
 
+## Lessons from SLiM
+
+[SLiM](https://github.com/MesserLab/SLiM), the forward simulator that records tree sequences, has
+features too (its *genomic elements*, and maps of recombination and mutation rates). In SLiM, every
+genome shares one coordinate system, so its features are fixed intervals of a chromosome, defined
+once, and never move: it doesn't face the main problem of this note. But it has solved most of the
+problems around it, at scale, and several of its solutions carry over:
+
+- **Unchanged blocks are shared, not copied.** SLiM divides each genome into blocks (*mutation
+  runs*), and a child that inherits a block unchanged shares it with its parent, rather than copying
+  it. Once shared, a block is never modified: a change makes a new block. SLiM even times different
+  numbers of blocks during a simulation, and uses the fastest. This is the sharing of blocks proposed
+  above for annotations, and shows it works. So the helpers should treat a genome's annotation
+  arrays as immutable once made, so that sharing can be added later without changing how they are
+  used.
+- **Rate maps are stored as change points:** the end of each run of constant rate (separately for
+  each sex), as proposed here for annotations.
+- **Choosing where a mutation goes is fast.** SLiM places mutations only in its genomic elements,
+  at their rates. It makes a lookup table (an *alias table*) over these intervals, weighted by rate
+  times length, once, then chooses an interval for each mutation in constant time, and a position
+  in it uniformly. This answers the question of choosing among all features (above), and is
+  probably better than rejection sampling where eligible features are sparse; the table must be
+  rebuilt (or updated) when the features change, so would be made once per genome, not per
+  mutation.
+- **Two ways of keeping nodes through simplification.** SLiM can *remember* an individual, which
+  makes it a sample, keeping all its ancestry for ever, or *retain* it, which keeps its nodes only
+  where they are still ancestral to the samples, so that they disappear once nothing inherits from
+  them. Nodes where annotation changes are recorded need the second: kept wherever they matter, and
+  no longer. This is a precise specification for the planned option of `simplify` to keep flagged
+  nodes ({issue}`244`).
+- **A saved simulation can be resumed.** SLiM writes the simulation's state into a tree sequence's
+  metadata: the model, the time and the file version in the top-level metadata, under a `"SLiM"`
+  key (so that other programs' metadata can coexist, with the user's own under `"user_metadata"`);
+  each mutation's type, origin and effects in its row of the mutation table; and each individual's
+  pedigree, age, sex and the user's *tags* (values the user attaches to it) in its row of the
+  individual table. So state held by the simulator (kind D above) is saved in the metadata of the
+  current individuals, as proposed here for annotations (and see {issue}`375` for top-level
+  metadata). One gap: the parameters of a mutation type aren't saved, so a script that resumes must
+  define them again.
+- **Policies for overlapping values.** When a mutation arises where there already is one, each
+  type of mutation says whether to *stack* them (keep both), *keep the first*, *keep the last*, or
+  *accumulate* (add their effects). These are much like the insertion policies here: inherit (keep
+  the first), adopt (keep the last), and combine (accumulate). SLiM's names may be worth borrowing.
+- **What every genome has is stored once.** When a mutation is fixed, SLiM removes it from every
+  genome and stores it once, as a *substitution*. An annotation that every current genome has could
+  be stored once in the same way, which may save much of the memory of annotations that are mostly
+  fixed.
+- **Properties of the current sequence are worked out, not inherited.** In SLiM's nucleotide
+  models, the ancestral sequence is stored once, with mutations on top, and the rate of mutation can
+  depend on the neighbouring bases: kind B above.
+
 ## Helpers and steps
 
 The helpers would be in `giglib.tools`, for simulators to use or not, with the numerical work kept
