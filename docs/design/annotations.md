@@ -406,8 +406,10 @@ the TE adopted a value when it landed (model 2), it does. Different histories ca
 iedges after simplification but different annotations, and no algorithm can tell them apart from
 the simplified graph alone. Even without a deletion, other events before the next node that is kept
 (another insertion at the same place, or a crossover at the TE's edge) can hide where it landed. So
-a derived value also needs simplification to keep the node where its rule was applied, just as a
-recorded value does.
+a derived value can't simply be worked out again after simplification. Either simplification keeps
+the node where its rule was applied, or the value is turned into a recorded one, which can then be
+moved down like a mutation (below): by the simulator, when the event happens, or by simplification,
+which would need to know the rule, and apply it at the node before bypassing it.
 
 So we distinguish keeping the ancestry of positions, keeping the values of annotations, and keeping
 the exact events that produced those values. We often want the first two without the third.
@@ -471,8 +473,9 @@ inherited and its length is worked out from its arrangement (kind B). Changes th
 compared with births, such as TE insertions, cost little. But keeping nodes for frequent changes
 that aren't inherited could badly limit simplification.
 
-If that becomes a problem, simplification could move recorded changes onto the intervals of the
-descendants that it keeps, as mutations of the sequence can be moved. A change to an interval may
+If that becomes a problem, simplification could move recorded changes down onto the intervals of
+the descendants that it keeps, as it moves the mutations of a node it bypasses down to the node
+below that is kept. A change to an interval may
 then need splitting, reversing, duplicating or clipping, and parts that are overwritten or have no
 descendants can be dropped (subject to the condition above). The original time and identity of the
 event would need to be kept separately, if they matter. A table of interval changes (like the
@@ -611,14 +614,16 @@ periodically to the same ancestral positions. This won't find repeats that are o
 sequence, and may find repeats by ancestry that have since diverged in sequence. How far back to
 look, the period, and how to treat higher-order repeats would all need defining.
 
-Crossovers needn't be excluded from microsatellites just because they are repeats (the simulators
-exclude them at present). A crossover between alleles of different lengths can change the number of
-repeats in the child, depending on how chains of homology are made through the array (see
-{ref}`sec_design_finding_homology`). This is not the same biological mechanism as replication
-slippage, and needn't reproduce how often it happens or how that depends on length. A useful
-experiment would compare a model that allows these crossovers with one that has explicit expansions
-and contractions; in the latter, a list of loci or another index for sampling is likely to be
-useful, especially for rates that depend on length. Neutral mutations of the sequence can be added
+**Crossovers can reasonably be allowed in microsatellites** (the simulators exclude them at
+present): there is no need to exclude them just because they are repeats. A crossover between
+alleles of different lengths can change the number of repeats in the child, depending on how chains
+of homology are made through the array (see {ref}`sec_design_finding_homology`). But this is not
+replication slippage, the main way in which microsatellites change length, and doesn't reproduce how
+often slippage happens or how that depends on length. **So slippage also needs a mutation process
+of its own,** which expands and contracts arrays at their own rates. That needs a different
+annotation: one that says which material is a microsatellite locus, and its unit length, so that
+the process can choose loci in proportion to their rates (e.g. with a list of loci, or another
+index for sampling, especially for rates that depend on length). Neutral mutations of the sequence can be added
 afterwards, but if interruptions of repeats affect how the ancestry is generated, they must be
 modelled during the simulation (as mutations of the sequence, or a recorded approximation to their
 effects).
@@ -786,8 +791,8 @@ These are proposed steps, each a separate pull request, not requirements of ever
    could be written with it, giving the same results.
 3. **Derived properties:** examples of working out an array's extent from its node of origin and
    unit length, and whether a feature is intact, without full copies on every genome.
-4. **First biological uses:** a small functional centromere interval, experiments with crossovers in
-   microsatellites, origins of TEs with an index of active copies, and insertion policies (inherit,
+4. **First biological uses:** a small functional centromere interval, crossovers allowed in
+   microsatellites (alongside the slippage process), origins of TEs with an index of active copies, and insertion policies (inherit,
    adopt, combine, and the rule at boundaries). Keep `Loci` for explicit repeat mutations until
    annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
    then replace it, and resume from the annotations in an output GIG rather than a separate `loci`.
@@ -810,7 +815,7 @@ These are proposed steps, each a separate pull request, not requirements of ever
   arrays; and IDs that survive renumbering.
 - Tracing compared with annotations passed down or cached, before and after simplification
   (including restricted simplification). Cases where a naive rule fails after simplification, and
-  that the chosen policy (recording, or keeping nodes) fixes.
+  that the chosen policy (recording, moving changes down, or keeping nodes) fixes.
 - Sampling in proportion to rates, against known distributions, including rates per locus and per
   position. Resuming from an output GIG, with caches rebuilt, giving the same behaviour.
 - Peak memory and time per birth, measured separately for passing annotations down, placing
@@ -835,11 +840,11 @@ These are proposed steps, each a separate pull request, not requirements of ever
   state or recorded changes? Which are worth reconstructing at all? Are rules on the iedges flexible
   enough for the biology needed (e.g. TE insertion preferences, centromere drive), or will most
   values set at events need recording?
-- **Which nodes must simplification keep** (with the planned option to keep flagged nodes,
-  {issue}`244`): those where values were recorded, and those
-  where a rule was applied at an insertion, or only the first, accepting that a derived value may be
-  lost? When is an equivalent change moved onto the descendants enough? What happens when the
-  history is cut off (e.g. at a horizon)?
+- **Keep nodes, or move changes down?** Simplification can keep the nodes where values were
+  recorded or rules applied (with the planned option to keep flagged nodes, {issue}`244`), or move
+  recorded changes down onto the descendants it keeps, as it moves mutations. Should derived values
+  be recorded by the simulator when the event happens, or by simplification, which would then need
+  the rules? What happens when the history is cut off (e.g. at a horizon)?
 - **How does a functional region respond** to insertions at its boundary, inversions, translocations,
   or the loss of its original material? Which rules are about the current context, rather than
   inherited labels? Which rule applies to an insertion exactly at a boundary, and which ways of
