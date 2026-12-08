@@ -40,7 +40,7 @@ paints a genome by the founder each part descends from (see the examples with
 draws several genomes one above another, with bands joining their homologous segments
 ({ref}`below <sec_tools_viz_stacks>`). {func}`~giglib.tools.viz.plot_inheritance` draws genomes in rows, e.g. a small pedigree, with a
 band for each iedge joining a child to its parent (see the {ref}`example <sec_examples_homology>`
-of finding homology).
+of finding homology), or schematics of a few genomes ({ref}`below <sec_tools_viz_inheritance>`).
 
 Here is a genome after 10 generations of a {ref}`forward simulation with microsatellites
 <sec_tools_simulation_microsatellites_forward>`, from founders simulated by msprime, with 100
@@ -184,6 +184,92 @@ _, ax = plt.subplots(figsize=(10, 4))
 # (outlined, so that the two copies of the duplicated region are seen to be two)
 viz.plot_genomes(gig, genomes, features=features, colours=colours, outline={"duplicated region"}, ax=ax);
 ```
+
+(sec_tools_viz_inheritance)=
+
+## Inheritance plots
+
+{func}`~giglib.tools.viz.plot_inheritance` can also draw schematics of a few genomes. Here, an
+ancestor's transposable element (TE) is copied into a repeat region of its child, and a
+descendant then loses the copy's flanks. The bands can be all drawn (left), or only where they
+join features (right, following the TE). The iedge of the copy is drawn as a dotted line
+(`lines`), rather than a wide band across the plot, and with `label_ends=False` and the rows
+aligned at their left ends, the plot is uncluttered. More, such as notes or arrows, can be drawn
+at the places given by {func}`~giglib.tools.viz.inheritance_layout`: position `p` of genome `u`
+is at `layout[u][0] + p`, and its bar is from `layout[u][1]` up 0.3.
+
+```{code-cell}
+import giglib as gigl
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(2)  # an ancestor, 100 long
+I = tables.nodes.add_row(1)  # its child, with a copy of A's TE (10-20) inserted at 50
+D = tables.nodes.add_row(0)  # a descendant of I, without 40-50 and 60-70 of I
+tables.iedges.add_row(I, A, child_left=0, child_right=50, parent_left=0, parent_right=50)
+copy = tables.iedges.add_row(I, A, child_left=50, child_right=60, parent_left=10, parent_right=20)
+tables.iedges.add_row(I, A, child_left=60, child_right=110, parent_left=50, parent_right=100)
+tables.iedges.add_row(D, I, child_left=0, child_right=40, parent_left=0, parent_right=40)
+tables.iedges.add_row(D, I, child_left=40, child_right=50, parent_left=50, parent_right=60)
+tables.iedges.add_row(D, I, child_left=50, child_right=90, parent_left=70, parent_right=110)
+tables.validate()
+gig = tables.graph()
+
+features = {
+    A: {"repeat region": ([40], [80]), "TE": ([10], [20])},
+    I: {"repeat region": ([40], [90]), "TE": ([10, 50], [20, 60])},
+    D: {"repeat region": ([40], [70]), "TE": ([10, 40], [20, 50])},
+}
+rows = [[A], [I], [D]]
+labels = {A: "Ancestor", I: "Insertion", D: "Descendant"}
+colours = {"repeat region": "tab:purple", "TE": "tab:orange"}
+fig, axes = plt.subplots(1, 2, figsize=(10, 2.5))
+for ax, bands in zip(axes, ["all", "features"]):
+    viz.plot_inheritance(
+        gig, rows, features=features, labels=labels, bands=bands, lines=[copy], align="left",
+        label_ends=False, colours=colours, ax=ax, legend=False,
+    )
+    ax.set_title(f'bands="{bands}"')
+layout = viz.inheritance_layout(gig, rows, align="left")
+x, y = layout[D]
+axes[1].annotate("flanks deleted", (x + 90, y), xytext=(0, -4), textcoords="offset points", ha="right", va="top")
+fig.tight_layout()
+```
+
+### Drawing on top
+
+Anything else can be drawn on the same axes, at the places given by
+{func}`~giglib.tools.viz.inheritance_layout`, called with the same `rows` and `align` as
+`plot_inheritance`. Here, one position is traced down three genomes, whose insertions upstream of
+it move it along: its position in each genome is found from the first, with
+{func}`~giglib.tools.features.homologous_intervals`, and drawn as dots, joined by a dotted line,
+over bars with nothing between them (`bands="none"`):
+
+```{code-cell}
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+# 5 new positions are inserted at 20 in B, and another 5 at 10 in C
+tables.iedges.add_row(B, A, child_left=0, child_right=20, parent_left=0, parent_right=20)
+tables.iedges.add_row(B, A, child_left=25, child_right=105, parent_left=20, parent_right=100)
+tables.iedges.add_row(C, B, child_left=0, child_right=10, parent_left=0, parent_right=10)
+tables.iedges.add_row(C, B, child_left=15, child_right=110, parent_left=10, parent_right=105)
+gig = tables.graph()
+
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 2.5))
+viz.plot_inheritance(
+    gig, rows, labels={A: "", B: "", C: ""}, bands="none", align="left", label_ends=False, legend=False, ax=ax
+)
+layout = viz.inheritance_layout(gig, rows, align="left")
+points = []
+for u in (A, B, C):
+    (start,), _ = homologous_intervals(gig, u, A, 40, 41)  # (the position homologous to A's 40)
+    x, y = layout[u]
+    points.append((x + start + 0.5, y + 0.15))  # (the middle of the position, and of the bar)
+ax.plot(*zip(*points), ":", color="goldenrod", linewidth=2, marker="o", markersize=12);
+```
+
+More schematics drawn in this way, with notes, arrows and brackets, are in the
+{ref}`annotations design note <sec_design_annotations>`, whose code can be shown and copied.
 
 ```{eval-rst}
 .. automodule:: giglib.tools.viz
