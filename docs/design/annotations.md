@@ -811,8 +811,8 @@ probably means the anchors' annotations were set up wrongly), or a way of resolv
 genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
 samples, so simplification keeps them). Anything else it needs to continue (e.g. the model's
 parameters) needs a place too: _giglib_'s tables have metadata for each row, but not yet for the
-tables as a whole (as _tskit_'s top-level metadata), which would need adding, and keeping when the
-tables are copied (e.g. by {meth}`~giglib.Tables.copy`, which {meth}`~giglib.Graph.dump_tables`
+tables as a whole (as _tskit_'s top-level metadata), which would need adding ({issue}`375`), and
+keeping when the tables are copied (e.g. by {meth}`~giglib.Tables.copy`, which {meth}`~giglib.Graph.dump_tables`
 uses). For reconstructable annotations, this is a cache of what tracing would give (and tests
 can compare the two), which could be left out to keep the output small, at the cost of tracing when
 resuming. For values held only by the simulator (kind D), it is the only record, so must be written.
@@ -851,7 +851,7 @@ These are proposed steps, each a separate pull request, not requirements of ever
    adopt, combine, and the rule at boundaries). Keep `Loci` for explicit repeat mutations until
    annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
    then replace it, and resume from the annotations in an output GIG rather than a separate `loci`
-   (with metadata for the tables as a whole, for the model's parameters).
+   (with top-level metadata for the model's parameters, {issue}`375`).
 5. **Annotations of breaks, and recombination maps:** using them to place crossovers (see
    {ref}`sec_design_recombination_maps`), e.g. a centromere that stays cold in the single-origin
    simulation as it expands.
