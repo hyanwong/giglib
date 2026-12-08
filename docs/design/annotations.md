@@ -148,8 +148,9 @@ probabilities.
 These are different ways in which a property of a genome can be determined. One model can use
 several of them at once.
 
-The schematics in this note are small GIGs, built by hand and drawn with the conventions of
-{ref}`sec_design_visualisation` (see its {ref}`examples <sec_design_visualisation_examples>`).
+The schematics in this note are small GIGs, built by hand and drawn with
+{func}`~giglib.tools.viz.plot_inheritance` (see {ref}`sec_tools_viz_inheritance`), whose code can
+be shown, and copied for other figures.
 They illustrate what annotations mean, not results of simulations. This helper is used by the
 figures:
 
