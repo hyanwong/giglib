@@ -405,6 +405,9 @@ viz.plot_inheritance(
     bands="features", lines=[te_in_B], align="left", label_ends=False,
     colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
 )
+# (the descendant has the TE, at 30-40, but none of the region around it)
+assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
+assert len(features[C]["region"][0]) == 0
 x, y = viz.inheritance_layout(gig, rows, align="left")[C]
 ax.annotate("flanks deleted", (x + 60, y + 0.15), xytext=(8, 0), textcoords="offset points", va="center")
 ax.set_title("Does the TE keep the value it adopted?");
@@ -425,6 +428,10 @@ features = {
     u: {"region": homologous_intervals(gig, u, A, 40, 80), "TE": homologous_intervals(gig, u, A, 10, 20)}
     for u in (A, C)
 }
+# (the same TE and region in the descendant as before B was bypassed, so the iedges can't tell
+# whether the TE was ever in the region)
+assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
+assert len(features[C]["region"][0]) == 0
 _, ax = plt.subplots(figsize=(8, 2.3))
 viz.plot_inheritance(
     gig, [[A], [C]], features=features, labels={A: "Ancestor", C: "Descendant"},
@@ -555,7 +562,9 @@ crossover. So the cost is small, provided that:
 
 A genome's annotation can instead be found when needed, by tracing a lineage back until it reaches
 an anchor, a recorded value or new material. Tracing a position can often also give the span of
-positions around it that have the same ancestry, and so the same annotation.
+positions around it that have the same ancestry; the annotation is the same over the part of that
+span that maps into a single interval of the ancestor's annotation (or of a recorded change), as an
+anchor can have different values within one inherited interval.
 
 ### Looking up one place, or choosing among all features
 
@@ -790,8 +799,11 @@ probably means the anchors' annotations were set up wrongly), or a way of resolv
 
 **A GIG output by a simulator should be enough to resume it.** The simulator writes the current
 genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
-samples, so simplification keeps them), with anything else it needs to continue in the metadata of
-the tables. For reconstructable annotations, this is a cache of what tracing would give (and tests
+samples, so simplification keeps them). Anything else it needs to continue (e.g. the model's
+parameters) needs a place too: _giglib_'s tables have metadata for each row, but not yet for the
+tables as a whole (as _tskit_'s top-level metadata), which would need adding, and keeping when the
+tables are copied (e.g. by {meth}`~giglib.Tables.copy`, which {meth}`~giglib.Graph.dump_tables`
+uses). For reconstructable annotations, this is a cache of what tracing would give (and tests
 can compare the two), which could be left out to keep the output small, at the cost of tracing when
 resuming. For values held only by the simulator (kind D), it is the only record, so must be written.
 There is no need to keep the whole history of such values just to resume, and conversely, keeping
@@ -828,7 +840,8 @@ These are proposed steps, each a separate pull request, not requirements of ever
    microsatellites (alongside the slippage process), origins of TEs with an index of active copies, and insertion policies (inherit,
    adopt, combine, and the rule at boundaries). Keep `Loci` for explicit repeat mutations until
    annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
-   then replace it, and resume from the annotations in an output GIG rather than a separate `loci`.
+   then replace it, and resume from the annotations in an output GIG rather than a separate `loci`
+   (with metadata for the tables as a whole, for the model's parameters).
 5. **Annotations of breaks, and recombination maps:** using them to place crossovers (see
    {ref}`sec_design_recombination_maps`), e.g. a centromere that stays cold in the single-origin
    simulation as it expands.
