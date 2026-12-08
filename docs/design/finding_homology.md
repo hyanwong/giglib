@@ -1,3 +1,16 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
 (sec_design_finding_homology)=
 
 # Finding homology quickly
@@ -56,6 +69,82 @@ paths, where `x` is at position `a_x` and `y` at `a_y`.
 Where the genomes are colinear, the step corrects the guess by exactly the indels between it and
 the homologue, so few steps should be needed, and each costs about the depth of the graph, whatever
 the lengths of the genomes.
+
+For example, here `u` has gained 5 positions (an insertion, in green) since its common ancestor
+with `v`, `A`, and `v` has lost 10 (a deletion, the black mark). Position 60 of `u` is traced up
+(blue) to position 55 of `A`. The guess in proportion to the genomes' lengths, position 51 of `v`, is
+traced up (dashed) to position 61 of `A`, so isn't homologous. Mapping 55 back down the guess's
+path, through the inverse of the same iedges (orange), gives position 45 of `v`, the homologue, in
+one step: the guess is corrected by the difference the indels make. The search also returns the
+whole block of homology around the two positions (shaded, as described next): the stretch that
+reaches `A` through the same iedges in both genomes, which ends on the left where `v`'s iedge from
+`A` starts, after the deletion.
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+from giglib.tools import viz
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(2)
+U = tables.nodes.add_row(1)  # u's parent
+V = tables.nodes.add_row(1)  # v's parent
+u = tables.nodes.add_row(0)
+v = tables.nodes.add_row(0)
+# U has 5 new positions at 10 (an insertion), and V has lost A's positions 20 to 30 (a deletion)
+tables.iedges.add_row(U, A, child_left=0, child_right=10, parent_left=0, parent_right=10)
+tables.iedges.add_row(U, A, child_left=15, child_right=105, parent_left=10, parent_right=100)
+tables.iedges.add_row(V, A, child_left=0, child_right=20, parent_left=0, parent_right=20)
+tables.iedges.add_row(V, A, child_left=20, child_right=90, parent_left=30, parent_right=100)
+tables.iedges.add_row(u, U, child_right=105)
+tables.iedges.add_row(v, V, child_right=90)
+tables.sort()
+tables.validate()
+
+x = 60
+guess = x * 90 // 105  # in proportion to the genomes' lengths
+block = tables.find_homology_block(u, v, x, guess=guess)
+y = block.map.position(x)  # the homologue found
+x_path, guess_path, y_path = tables.lineage(u, x), tables.lineage(v, guess), tables.lineage(v, y)
+# (the positions described in the text, so that the build fails if they change)
+assert (guess, x_path[-1].position, guess_path[-1].position, y) == (51, 55, 61, 45)
+
+gig = tables.copy().graph()
+rows = [[A], [U, V], [u, v]]
+layout = viz.inheritance_layout(gig, rows)
+shade = "#fde0c5"
+features = {
+    A: {"block": ([block.mrca_segment.left], [block.mrca_segment.right], shade)},
+    U: {"insertion": ([10], [15], "tab:green")},
+    V: {"deletion": ([20], [21])},
+    u: {"insertion": ([10], [15], "tab:green"), "block": ([block.u.left], [block.u.right], shade)},
+    v: {"deletion": ([20], [21]), "block": ([block.v.left], [block.v.right], shade)},
+}
+fig, ax = plt.subplots(figsize=(10, 3.5))
+viz.plot_inheritance(
+    gig, rows, features=features, marks={"deletion"}, labels={A: "A", U: "", V: "", u: "u", v: "v"}, ax=ax
+)
+feature_legend = ax.get_legend()
+
+
+def draw(path, **kwargs):
+    # A lineage, through the middle of each genome's bar (0.3 high), at its position there
+    points = [(layout[step.node][0] + step.position + 0.5, layout[step.node][1] + 0.15) for step in path]
+    return ax.plot(*zip(*points), marker="o", markersize=4, **kwargs)[0]
+
+
+lines = [
+    draw(x_path, color="tab:blue", label=f"lineage of x = {x} in u"),
+    draw(guess_path, color="0.4", linestyle="--", label=f"lineage of the guess, {guess} in v"),
+    draw(y_path, color="tab:orange", label=f"{x_path[-1].position} in A, mapped down: {y} in v"),
+]
+ax.legend(handles=lines, loc="lower left", bbox_to_anchor=(1, 0), frameon=False)
+ax.add_artist(feature_legend)
+plt.show()
+```
 
 **Blocks, not just positions.** Each step of a lineage goes through an iedge, whose child interval,
 mapped back to the start genome, is a stretch of it that goes the same way, with the same map.
@@ -144,6 +233,24 @@ only on the closest homologues. The choices are:
 enough colinear chain of homology, in the same orientation, outside excluded regions), checking
 only the homology near a proposed break, rather than listing every allowed crossover.
 
+**Where the homology to chain comes from.** The chains can be built from homology found in four
+ways, from the most global to the most local:
+
+1. **All the homology** (`mode="all"`, as a {func}`homology plot <giglib.tools.viz.plot_homology>`
+   draws by default), including the remote homology between paralogous copies. Not used, as the
+   chaining would then have to tell allelic chains from paralogous ones.
+2. **The homology through each lineage's first MRCA, over the whole of both genomes**
+   ({func}`~giglib.tools.recombination.allowed_crossovers`, with `find_homology` in its default
+   mode, `"first_mrca"`): chain all the blocks ({func}`~giglib.tools.homology.longest_paths`), list
+   every allowed break, and choose one uniformly. Its cost grows with the lengths of both genomes
+   (about 2.4 s per meiosis at 50 Mb). This is the fall-back of `sample_crossover`.
+3. **A window of `u`, against the whole of `v`** (`find_homology` with `u_left` and `u_right`,
+   {pr}`271`): local in `u` only, so its cost still grows with the length of `v`. Not used to place
+   crossovers.
+4. **Stabs in both genomes** (`sample_crossover`, below): each stab is a search from a guess, as
+   above, so the cost is local in both genomes (about 1 ms per meiosis at 50 Mb, whatever the
+   genomes' lengths).
+
 **The algorithm:**
 
 1. **Propose** a break `b` of `u` (between its positions `b - 1` and `b`) uniformly, and reject it
@@ -173,6 +280,131 @@ only the homology near a proposed break, rather than listing every allowed cross
 4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
    crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
    when most of `u` is excluded).
+
+For example, here genomes `u` and `v` differ by a deletion of 3 positions (at 30 in `v`), an
+extra repeat unit of 4 positions in `v` (a copy of the unit before it, at 60), and an inversion
+(from 85 in `u`). This homology plot shows the stabs made by `sample_crossover` for a break at 45,
+with `max_gap` of 6 and `min_chain_length` of 70: each is a point at the position of `u` stabbed
+and the guess in `v` (a cross if the block found is reversed, so can't continue the chain), and the
+blocks found are shaded:
+
+1. The stab at the break, from the guess in proportion to the genomes' lengths, finds the block
+   containing it, from 33 to 64 of `u`.
+2. Walking right, the stab `max_gap` past the block's end, guessing the same offset, finds the
+   next block, skipping the extra repeat unit (the short line above the diagonal) in one stab. The
+   guess is corrected by the unit's length.
+3. The next stab finds only the inversion, which can't continue the chain, and so does
+4. the search of the gap from its start, so the chain ends on the right, at 85.
+5. Backtracking, the search of the first block's gap finds the second block again, which has
+   already been followed (a cheap stab, as it reuses the lineages traced before).
+6. Walking left, one stab past the deletion finds the block from 0 to 30, so the chain spans 0 to
+   85 of `u` (the arrow): at least `min_chain_length`, so a crossover is allowed at the break.
+
+```{code-cell}
+:tags: [hide-input]
+
+from giglib.tools import recombination
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(1)
+u = tables.nodes.add_row(0)
+v = tables.nodes.add_row(0)
+tables.iedges.add_row(u, A, child_right=120)
+# v differs from A (and u) by a deletion of A's 30-33, an extra copy of A's 60-64 after it, and an
+# inversion of A's 85-100, as (child_left, child_right, parent_left, parent_right)
+for child_left, child_right, parent_left, parent_right in [
+    (0, 30, 0, 30), (30, 61, 33, 64), (61, 65, 60, 64), (65, 86, 64, 85), (86, 101, 100, 85), (101, 121, 100, 120)
+]:
+    tables.iedges.add_row(
+        v, A, child_left=child_left, child_right=child_right, parent_left=parent_left, parent_right=parent_right
+    )
+tables.sort()
+tables.validate()
+
+
+class RecordStabs:
+    # The tables, recording each stab (each call of find_homology_block) and the block it finds
+    def __init__(self, tables):
+        self.tables, self.stabs = tables, []
+
+    def find_homology_block(self, u, v, position, **kwargs):
+        block = self.tables.find_homology_block(u, v, position, **kwargs)
+        self.stabs.append((position, kwargs["guess"], block))
+        return block
+
+
+class ProposeBreak:
+    # A stand-in for a random number generator, always proposing the same break
+    def __init__(self, at):
+        self.at = at
+
+    def integers(self, low, high):
+        return self.at
+
+
+recorded = RecordStabs(tables)
+crossover = recombination.sample_crossover(
+    recorded, u, v, ProposeBreak(45), u_length=120, v_length=121, min_chain_length=70, max_gap=6
+)
+print("Breaks in u and v:", crossover)
+# (the stabs described in the text, so that the build fails if they change)
+assert [x for x, _, _ in recorded.stabs] == [45, 70, 91, 85, 64, 26]
+assert crossover == (45, 42)
+
+fig, ax = plt.subplots(figsize=(6.5, 6.5))
+viz.plot_homology(tables.copy().graph(), u, v, mode="first_mrca", ax=ax, cmap="Greys", linewidth=1.5)
+ax.figure.axes[-1].remove()  # (no colour bar: all the homology is through A)
+ax.axvline(45, color="tab:red", linestyle=":", linewidth=1)
+ax.annotate("break", (45, 121), color="tab:red", ha="center", va="bottom")
+shaded = set()
+for i, (x, guess, block) in enumerate(recorded.stabs, start=1):
+    usable = block is not None and not block.is_reversed
+    if usable and block not in shaded:
+        shaded.add(block)
+        ax.plot([block.u.left, block.u.right], [block.v.left, block.v.right], color="tab:orange", linewidth=6, alpha=0.5)
+    ax.plot(x, guess, "o" if usable else "x", color="tab:blue", markersize=6)
+    ax.annotate(str(i), (x, guess), xytext=(-10, 4), textcoords="offset points", color="tab:blue")
+ax.annotate("", (0, -6), (85, -6), arrowprops=dict(arrowstyle="<->", color="tab:orange"))
+ax.annotate("the chain", (42, -6), xytext=(0, 3), textcoords="offset points", color="tab:orange", ha="center")
+ax.set_xlim(0, 120)
+ax.set_ylim(-10, 121)
+ax.set_xlabel("position in u")
+ax.set_ylabel("position in v")
+plt.show()
+```
+
+**Breaks in repeats that aren't excluded.** Excluded regions are rejected before any tracing, but
+a break can fall in a repeat that the caller hasn't excluded:
+
+- **In a microsatellite,** whose repeat units are homologous to each other as far as the GIG records
+  them as copies: units gained by expansion are copies of a unit, and
+  {func}`giglib.tools.indels.from_tree_sequence` makes all the units of a microsatellite copies of
+  one unit of a repeat ancestor, but the units of founders with no such history (e.g. those of
+  `run()` in the microsatellite simulator) are distinct positions, so a stab among them behaves as
+  in any other sequence. Where units are copies, the stab finds whichever unit the search reaches
+  from the guess: the allelic one, or one shifted by a whole number of units. As for any break, it
+  is accepted if a chain of colinear blocks through that block, with gaps of at most `max_gap` in
+  each genome, spans `min_chain_length` positions of `u`: e.g. through the flanks either side (as
+  when the walk skips microsatellites), if the shifted block is within `max_gap` of each flank in
+  both genomes, or within the array alone, if it is long enough. With a shifted
+  unit, the break in `v` is shifted by whole units too, and the child's array has a different
+  number of units from either parent's: an *unequal crossover*. The GIG records this correctly,
+  and it is a real mechanism (the centromere of the microsatellite simulator stands in for it on
+  purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
+  of their mutation model. A simulator that keeps its own record of each microsatellite's units
+  (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
+  exclude them, as its record assumes that crossovers are allelic. If no such chain is long enough,
+  the break is rejected.
+- **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
+  goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes
+  up from the allelic site, so mapping back down the guess's path soon leaves an iedge, and the
+  search steps outwards a span at a time. Either it gives up (after `max_steps`), and the break is
+  rejected, or it finds `v`'s copy of the source element, which is ectopic (see below). Rejecting
+  the break is right, as `v` has nothing allelic there. If the element (with any colinear blocks
+  next to it) is shorter than `min_chain_length`, listing wouldn't allow a break there either, so
+  a search that gives up doesn't bias where crossovers go. But if it is longer, listing allows an
+  ectopic crossover there, which a search that gives up misses, so sampling favours other breaks:
+  the bias described below.
 
 **Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
 {ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
