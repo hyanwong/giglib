@@ -478,6 +478,20 @@ class TestPlotInheritance:
         assert matplotlib.colors.to_hex(first) == "#ff0000"
         assert matplotlib.colors.to_hex(second) == matplotlib.colors.to_hex("0.2")
 
+    def test_line_behind_bars(self):
+        # A line passing a row of genomes goes behind their bars (drawn after it, at the same
+        # zorder): here, node 1's iedge passes node 2's row
+        ax = viz.plot_inheritance(pedigree(), [[0], [2], [1]], lines=[1])
+        line_collection = ax.collections[2]
+        bar_collections = ax.collections[3:]
+        assert all(c.get_zorder() == line_collection.get_zorder() for c in bar_collections)
+
+    def test_rgba_colour(self):
+        # A colour given as an array, rather than a string, is not compared with "none"
+        features = {u: {"region": ([0], [10])} for u in (0, 2)}
+        ax = viz.plot_inheritance(pedigree(), [[0], [2]], features=features, colours={"region": np.array([1, 0, 0, 1])})
+        assert len(ax.collections[1].get_paths()) == 1
+
     def test_no_end_labels(self):
         ax = viz.plot_inheritance(pedigree(), [[0], [1]], label_ends=False)
         assert [t.get_text() for t in ax.texts] == ["0", "1"]
