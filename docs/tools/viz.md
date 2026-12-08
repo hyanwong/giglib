@@ -15,13 +15,15 @@ kernelspec:
 
 # Visualisation
 
-The `giglib.tools.viz` module draws genomes and their homology (see the {ref}`visualisation design
-note <sec_design_visualisation>`): the homology between two genomes, as a homology plot (akin to a
-dot plot, but of homology by descent rather than sequence similarity:
-{func}`~giglib.tools.viz.plot_homology`) or a matrix
-({func}`~giglib.tools.viz.plot_homology_matrix`), for which see the examples in the {ref}`homology
-design note <sec_design_homology>`; and *genome maps*, below. Like the rest of `giglib.tools`, it
-is experimental, and it needs matplotlib, which _giglib_ itself doesn't.
+The `giglib.tools.viz` module draws genomes, how they are inherited, and their homology:
+*genome maps* of one genome or a stack of several, and *inheritance plots* of a few genomes in rows
+(below), and the homology between two genomes, as a homology plot (akin to a dot plot, but of
+homology by descent rather than sequence similarity: {func}`~giglib.tools.viz.plot_homology`) or a
+matrix ({func}`~giglib.tools.viz.plot_homology_matrix`), for which see the examples in the
+{ref}`homology design note <sec_design_homology>`. Pages that use each plot are listed
+{ref}`below <sec_tools_viz_used>`, and the decisions behind them are in the {ref}`visualisation
+design note <sec_design_visualisation>`. Like the rest of `giglib.tools`, it is experimental, and it
+needs matplotlib, which _giglib_ itself doesn't.
 
 ## Genome maps
 
@@ -270,6 +272,20 @@ ax.plot(*zip(*points), ":", color="goldenrod", linewidth=2, marker="o", markersi
 
 More schematics drawn in this way, with notes, arrows and brackets, are in the
 {ref}`annotations design note <sec_design_annotations>`, whose code can be shown and copied.
+
+(sec_tools_viz_used)=
+
+## Where the plots are used
+
+More examples, in context:
+
+| Plot | Used in |
+|---|---|
+| {func}`~giglib.tools.viz.plot_genome` | the simulations: {ref}`no recombination <sec_tools_simulation_no_recombination>`, {ref}`one crossover <sec_tools_simulation_one_break>`, {ref}`small indels <sec_tools_simulation_indels_backward>`, and microsatellites {ref}`backward <sec_tools_simulation_microsatellites_backward>` and {ref}`forward <sec_tools_simulation_microsatellites_forward>` in time; {ref}`sec_design_annotations` |
+| {func}`~giglib.tools.viz.plot_genomes` | an {ref}`inversion <sec_tools_simulation_one_break>` |
+| {func}`~giglib.tools.viz.plot_inheritance` | {ref}`finding homology <sec_examples_homology>` (with the segments of each record drawn on top), {ref}`sec_design_tracing`, {ref}`finding homology quickly <sec_design_finding_homology>` (with lineages drawn on top), and the schematics of {ref}`sec_design_annotations` |
+| {func}`~giglib.tools.viz.plot_homology` | {ref}`the concepts <sec_concepts_homology>`, {ref}`examples <sec_examples>`, the {ref}`homology <sec_design_homology>`, {ref}`recombination <sec_design_recombination>` and {ref}`finding homology quickly <sec_design_finding_homology>` design notes, and the {ref}`single-origin simulation <sec_tools_simulation_single_origin>` |
+| {func}`~giglib.tools.viz.plot_homology_matrix` | the {ref}`homology design note <sec_design_homology>`, and the {ref}`single-origin simulation <sec_tools_simulation_single_origin>` |
 
 ```{eval-rst}
 .. automodule:: giglib.tools.viz
