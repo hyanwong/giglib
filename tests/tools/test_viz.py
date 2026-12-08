@@ -394,6 +394,16 @@ class TestInheritanceLayout:
         with pytest.raises(ValueError, match="only be drawn once"):
             viz.inheritance_layout(pedigree(), [[0], [1, 0]])
 
+    @pytest.mark.parametrize(("align", "x"), [("left", 0), ("right", 23)])
+    def test_aligned(self, align, x):
+        # The parent (30 long) is above the left or right end of the row below (53 wide)
+        layout = viz.inheritance_layout(pedigree(), [[0], [1, 2]], align=align)
+        assert layout[0] == (x, 1.35)
+
+    def test_bad_align(self):
+        with pytest.raises(ValueError, match="align must be one of"):
+            viz.inheritance_layout(pedigree(), [[0], [1]], align="center")
+
 
 class TestPlotInheritance:
     def test_a_band_for_each_iedge(self):
@@ -424,6 +434,53 @@ class TestPlotInheritance:
     def test_features(self):
         ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]], features={2: {"exon": ([5], [8])}})
         assert [t.get_text() for t in ax.get_legend().get_texts()] == ["exon", "inherited"]
+
+    @staticmethod
+    def region():
+        # The parent's positions 12 to 15, inverted in node 1, at its positions 15 to 18
+        return {0: {"region": ([12], [15])}, 1: {"region": ([15], [18])}}
+
+    def test_band_joining_features(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]], features=self.region())
+        (band,) = ax.collections[1].get_paths()
+        top_left, top_right, bottom_right, bottom_left = band.vertices[:4]
+        # (crossing over, from the parent, placed at 0, to the child, also at 0)
+        assert (top_left[0], top_right[0], bottom_right[0], bottom_left[0]) == (15, 12, 18, 15)
+
+    def test_only_feature_bands(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]], features=self.region(), bands="features")
+        assert len(ax.collections[0].get_paths()) == 0
+        assert len(ax.collections[1].get_paths()) == 1
+        assert "inherited" not in [t.get_text() for t in ax.get_legend().get_texts()]
+
+    def test_no_bands(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]], features=self.region(), bands="none")
+        assert [len(c.get_paths()) for c in ax.collections[:2]] == [0, 0]
+
+    def test_bad_bands(self):
+        with pytest.raises(ValueError, match="bands must be one of"):
+            viz.plot_inheritance(pedigree(), [[0], [1]], bands="some")
+
+    def test_line_instead_of_band(self):
+        # Node 1's inverted iedge (ID 1) is a line from the middle of the parent's interval,
+        # at the bottom of its bar, to the middle of the child's, at the top of its bar
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]], lines=[1])
+        assert len(ax.collections[0].get_paths()) == 2
+        (line,) = ax.collections[2].get_segments()
+        assert np.allclose(line, [[15, 1.35], [15, 0.65]])
+        assert ax.collections[2].get_linestyle()[0][1] is not None  # (dotted, not solid)
+
+    def test_line_in_feature_colour(self):
+        # A line is in a feature's colour if it joins the feature all along, and grey otherwise
+        features = {0: {"region": ([0], [10])}, 2: {"region": ([0], [10])}}
+        ax = viz.plot_inheritance(pedigree(), [[0], [2]], features=features, colours={"region": "red"}, lines=[3, 4])
+        first, second = ax.collections[2].get_colors()
+        assert matplotlib.colors.to_hex(first) == "#ff0000"
+        assert matplotlib.colors.to_hex(second) == matplotlib.colors.to_hex("0.2")
+
+    def test_no_end_labels(self):
+        ax = viz.plot_inheritance(pedigree(), [[0], [1]], label_ends=False)
+        assert [t.get_text() for t in ax.texts] == ["0", "1"]
 
 
 class TestPlotHomology:

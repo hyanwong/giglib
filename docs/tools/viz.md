@@ -43,7 +43,7 @@ cross over where one is reversed relative to the other (see the example of an
 `align`, at their centres or right ends (e.g. for genomes of very different lengths).
 {func}`~giglib.tools.viz.plot_inheritance` draws genomes in rows, e.g. a small pedigree, with a
 band for each iedge joining a child to its parent (see the {ref}`example <sec_examples_homology>`
-of finding homology).
+of finding homology), or schematics of a few genomes ({ref}`below <sec_tools_viz_inheritance>`).
 
 Here is a genome after 10 generations of a {ref}`forward simulation with microsatellites
 <sec_tools_simulation_microsatellites_forward>`, from founders simulated by msprime, with 100
@@ -84,6 +84,56 @@ fig, (top, bottom) = plt.subplots(2, 1, figsize=(10, 3.5))
 viz.plot_genome(gig.sequence_length(u), features, ax=top)
 viz.plot_genome(gig.sequence_length(u), features, left=230_000, right=320_000, ax=bottom, legend=False)
 top.indicate_inset_zoom(bottom, edgecolor="black")
+fig.tight_layout()
+```
+
+(sec_tools_viz_inheritance)=
+
+## Inheritance plots
+
+{func}`~giglib.tools.viz.plot_inheritance` can also draw schematics of a few genomes. Here, an
+ancestor's transposable element (TE) is copied into a repeat region of its child, and a
+descendant then loses the copy's flanks. The bands can be all drawn (left), or only where they
+join features (right, following the TE). The iedge of the copy is drawn as a dotted line
+(`lines`), rather than a wide band across the plot, and with `label_ends=False` and the rows
+aligned at their left ends, the plot is uncluttered. More, such as notes or arrows, can be drawn
+at the places given by {func}`~giglib.tools.viz.inheritance_layout`: position `p` of genome `u`
+is at `layout[u][0] + p`, and its bar is from `layout[u][1]` up 0.3.
+
+```{code-cell}
+import giglib as gigl
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(2)  # an ancestor, 100 long
+I = tables.nodes.add_row(1)  # its child, with a copy of A's TE (10-20) inserted at 50
+D = tables.nodes.add_row(0)  # a descendant of I, without 40-50 and 60-70 of I
+tables.iedges.add_row(I, A, child_left=0, child_right=50, parent_left=0, parent_right=50)
+copy = tables.iedges.add_row(I, A, child_left=50, child_right=60, parent_left=10, parent_right=20)
+tables.iedges.add_row(I, A, child_left=60, child_right=110, parent_left=50, parent_right=100)
+tables.iedges.add_row(D, I, child_left=0, child_right=40, parent_left=0, parent_right=40)
+tables.iedges.add_row(D, I, child_left=40, child_right=50, parent_left=50, parent_right=60)
+tables.iedges.add_row(D, I, child_left=50, child_right=90, parent_left=70, parent_right=110)
+tables.validate()
+gig = tables.graph()
+
+features = {
+    A: {"repeat region": ([40], [80]), "TE": ([10], [20])},
+    I: {"repeat region": ([40], [90]), "TE": ([10, 50], [20, 60])},
+    D: {"repeat region": ([40], [70]), "TE": ([10, 40], [20, 50])},
+}
+rows = [[A], [I], [D]]
+labels = {A: "Ancestor", I: "Insertion", D: "Descendant"}
+colours = {"repeat region": "tab:purple", "TE": "tab:orange"}
+fig, axes = plt.subplots(1, 2, figsize=(10, 2.5))
+for ax, bands in zip(axes, ["all", "features"]):
+    viz.plot_inheritance(
+        gig, rows, features=features, labels=labels, bands=bands, lines=[copy], align="left",
+        label_ends=False, colours=colours, ax=ax, legend=False,
+    )
+    ax.set_title(f'bands="{bands}"')
+layout = viz.inheritance_layout(gig, rows, align="left")
+x, y = layout[D]
+axes[1].annotate("flanks deleted", (x + 90, y), xytext=(0, -4), textcoords="offset points", ha="right", va="top")
 fig.tight_layout()
 ```
 

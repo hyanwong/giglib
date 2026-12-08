@@ -173,6 +173,16 @@ so they look alike. {func}`giglib.tools.viz.inheritance_layout` gives where each
 so that more can be drawn on top (as in the {ref}`example <sec_examples_homology>` of finding
 homology, which colours the segments of each record of homology).
 
+The same function draws schematics, e.g. for the design notes ({ref}`example
+<sec_tools_viz_inheritance>`). Its bands are coloured where they join features, as in
+`plot_genomes`, and `bands="features"` draws only those parts, so that one region can be followed
+down the rows. The iedges chosen in `lines` are drawn as dotted lines instead, between the middles
+of their intervals (e.g. a transposed copy, whose band would cross the plot). They are chosen by
+iedge ID, which is exact (one parent and child can have several iedges) and known when a
+schematic is built. A function choosing how to draw each iedge would be more general, but no
+figure needs it yet. Notes and arrows are left to matplotlib, at the places given by
+`inheritance_layout`.
+
 ## View 3: a consensus of many genomes
 
 ### Consensus coordinates
@@ -284,7 +294,7 @@ In `giglib.tools.viz`:
   options for colours, outlines, marks, the legend and the axis (e.g. for stacked genomes).
 - `plot_genomes(gig, genomes, features=..., align=...)`: view 2.
 - `plot_inheritance(gig, rows, ...)` and `inheritance_layout(gig, rows)`: genomes in rows (e.g. a
-  pedigree), with a band for each iedge.
+  pedigree), with a band (or with `lines`, a dotted line) for each iedge.
 - `plot_homology(gig, u, v)` and `plot_homology_matrix(gig, u, v)`: the homology between two
   genomes, as a homology plot (akin to a dot plot) or a matrix.
 - `loci_features(loci, u)`: the features of genome `u` in a `Loci` (its microsatellites, and its
