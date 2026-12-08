@@ -405,12 +405,17 @@ viz.plot_inheritance(
     bands="features", lines=[te_in_B], align="left", label_ends=False,
     colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
 )
-# (the descendant has the TE, at 30-40, but none of the region around it)
-assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
-assert len(features[C]["region"][0]) == 0
 x, y = viz.inheritance_layout(gig, rows, align="left")[C]
 ax.annotate("flanks deleted", (x + 60, y + 0.15), xytext=(8, 0), textcoords="offset points", va="center")
 ax.set_title("Does the TE keep the value it adopted?");
+```
+
+```{code-cell}
+:tags: [remove-cell]
+
+# (not shown) The descendant has the TE, at 30-40, but none of the region around it
+assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
+assert len(features[C]["region"][0]) == 0
 ```
 
 If the node where the TE landed is simplified away, the descendant's iedges lead straight back to
@@ -428,10 +433,6 @@ features = {
     u: {"region": homologous_intervals(gig, u, A, 40, 80), "TE": homologous_intervals(gig, u, A, 10, 20)}
     for u in (A, C)
 }
-# (the same TE and region in the descendant as before B was bypassed, so the iedges can't tell
-# whether the TE was ever in the region)
-assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
-assert len(features[C]["region"][0]) == 0
 _, ax = plt.subplots(figsize=(8, 2.3))
 viz.plot_inheritance(
     gig, [[A], [C]], features=features, labels={A: "Ancestor", C: "Descendant"},
@@ -439,6 +440,15 @@ viz.plot_inheritance(
     colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
 )
 ax.set_title("Bypassing the insertion: where the TE landed is lost");
+```
+
+```{code-cell}
+:tags: [remove-cell]
+
+# (not shown) The same as before B was bypassed, so the iedges can't tell whether the TE was
+# ever in the region
+assert features[C]["TE"][0].tolist() == [30] and features[C]["TE"][1].tolist() == [40]
+assert len(features[C]["region"][0]) == 0
 ```
 
 If the value is evaluated in the current context (model 3), the lost history doesn't matter. If
