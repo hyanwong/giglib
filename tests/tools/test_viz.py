@@ -309,6 +309,17 @@ class TestPlotGenomes:
         (band,) = ax.collections[1].get_paths()
         assert (band.vertices[:4, 0].min(), band.vertices[:4, 0].max()) == (10, 15)
 
+    def test_bands_for_a_kind_in_two_groups(self):
+        # "region" is in two groups of genome 1, and both its intervals are joined to genome 2
+        gig = graph((1, 0, 70, 0, 70), (2, 0, 70, 0, 70))
+        features = {
+            1: {"A": {"region": ([10], [20])}, "B": {"region": ([50], [60])}},
+            2: {"region": ([10], [60])},
+        }
+        ax = viz.plot_genomes(gig, [1, 2], features=features)
+        lefts = sorted(band.vertices[0, 0] for band in ax.collections[1].get_paths())
+        assert lefts == [10, 50]
+
     def test_same_arrangement(self):
         gig = graph((1, 0, 30, 0, 30), (2, 0, 30, 0, 30))
         features = {u: {"region": ([10], [20])} for u in (1, 2)}

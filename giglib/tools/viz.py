@@ -499,13 +499,16 @@ def _joinable(kinds, colours):
     """
     The intervals of each kind of feature of a genome (given as ``kinds``, from
     :func:`_leaf_kinds`) that bands can join, sorted, as a dict: all but those drawn only as
-    chevrons (coloured ``"none"``). Found once per genome, for :func:`_feature_joins`
+    chevrons (coloured ``"none"``). Found once per genome, for :func:`_feature_joins`. A kind
+    in several groups (e.g. ``"region"`` in two) has the intervals of all of them
     """
-    return {
-        name: _sorted_intervals(starts, ends)
-        for name, _, starts, ends, _ in kinds
-        if not (isinstance(colours[name], str) and colours[name] == "none")
-    }
+    starts_and_ends = {}
+    for name, _, starts, ends, _ in kinds:
+        if not (isinstance(colours[name], str) and colours[name] == "none"):
+            all_starts, all_ends = starts_and_ends.setdefault(name, ([], []))
+            all_starts.extend(np.asarray(starts).tolist())
+            all_ends.extend(np.asarray(ends).tolist())
+    return {name: _sorted_intervals(starts, ends) for name, (starts, ends) in starts_and_ends.items()}
 
 
 def _feature_joins(a_features, b_features, colours, a_interval, a_to_b):
