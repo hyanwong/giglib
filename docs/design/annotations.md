@@ -52,6 +52,39 @@ genome and without simulating DNA sequences. Related: {ref}`sec_design_visualisa
   annotation through the iedges and for tracing it back; caches, recorded changes and
   annotation-aware simplification are added only when a real use needs them.
 
+## Background, for newcomers
+
+A few terms that this note relies on (see {ref}`sec_concepts` for more):
+
+- **Iedge:** a record that one interval of a child's genome is inherited from an interval of a
+  parent's genome, with its coordinates in each (so the two can differ, e.g. after an insertion or
+  inversion). Following a position back through the iedges is *tracing*.
+- **Anchor:** a genome on which a simulator writes facts directly, rather than having them
+  inherited (below).
+- **Simplification:** removing the parts of a GIG that aren't needed to describe the ancestry of
+  the samples (e.g. the current population), to keep a long simulation small. It removes many
+  ancestors, and joins the iedges that went through them into iedges that bypass them (see
+  {ref}`sec_design_simplification`). Its mutations on a removed ancestor are moved down to the
+  nearest kept descendant.
+- **Reconstructable:** an annotation of any genome kept in the GIG can be worked out again from
+  what the GIG records, at any time, including after simplification.
+- **Materialised (or cached):** stored explicitly on a genome, rather than worked out when needed.
+
+## The decisions to make
+
+These are the main choices that this note sets out. Most can be made separately for each kind of
+annotation, and by each simulator; _giglib_'s part is to make each option possible and clear.
+
+| Decision | Options | This note's leaning |
+|---|---|---|
+| Where are facts written? | On anchors (founders, or samples), or where a feature arises (its node of origin) | Both, as suits the feature |
+| What determines a value? | Inherited; worked out from the genome as it is now; set by an event; held only by the simulator | Depends on the biology, per kind of annotation |
+| How is a value set at an event kept? | Derived again by a rule on the iedges; recorded on the node where it was set; held only by the simulator | Recorded, or derived and then recorded before simplification can hide its evidence |
+| What happens on simplification? | Keep the nodes that annotations need (needs a planned option of `simplify`); move recorded changes down to kept descendants, as for mutations | Open |
+| Where is it stored? | Node metadata; a new table | Node metadata (a new table would need very strong justification) |
+| How is it computed during a simulation? | Traced back when needed; passed down to each child at birth; an index for sampling | Passed down for what the model uses at every birth, traced for the rest |
+| What does an output GIG contain? | All current genomes' annotations; only values that can't be traced | Enough to resume the simulation, at least |
+
 ## Why annotations?
 
 In simulations that model the DNA sequence, some properties can be read from the sequence: the
