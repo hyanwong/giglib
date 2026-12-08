@@ -109,6 +109,8 @@ guess = x * 90 // 105  # in proportion to the genomes' lengths
 block = tables.find_homology_block(u, v, x, guess=guess)
 y = block.map.position(x)  # the homologue found
 x_path, guess_path, y_path = tables.lineage(u, x), tables.lineage(v, guess), tables.lineage(v, y)
+# (the positions described in the text, so that the build fails if they change)
+assert (guess, x_path[-1].position, guess_path[-1].position, y) == (51, 55, 61, 45)
 
 gig = tables.copy().graph()
 rows = [[A], [U, V], [u, v]]
@@ -345,6 +347,9 @@ crossover = recombination.sample_crossover(
     recorded, u, v, ProposeBreak(45), u_length=120, v_length=121, min_chain_length=70, max_gap=6
 )
 print("Breaks in u and v:", crossover)
+# (the stabs described in the text, so that the build fails if they change)
+assert [x for x, _, _ in recorded.stabs] == [45, 70, 91, 85, 64, 26]
+assert crossover == (45, 42)
 
 fig, ax = plt.subplots(figsize=(6.5, 6.5))
 viz.plot_homology(tables.copy().graph(), u, v, mode="first_mrca", ax=ax, cmap="Greys", linewidth=1.5)
@@ -371,26 +376,35 @@ plt.show()
 **Breaks in repeats that aren't excluded.** Excluded regions are rejected before any tracing, but
 a break can fall in a repeat that the caller hasn't excluded:
 
-- **In a microsatellite,** whose repeat units are copies of each other, so a position in one unit
-  is homologous to every unit of the array in `v`. The stab finds whichever unit the search reaches
-  from the guess: the allelic one, or one shifted by a whole number of units. If the arrays of `u`
-  and `v` differ in length by at most `max_gap`, the walk joins the block to the flanks either side
-  (as it skips microsatellites when walking past them), so the break is accepted. With a shifted
+- **In a microsatellite,** whose repeat units are homologous to each other as far as the GIG records
+  them as copies: units gained by expansion are copies of a unit, and
+  {func}`giglib.tools.indels.from_tree_sequence` makes all the units of a microsatellite copies of
+  one unit of a repeat ancestor, but the units of founders with no such history (e.g. those of
+  `run()` in the microsatellite simulator) are distinct positions, so a stab among them behaves as
+  in any other sequence. Where units are copies, the stab finds whichever unit the search reaches
+  from the guess: the allelic one, or one shifted by a whole number of units. As for any break, it
+  is accepted if a chain of colinear blocks through that block, with gaps of at most `max_gap` in
+  each genome, spans `min_chain_length` positions of `u`: e.g. through the flanks either side (as
+  when the walk skips microsatellites), if the shifted block is within `max_gap` of each flank in
+  both genomes, or within the array alone, if it is long enough. With a shifted
   unit, the break in `v` is shifted by whole units too, and the child's array has a different
   number of units from either parent's: an *unequal crossover*. The GIG records this correctly,
   and it is a real mechanism (the centromere of the microsatellite simulator stands in for it on
   purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
   of their mutation model. A simulator that keeps its own record of each microsatellite's units
   (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
-  exclude them, as its record assumes that crossovers are allelic. If the arrays differ by more
-  than `max_gap`, a shifted block isn't colinear with both flanks, and the break is rejected.
+  exclude them, as its record assumes that crossovers are allelic. If no such chain is long enough,
+  the break is rejected.
 - **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
   goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes
   up from the allelic site, so mapping back down the guess's path soon leaves an iedge, and the
   search steps outwards a span at a time. Either it gives up (after `max_steps`), and the break is
   rejected, or it finds `v`'s copy of the source element, which is ectopic (see below). Rejecting
-  the break is right, as `v` has nothing allelic there, and listing wouldn't allow it either, so
-  here a search that gives up doesn't bias where crossovers go (but see below for where it could).
+  the break is right, as `v` has nothing allelic there. If the element (with any colinear blocks
+  next to it) is shorter than `min_chain_length`, listing wouldn't allow a break there either, so
+  a search that gives up doesn't bias where crossovers go. But if it is longer, listing allows an
+  ectopic crossover there, which a search that gives up misses, so sampling favours other breaks:
+  the bias described below.
 
 **Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
 {ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
