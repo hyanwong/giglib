@@ -240,7 +240,7 @@ fig.tight_layout()
 ### Drawing on top
 
 Anything else can be drawn on the same axes, at the places given by
-{func}`~giglib.tools.viz.inheritance_layout`, called with the same `rows` and `align` as
+{func}`~giglib.tools.viz.inheritance_layout`, called with the same `rows`, `chromosome` and `align` as
 `plot_inheritance`. Here, one position is traced down three genomes, whose insertions upstream of
 it move it along: its position in each genome is found from the first, with
 {func}`~giglib.tools.features.homologous_intervals`, and drawn as dots, joined by a dotted line,
