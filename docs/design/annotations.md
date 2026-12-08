@@ -1,412 +1,868 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
 (sec_design_annotations)=
 
-# Inherited annotations
+# Genome annotations: inheritance, reconstruction and simulation
 
 **Status: Proposed.** How a simulator can attach facts to the positions of genomes (e.g. that a
-position is in a centromere, or its rate of recombination or mutation), and keep them attached as
-genomes are rearranged, without a reference. Recombination maps are one use of this (see
-{ref}`sec_design_recombination_maps`). Related: {issue}`186` (suppressing crossovers in
-centromeres).
+position is in a centromere, is part of a transposable element, or has a particular rate of
+recombination or mutation), and keep track of them as genomes are rearranged, without a reference
+genome and without simulating DNA sequences. Related: {ref}`sec_design_visualisation`,
+{ref}`sec_design_recombination_maps`, {ref}`sec_design_recombination`, and {issue}`186`
+(suppressing crossovers in centromeres).
 
 ## Summary
 
-- **Annotations are defined on some genomes, and inherited by the others.** The genomes on which
-  they are defined are the *anchors*: the founders in a forward simulation, or the samples in a
-  backward one. Every other genome's annotation follows from the anchors and the graph, except
-  for values set when an event is made (e.g. by an insertion policy, below), which are derived by a
-  rule on the iedges, or recorded where they are set.
-- **So, for inherited annotations, nothing new needs to be stored in the graph.** The anchors'
-  annotations can be node metadata, and any other genome's inherited annotation can be found by
-  tracing through the iedges to the anchors.
-- **A simulator can pass annotations on as it goes,** rather than tracing: down to each child as it
-  is born (forward), or up to each ancestor as it is created (backward). This is faster, and
-  must give the same answer as tracing, for values that are inherited, derived or recorded.
-- **An annotation covers regions, not points:** every position has a value (stored as the
-  intervals between changes of value, adjacent intervals with the same value merged), so a region
-  that grows, shrinks or loses its start keeps its value wherever its positions are inherited.
-- **Each kind of annotation declares its type of value, its default for new material, and an
-  insertion policy:** whether material inserted from elsewhere (e.g. a transposable element)
-  keeps its own value, takes that of where it lands, or a combination. Policies other than
-  keeping its own value are applied when the insertion is made.
-- **Proposed: annotations can always be reconstructed from the founders and the history,** with
-  values set at events derived by rules on the iedges, or recorded in the metadata of the node
-  where they were set (kept by simplification), and a GIG output by a simulator enough to resume
-  it, with the current genomes' annotations in their node metadata. No new table is needed.
-- **Annotations cost about as much as the simulator's own record of its loci** (`Loci`): a copy of
-  each child's intervals at its birth, and memory for the current genomes only.
-- **_giglib_ provides helpers, not a model:** a type for an annotation along a genome, a
-  function to carry one through an iedge (in either direction), and a function to find a genome's
-  annotation by tracing. Which annotations to use, and what they mean, are up to the simulator.
+- **The graph already records where each piece of DNA came from.** Many facts about a genome can
+  be worked out from that: by following its positions back to ancestors on which the fact was
+  written down, or by looking at how its inherited pieces are arranged. Other facts need extra
+  information, which the simulator must record.
+- **An annotation needn't be stored on every genome.** If it can be worked out from the graph, a
+  copy stored on a current genome is just a shortcut (a *cache*), kept for speed. Each simulator
+  chooses whether to work an annotation out when it is needed, keep some of it, or pass all of it
+  down from parents to children at each birth.
+- **Not all annotations are simply inherited.** A value can be inherited unchanged, worked out
+  from the genome as it is now, or changed by an event (e.g. a transposable element that lands in
+  a centromere). A changed value can only be worked out later if enough is recorded: the change
+  itself, or the history that a rule depends on.
+- **Simplification is the main difficulty.** Simplifying a GIG removes ancestors that aren't
+  needed for the samples' ancestry, and with them, details of what happened at each birth. An
+  annotation that is claimed to be reconstructable must give the same answer after simplification
+  as before.
+- **Resuming a simulation is a different requirement from recovering its history.** To resume, a
+  simulator needs only the current genomes' annotations, which it can store in the GIG it outputs;
+  it doesn't need the history of every value. Recovering the annotations of past genomes needs that
+  history.
+- **Only compute and keep what the model needs.** A centromere is one interval per chromosome, and
+  costs almost nothing; a full annotation of every microsatellite or transposable element on every
+  genome may cost a lot of memory. Placing mutations on features usually needs a way to choose
+  among all of them, whereas checking where a crossover can go needs only a look-up at one place.
+- **_giglib_ provides tools, not a biological model.** It will start with helpers for carrying an
+  annotation through the iedges and for tracing it back; caches, recorded changes and
+  annotation-aware simplification are added only when a real use needs them.
+
+## Why annotations?
+
+In simulations that model the DNA sequence, some properties can be read from the sequence: the
+motif of a microsatellite and where it is interrupted, possible coding sequence, and some
+preferences of transposable elements (TEs) for where they insert. Others depend on context or
+state, such as whether a centromere is active, chromatin, recombination that differs between the
+sexes, or whether a TE is silenced. Even a complete sequence does not determine all of these.
+
+A GIG-based simulation can often do without the sequence altogether. The graph records where each
+piece of each genome came from, in which orientation, and how the pieces are arranged, which is
+enough for many models of how genomes change in structure. An annotation is a way of supplying the
+extra information that a particular model needs, or of naming a property that can be calculated
+from what the graph already records. It is not necessarily a separate array stored on every
+genome.
+
+| Purpose | Examples | Needed while simulating? |
+|---|---|---|
+| Recombination landscape | Suppression of crossovers near a centromere, hotspots | If the crossover model uses it |
+| Where mutations happen | Microsatellite arrays, active TEs, tandem repeats | If used to place mutations on particular features |
+| Functional constraints | Exons, essential regions, where insertions are allowed | If used by the mutation model or by selection |
+| Looking back | The founder each piece descends from, where repeats came from, inactive TE fragments | Usually not |
+
+A useful principle is to record the facts needed to work out a property, rather than the property
+itself. For example, if a region of low recombination is defined by where the centromere is now,
+there is no need to give every position in it a rate, and pass that rate down to every child.
 
 ## Annotations without a reference
 
-Without a reference, a position has no fixed coordinate to attach a fact to: its coordinates
-change with every insertion, deletion and rearrangement in its lineage. What a position does have
-is its ancestry, so the answer is to attach facts to positions of some genomes, and let other
-genomes inherit them through the iedges, as they inherit alleles.
+Without a reference genome, a position has no fixed coordinate to attach a fact to: its coordinate
+changes with every insertion, deletion and rearrangement in its lineage. What a position does have
+is its ancestry. So facts are written on positions of some genomes, called the *anchors*, and other
+genomes inherit them through the iedges, as they inherit alleles. The anchors are usually the
+founders of a forward simulation, or the samples of a backward one, but a fact can also be written
+where it starts, e.g. on the genome in which a microsatellite arose (its *node of origin*, below).
+_giglib_ is reference-free throughout, so the anchors are not a reference: they are just the
+genomes on which the simulator has written its facts.
 
-- **Copied material** inherits the annotation of its source, e.g. a new copy of a centromeric
-  repeat unit is centromeric, so a centromere stays a centromere however much its repeats expand
-  or contract.
-- **New material** (inserted positions with no parent, see {ref}`sec_design_insertions`) has no
-  ancestor to inherit from, so gets a default, or a value chosen by the simulator when it creates
-  the insertion.
-- **This is a modelling assumption,** suited to features that follow the sequence over the
-  timescale simulated. Features that depend on the current sequence (e.g. recombination hotspots
-  set by PRDM9 binding motifs, which change as the motifs mutate), or on context (e.g. sex), are
-  better found from alleles, which {class}`~giglib.Graph` can decode from mutations, or set by the
-  simulator directly.
+## Three separate choices
 
-## Annotations are of regions
+For each kind of annotation, three choices can be made separately:
 
-An annotation gives a value to every position of a genome: it is a function along the genome,
-stored as the intervals over which it is constant (and their values), with adjacent intervals of
-the same value (and direction, below) merged. It isn't a set of points (e.g. where a centromere
-starts), as only regions are inherited correctly through rearrangements:
+| Choice | Question | Possibilities |
+|---|---|---|
+| What it means | What determines the value? | Inheritance, the genome as it is now, sequence, history, a random choice or other model state |
+| What is recorded | What information is kept? | Annotations on the anchors, recorded changes, mutations, the simulator's current state |
+| How it is computed | How is the value found when it is needed? | Tracing back on demand, a partial cache, a full copy on each genome, an index for sampling |
 
-- **A region grows and shrinks with its material.** A microsatellite whose founder has a 2 bp unit
-  at positions `[100, 102)` is annotated there; when it expands, by copying its last unit, the
-  copies inherit the annotation, so the annotated region grows with the array, with no special
-  logic. The same holds for a centromere's array.
-- **A deletion keeps the rest of a region.** If the start of a centromere is deleted, the remaining
-  centromeric positions are still annotated as centromeric (e.g. with a low rate of
-  recombination). Had only the start of the centromere been recorded, the deletion would have lost
-  it.
-- **Tandem duplications copy a region,** so each copy of a copy-number variant carries the region's
-  value.
+Whether an annotation is stored on each genome (*materialised*) is about the third choice. Whether
+it can be reconstructed is about the second. The first decides what must be recorded. A random
+annotation can be fully reconstructable if the values that were actually chosen are recorded,
+and a deterministic one can fail to be reconstructable if simplification discards the history
+that its rule depends on.
 
-## Kinds of annotation, and their values
+For a reconstructable annotation, every exact way of computing it must give the same answer. They
+can differ in cost, and ways of sampling (e.g. choosing which feature mutates) needn't use random
+numbers in the same order, but they must implement the same biological model and the same
+probabilities.
 
-Each kind of annotation has a type of value:
+## Four kinds of information about genomes
 
-- **Discrete** (0 or 1), e.g. whether a position is in a microsatellite, a centromere or an exon.
-- **Categorical** (an index), e.g. the gene a position is in (-1 for non-genic, then gene 0, gene
-  1, ...), a transposable element's family and copy (below), or the founder a position descends
-  from (as {func}`~giglib.tools.features.painted` finds by tracing).
-- **Numeric**, e.g. a rate of recombination or mutation.
+These are different ways in which a property of a genome can be determined. One model can use
+several of them at once.
 
-and declares a default for new material (positions with no parent), and an insertion policy
-(below). Several kinds can be used at once, each carried separately.
+The schematics in this note are small GIGs, built by hand and drawn with the conventions of
+{ref}`sec_design_visualisation` (see its {ref}`examples <sec_design_visualisation_examples>`).
+They illustrate what annotations mean, not results of simulations. This helper is used by the
+figures:
 
-**A kind can be oriented:** each of its intervals then also has a direction, relative to the
-anchor on which it was defined, which is reversed when it is carried through a reversed iedge (an
-inversion), written, as for the features drawn by {func}`giglib.tools.viz.plot_genome`, as an
-interval whose end is before its start. E.g. a transposable element's annotation is oriented, so
-the relative orientation of two copies can be read from it, and so is the region found by
-{func}`~giglib.tools.features.homologous_intervals`. Adjacent intervals then merge only if their
-values and directions are the same.
+```{code-cell}
+:tags: [hide-input]
 
-## Insertions: inherit, adopt or combine
+import matplotlib.pyplot as plt
 
-Deletions and tandem duplications have obvious effects on an annotation (above), but material
-inserted from elsewhere in the genome (a transposable element, or any translocation) raises a
-question: does the inserted material keep its own value, or take that of where it lands? This is
-a property of the kind of annotation, not of the event:
+import giglib as gigl
+from giglib.tools import viz
+from giglib.tools.features import homologous_intervals
 
-- **Inherit:** the inserted material keeps the value of its source (the default, as for any copy).
-  E.g. a transposable element that inserts into a microsatellite isn't itself a microsatellite.
-- **Adopt:** the inserted material takes the value at the insertion point. E.g. a transposable
-  element that inserts into a centromere becomes part of the centromere, at least for suppressing
-  crossovers.
-- **Combine:** e.g. the larger, the smaller, or the mean of the two values (for numeric kinds).
 
-So a single insertion can be handled differently by different kinds: a transposable element
-inserted into a centromere keeps its family (inherited, though it gets a new copy ID, below), and
-also becomes centromeric (adopt). An insertion exactly at a boundary between two values needs a rule for
-adopting (e.g. the value to its left, or the default).
+def inherit(tables, child, parent, *pieces):
+    # Each piece is (child_left, child_right, parent_left, parent_right).
+    return [
+        tables.iedges.add_row(child, parent, child_left=cl, child_right=cr, parent_left=pl, parent_right=pr)
+        for cl, cr, pl, pr in pieces
+    ]
 
-**Policies other than inherit are applied when the insertion is made.** A simulator applies the
-policy when it makes the insertion (passing the annotations on as it goes), and the result is then
-inherited as usual. Tracing a TE back through the iedges leads to its source, not to where it
-landed, so the adopted value isn't simply inherited. But the graph does record where it landed: at
-the node where the insertion was made, the TE's iedge lies between iedges from positions that are
-adjacent in the parent. So whether tracing can find the adopted value depends on how the policy is
-defined, and on what simplification leaves (see {ref}`below <sec_design_annotations_reconstructing>`).
-The same holds for any other value assigned when an event is made, such as a new TE's copy ID
-(below).
 
-## Transposable elements
+TE_COLOUR = "tab:orange"
+REGION_COLOUR = "tab:purple"
+VALUE_COLOUR = "goldenrod"
+NEW_COLOUR = "tab:green"
+```
 
-Transposable elements (TEs) often insert into other TEs, and a TE that excises (cut-and-paste) can
-leave fragments of itself behind. Both are handled if a TE's annotation is categorical, with a
-value for each copy (its family and an ID for the copy), rather than just its family:
+### A. Annotations inherited directly
 
-- **A new copy gets a new copy ID.** Its family is inherited from its source, but its copy ID is
-  assigned by the simulator when it makes the insertion, so (like an adopted value) is a change
-  made at the event, not inherited: recorded as the simulation runs, unless the ID is derived
-  from the node and position of the insertion, so can be reconstructed (see
-  {ref}`below <sec_design_annotations_reconstructing>`). From
-  then on, the new copy's ID is inherited by its descendants as usual. Copy IDs are assigned
-  only when a TE inserts itself: a TE copied as part of a larger duplication (e.g. a segmental
-  duplication) keeps its ID, so its copies are separate runs with the same ID, unless they are
-  exactly adjacent (a tandem duplication of just the TE), when they merge into one run, as for a
-  tandem repeat. Duplications usually include flanking sequence, so the copies are usually
-  separate.
-- **A TE inserted into another** splits its host into two pieces with the same copy ID, so they are
-  recognised as one disrupted element, and the inserted TE has its own copy ID.
-- **An excision** deletes most of the element; the positions left behind keep the copy ID, so are
-  recognised as a fragment of it. Recombination between a retrotransposon's long terminal repeats,
-  leaving a solo LTR, is the same case.
-- **Non-allelic homologous recombination (NAHR) between copies** (see
-  {ref}`sec_design_recombination`) can use the annotation to find nearby copies of the same family,
-  and their relative orientation, as the annotation is oriented (above). This needs no common
-  source for the copies (e.g. copies annotated on a founder, with no ancestry recorded), as the
-  direction of each is set where it is defined.
+An annotation is written on an interval of an anchor, or of the genome in which a feature
+originates, and other genomes inherit it through the iedges. If position $x$ of child $u$ is
+inherited from position $y$ of parent $v$, then for an annotation $a$,
 
-## Microsatellites and centromeres as annotations
+$$
+a_u(x) = a_v(y).
+$$
 
-The microsatellites and centromere of the
-{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are kept
-as simulator state (`Loci`: each genome's loci, as an offset and a number of units, with the same
-loci in every genome). As regions, they could be annotations instead: categorical, with a value for
-each microsatellite (an ID, with its unit length kept alongside), whose region is the array. This
-can represent copies, which `Loci` can't: a microsatellite in a region duplicated elsewhere becomes
-two separate runs with the same ID, and so does one interrupted by an insertion, as real
-interrupted repeats are. Copies that are adjacent can't be told apart, though: a tandem duplication
-of a whole array and expansions by the same number of units both give one longer run (as adjacent
-intervals of the same value merge), so copy number is the number of separate runs, not of
-duplications. For a tandem repeat, this is arguably right, as a duplicated array is just a longer
-one. It also answers the question (below) of whether loci whose lengths
-change are annotations: as regions, they are. The simulator would still need to find a
-microsatellite's last unit (to copy or delete it), which is the end of its region.
+So a copied interval keeps its annotation, a deletion removes the deleted part of it, and a
+duplication makes more material with the same annotation:
 
-## Annotations as the basis of rules, and of drawing
+```{code-cell}
+:tags: [hide-input]
 
-Annotations give one mechanism for the rules that are now special cases in the simulators:
-crossovers are excluded where the microsatellite or centromere annotation is set, transposable
-elements insert only where the gene annotation is -1 (non-genic), and so on. And an annotation
-evaluated on a genome is a set of intervals for each value, which is the form of the *features*
-drawn by {func}`giglib.tools.viz.plot_genome` (see {ref}`sec_design_visualisation`), so drawing
-annotations needs nothing new.
+tables = gigl.Tables()
+A, B = (tables.nodes.add_row(t) for t in (1, 0))
+# A's interval 30-50 is duplicated in B.
+inherit(tables, B, A, (0, 50, 0, 50), (50, 70, 30, 50), (70, 120, 50, 100))
+gig = tables.graph()
+rows = [[A], [B]]
+features = {u: {"annotated material": homologous_intervals(gig, u, A, 30, 50)} for u in (A, B)}
+_, ax = plt.subplots(figsize=(8, 2.5))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Anchor", B: "Child"},
+    bands="features", colours={"annotated material": VALUE_COLOUR},
+    outline={"annotated material"}, align="left", label_ends=False, legend=False, ax=ax,
+)
+ax.set_title("Both copies inherit the annotation");
+```
 
-## Microsatellites: annotated at their node of origin
+**An annotation covers regions, not points.** It gives a value to every position, and is stored as
+the intervals over which the value is the same (adjacent intervals with the same value merged). It
+isn't a set of points (e.g. where a centromere starts), as only regions are inherited correctly
+through rearrangements: a microsatellite's annotated region grows when it expands by copying a
+unit, with no special logic; if the start of a centromere is deleted, the rest of it is still
+annotated as centromeric (had only its start been recorded, the deletion would have lost it); and
+each copy of a tandem duplication carries the region's value.
 
-A microsatellite is a natural case. Its repeat units are copies of one another, so it can be
-annotated where the copying started: an interval of its *node of origin* (the interval of its first
-unit), and found in any genome as the positions that descend from that interval:
+**Each kind of annotation has a type of value:** discrete (e.g. whether a position is in a
+centromere), categorical (e.g. which gene, or which founder, a position descends from), or numeric
+(e.g. a rate). It also has a default for *new material* (inserted positions with no parent: see
+{ref}`sec_design_insertions`), which may need to be distinguished from "unknown". **A kind can be
+oriented:** each interval then also has a direction, which is reversed when it is inherited through
+an inversion, so e.g. the relative orientation of two TE copies can be read from it. Several kinds
+can be used at once, each carried separately.
 
-- **A microsatellite with no recorded history**, e.g. one converted from msprime with
-  {func}`giglib.tools.indels.from_tree_sequence`, has a *microsatellite repeat ancestor*: a node at
-  time +inf whose genome is a single repeat unit, of which all its units are copies. Its metadata
-  says which microsatellite it is (its position in the original tree sequence, and its motif).
-- **A microsatellite that arises in a simulation** (*de novo*, e.g. by the expansion of a short
-  motif) has as its node of origin the genome in which it arose, and the annotated interval is that
-  of the motif there, which a simulator could record in the same way. The forward microsatellite
-  simulator doesn't model these yet.
+This kind of annotation suits founder identity, descent from an ancestral exon, TE family, and
+descent from an ancestral repeat unit. It describes where material came from, not necessarily
+what it does now.
 
-Either way, a genome's microsatellites are the positions that descend from the annotated interval
-of a node of origin: not all the positions homologous to it (the rest of a de novo origin's genome
-has homologues too, and so may the motif in genomes older than the microsatellite), but those whose
-lineages pass through that interval. So they could be found from the graph alone, by tracing,
-rather than having to be recorded alongside it (as
-the simulators do now, e.g. to continue a simulation from a GIG with
-{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`).
-The annotation is on a node of origin, rather than on the anchors: unlike the anchors, it doesn't
-depend on which genomes the simulation started from.
+An inherited annotation can be found by tracing a position or interval back to its annotated
+ancestor, or passed down to each child as it is born. Both give the same answer. Simplification
+keeps it if it keeps the ancestors that carry the annotation, or an equivalent record of the
+annotation. The node on which an annotation is written is not necessarily a root or a founder, so
+keeping only the roots is not enough in general.
 
-## Annotations of positions, and of breaks
+### B. Properties of how a genome is arranged now
 
-Some annotations are of *positions* (e.g. whether a position is in a centromere, or its mutation
-rate). Others are of *breaks* between adjacent positions: a crossover happens between two
-positions, so a recombination rate is a property of the break `b`, between positions `b - 1` and
-`b`.
+Not every useful property needs to be inherited as a value. Many can be calculated from the
+material a genome has inherited and how it is arranged: e.g. the length of a repeat array, how many
+copies of a feature there are and their orientations, or whether a TE copy is still intact, i.e.
+has the arrangement that a model requires of an active element:
 
-The difference matters at the joins between iedges. A break within an iedge is inherited: its two
-positions are adjacent in the parent too (in the opposite order, through an inversion). But a break
-at the join of two iedges is a new adjacency, made by the rearrangement, which no ancestor has. So
-it has no ancestral value, and gets a default, as new material does. Going up (from child to
-parent), such a break is simply not carried, as its positions aren't adjacent in the parent.
+```{code-cell}
+:tags: [hide-input]
 
-## Finding a genome's annotation
+# A 300 bp TE copy interrupted by 50 bp of other material.
+tables = gigl.Tables()
+T, F, G = tables.nodes.add_row(1), tables.nodes.add_row(1), tables.nodes.add_row(0)
+inherit(tables, G, T, (50, 150, 0, 100), (200, 400, 100, 300))
+inherit(tables, G, F, (0, 50, 0, 50), (150, 200, 50, 100), (400, 450, 100, 150))
+tables.sort()
+gig = tables.graph()
+features = {
+    T: {"TE": homologous_intervals(gig, T, T, 0, 300)},
+    G: {"TE": homologous_intervals(gig, G, T, 0, 300), "insertion": ([150], [200])},
+}
+rows = [[T], [G]]
+_, ax = plt.subplots(figsize=(8, 2.6))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={T: "Ancestral TE", G: "Descendant"},
+    label_ends=False, colours={"TE": TE_COLOUR, "insertion": NEW_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows)[T]
+ax.text(x + 150, y + 0.15, "300 bp", ha="center", va="center", color="white", fontweight="bold")
+x, y = viz.inheritance_layout(gig, rows)[G]
+ax.annotate(
+    "insertion", (x + 175, y + 0.3), xytext=(x + 175, y + 0.6),
+    ha="center", va="bottom", arrowprops={"arrowstyle": "-", "color": NEW_COLOUR},
+);
+```
 
-There are two ways, which must give the same answer, except for values held only by the simulator
-({ref}`below <sec_design_annotations_reconstructing>`):
+The TE material is all still there, but whether the copy is intact can be worked out by comparing
+the order and orientation of its pieces in the descendant with those of the ancestral TE. In a
+simple model, the insertion makes the copy inactive; in a more detailed one, an insertion in a part
+that isn't needed might not, or mutations of its sequence might matter too. The GIG doesn't say
+which: the rule is part of the model.
 
-- **By tracing** through the iedges, from the genome to the anchors: up to the founders, or down to
-  the samples. This works for any genome in the graph, at any time, but costs about as much as
-  finding homology, or more (tracing to a root goes further back than to an MRCA).
-- **By passing annotations on during a simulation:** a simulator knows a genome's iedges when it
-  adds them, so can carry the annotations across them, at about the cost of adding the iedges. A
-  forward simulator carries them down, from the parents to each child as it is born. A backward
-  simulator carries them up, from the children to each ancestor as it is created. The annotations
-  of the current genomes are then simulator state, like the loci of the
-  {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`: for inherited
-  annotations, a cache of what tracing would give, and for values set at events, the only record
-  of them, unless they are derived or recorded ({ref}`below <sec_design_annotations_reconstructing>`).
+Properties like these can be reconstructed without recording anything at each birth, though they
+may need more than a look-up at one position (e.g. tracing neighbouring intervals, or finding the
+ends of an array). The annotations they start from, and the mappings through the iedges, must
+survive simplification.
 
-**Going up needs a rule for disagreements.** Going down, a position inherits from exactly one
-position of one parent, so its annotation is well defined. Going up, a position of an ancestor can
-be inherited by several children, whose annotations may differ, unless the anchors' annotations
-are consistent with their shared ancestry. The simplest rule is to require consistency, and raise an
-error if children disagree, as this probably means the anchors' annotations were set up wrongly.
+### C. Values changed by events, or that depend on history
+
+Suppose a TE moves into a region of low recombination. Tracing the TE back through the iedges leads
+to where it came from, not to where it landed. There are at least three different models of its
+recombination rate:
+
+1. **Inherit:** the TE keeps the value of where it came from.
+2. **Adopt when it lands:** the TE takes the value of where it lands, when it is inserted, and its
+   descendants inherit that value from then on (unless some other rule changes it).
+3. **Evaluate in the current context:** the TE has a low rate while it is in a region of low
+   recombination, whatever its source, and whatever happened earlier.
+
+The values of the source and destination could also be combined (e.g. the larger, the smaller or
+the mean, for a numeric value). This is a property of each kind of annotation, not of the event: a
+TE that lands in a centromere can keep its family (inherit), and also become centromeric (adopt).
+For adopting or combining, the simulator must also say what counts as an insertion, and what
+happens when the insertion is exactly at a boundary between two values (e.g. take the value on its
+left). A TE insertion, a translocation and the extra copy of a tandem duplication can give the same
+iedges, so a rule that depends on the kind of event can't always be recovered from the iedges alone.
+
+```{code-cell}
+:tags: [hide-input]
+
+# A TE moved into a centromeric region, then out again.
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+te_in_B = inherit(tables, B, A, (0, 10, 0, 10), (10, 35, 20, 45), (35, 45, 10, 20), (45, 100, 45, 100))[2]
+te_in_C = inherit(tables, C, B, (0, 35, 0, 35), (35, 70, 45, 80), (70, 80, 35, 45), (80, 100, 80, 100))[2]
+gig = tables.graph()
+features = {
+    u: {"centromere": homologous_intervals(gig, u, A, 35, 65), "TE": homologous_intervals(gig, u, A, 10, 20)}
+    for u in (A, B, C)
+}
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Original location", B: "Moved in", C: "Moved out"},
+    bands="none", lines=[te_in_B, te_in_C], label_ends=False,
+    colours={"centromere": REGION_COLOUR, "TE": TE_COLOUR}, outline={"TE"}, legend=False, ax=ax,
+)
+layout = viz.inheritance_layout(gig, rows)
+for u, rate in [(A, "normal rate"), (B, "low rate"), (C, "normal rate")]:
+    x, y = layout[u]
+    ax.annotate(rate, (x + 100, y), xytext=(0, -2), textcoords="offset points", ha="right", va="top", fontsize=8)
+ax.set_title("A rate evaluated in the current context");
+```
+
+Here the coloured regions show which material descends from the centromere and from the TE, and
+the rates are those of a model in which recombination depends on the region a position is in now
+(model 3), not on a rate carried by the TE. The three models are biologically different, even if
+some histories give the same answer: e.g. adopting a low rate when the TE lands, and inheriting it
+from then on (model 2), gives a different answer from model 3 once the TE moves out again.
+
+Values set when an event happens (an adopted value, or an ID given to a new TE copy) can be made
+reconstructable in two ways:
+
+- **Derived:** worked out again later, by a rule that depends only on what is recorded, e.g. "material
+  from elsewhere, between iedges from positions that are adjacent in the parent, adopts the value at
+  that junction in the parent", or a copy ID made from the node and position of the insertion.
+  Nothing extra is stored, but the rule can't depend on random choices, or on the kind of event, and
+  it can be defeated by simplification (below).
+- **Recorded:** the value that was actually chosen is written on the interval it applies to, and
+  inherited from then on. Then the rule that chose it can be anything, including random choices, or
+  information from outside the graph (e.g. a hotspot that arises in one lineage). This is like
+  recording a mutation, except that it applies to an interval rather than to one position.
+
+### D. Current simulator state, with no reconstructable history
+
+A simulator may also choose not to record the history of some information, e.g. which TEs are
+active, epigenetic states, cached fitnesses, or temporary modifiers. It must keep enough of this
+state to implement its model, but needn't keep it for genomes that can no longer be parents.
+
+This state is then the only record, not a cache of something in the GIG, although its indexes and
+other redundant copies may still be optional. Values held only by the simulator are allowed, and
+are no slower, but can't be checked by tracing, and are lost for past genomes. To resume a
+simulation from its output, the current genomes' values must be written into the output
+({ref}`below <sec_design_annotations_resuming>`).
 
 (sec_design_annotations_reconstructing)=
 
-## Reconstructing annotations from the founders and the history
+## Simplification and reconstructability
 
-**Proposed.** Every genome's annotation should be found from the anchors' annotations and the
-history recorded in the GIG, so that a GIG is a complete record, as it is of alleles (given the
-mutations), and so that annotations passed on during a simulation can be tested against tracing.
-Inherited values are, already. A value set when an event is made (e.g. an adopted value, or a new
-TE's copy ID) can be handled in one of three ways:
+The main condition is not that annotations must be inherited, but that enough information must
+survive simplification to work out every annotation that is claimed to be reconstructable.
 
-1. **Derived:** set by a rule that depends only on the iedges, which record where material came
-   from, but not what kind of event moved it. E.g. "material from elsewhere, between iedges from
-   positions adjacent in the parent, adopts the value at that junction in the parent" can be applied
-   when tracing as well as when the insertion is made, and so can a copy ID derived from the node and
-   position of the insertion. The rule must be the same in both places, and can't depend on the kind
-   of event (a TE insertion, a translocation and the extra copy of a tandem duplication can look
-   alike), or on random choices. Nothing needs storing.
-2. **Recorded in node metadata:** the metadata of the node where the value was set says that these
-   positions have this value, for this kind, and tracing reads it as it reads the anchors'. Node
-   metadata moves with its node when nodes are renumbered, and the simulator passes these nodes to
-   {meth}`~giglib.Tables.simplify` (with `keep`), so that they aren't removed. This allows any value
-   (a random choice, the kind of event, a value from outside the graph, such as a hotspot that
-   arises in one lineage), at the cost of a kept node for each such event; TE insertions, for
-   example, are rare compared with births.
-3. **Held only by the simulator:** allowed, and no slower, but the values can't be checked by
-   tracing, and are lost for genomes that are no longer current.
+Let $A(G,u,c,x)$ be the value of an annotation at position $x$ of chromosome $c$ of node $u$ of a
+GIG $G$, worked out from its recorded sources and rules. Let $S$ be simplification, together with
+whatever is done to keep the annotations' sources and recorded changes. For each position kept in
+a genome of interest, we require
 
-The first two make annotations reconstructable, and are recommended; the third is allowed where a
-simulator doesn't need that.
+$$
+A(G,u,c,x) = A(S(G),u',c,x),
+$$
 
-**Simplification can hide where an insertion landed,** which matters for derived values. If the
-node where a TE was inserted is simplified away, its descendants' iedges are composed through it,
-and usually still show the TE between iedges from adjacent positions of the parent. But a later
-event before the next kept node can change that: e.g. a deletion of the TE's flanks, another
-insertion at the same junction, or a crossover at the TE's edge. So a rule applied at insertions
-also needs simplification to keep the nodes where they were made, as for recorded values.
+where $u'$ is $u$'s new node ID (simplification renumbers the nodes it keeps, but doesn't change
+their coordinates). If an output deliberately cuts off the ancestry, or drops annotations, this
+guarantee may not hold, and that should be stated.
 
-**A GIG output by a simulator must be enough to resume it.** The simulator writes the current
-genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
-samples, so simplification keeps them). For derived and recorded values this is a cache of what
-tracing would give (tests compare the two), which could be left out to keep the output small, at
-the cost of tracing on resuming; for values held only by the simulator, it is the only record.
-Resuming then needs nothing but the GIG (e.g. {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
-wouldn't need its `loci` argument).
+**A rule on the iedges is not automatically unchanged by simplification.** When simplification
+removes a node, the iedges through it are joined into iedges that bypass it, which can erase the
+arrangement that existed when the rule was applied. Here a TE is moved into a region, and a later
+deletion removes the region around it:
 
-**No new table.** A table of annotations that change along lineages (like the mutation table, but
-for intervals) could hold the same records as node metadata, but adding a table to the core would
-need very strong justification.
+```{code-cell}
+:tags: [hide-input]
 
-(sec_design_annotations_storing)=
+# The TE is moved into a region; subsequent deletions remove all its regional flanks.
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+te_in_B = inherit(tables, B, A, (0, 10, 0, 10), (10, 45, 20, 55), (45, 55, 10, 20), (55, 100, 55, 100))[2]
+inherit(tables, C, B, (0, 30, 0, 30), (30, 40, 45, 55), (40, 60, 80, 100))
+gig = tables.graph()
+features = {
+    u: {"region": homologous_intervals(gig, u, A, 40, 80), "TE": homologous_intervals(gig, u, A, 10, 20)}
+    for u in (A, B, C)
+}
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Ancestor", B: "Insertion", C: "Descendant"},
+    bands="features", lines=[te_in_B], align="left", label_ends=False,
+    colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows, align="left")[C]
+ax.annotate("flanks deleted", (x + 60, y + 0.15), xytext=(8, 0), textcoords="offset points", va="center")
+ax.set_title("Does the TE keep the value it adopted?");
+```
 
-## Storing annotations
+If the node where the TE landed is simplified away, the descendant's iedges lead straight back to
+the ancestor, and nothing shows that the TE was ever in the region:
 
-The anchors' annotations are input, and so are values recorded at events (see
-{ref}`above <sec_design_annotations_reconstructing>`). They can be kept:
+```{code-cell}
+:tags: [hide-input]
 
-- **As node metadata** of the anchors, and of the nodes where values were recorded. Node metadata
-  moves with the nodes when they are renumbered or removed (e.g. by {meth}`~giglib.Tables.sort` or
-  {meth}`~giglib.Tables.simplify`), so needs no extra bookkeeping. Simplification keeps the ends of
-  lineages, so a founder is only removed if none of its material is inherited, when its annotation
-  is no longer needed; nodes where values were recorded are kept by passing them to `simplify`.
-- **Held by the simulator,** keyed by node ID. This must be kept in step with the tables: after
-  {meth}`~giglib.Tables.simplify`, rekey them with the node map it returns, dropping those of removed
-  nodes (which the node map gives as -1), as the
-  {ref}`single-origin simulator <sec_tools_simulation_single_origin>` does for its population. A
-  kept node's positions don't change, so its annotation stays valid.
+# The iedges from C directly to A, as they are once B is bypassed (built by hand, not by simplify).
+tables = gigl.Tables()
+A, C = (tables.nodes.add_row(t) for t in (2, 0))
+inherit(tables, C, A, (0, 10, 0, 10), (10, 30, 20, 40), (30, 40, 10, 20), (40, 60, 80, 100))
+gig = tables.graph()
+features = {
+    u: {"region": homologous_intervals(gig, u, A, 40, 80), "TE": homologous_intervals(gig, u, A, 10, 20)}
+    for u in (A, C)
+}
+_, ax = plt.subplots(figsize=(8, 2.3))
+viz.plot_inheritance(
+    gig, [[A], [C]], features=features, labels={A: "Ancestor", C: "Descendant"},
+    bands="features", align="left", label_ends=False,
+    colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
+)
+ax.set_title("Bypassing the insertion: where the TE landed is lost");
+```
 
-**Only the current genomes need annotations,** besides the anchors. In a forward simulation,
-annotations are passed on to children, so a genome's annotation can be dropped as soon as it can no
-longer be a parent (e.g. once the next generation is born), whether or not simplification keeps
-its node: ancestors kept as branch points don't need one, as tracing starts from the anchors. So a
-simulator holds annotations for at most two generations, the parents and the children being born,
-plus the anchors (kept while they are in the graph, for tracing and tests). For values held only
-by the simulator, dropping a genome's annotation loses them for that genome (its descendants still
-have them, passed on at birth).
+If the value is evaluated in the current context (model 3), the lost history doesn't matter. If
+the TE adopted a value when it landed (model 2), it does. Different histories can give the same
+iedges after simplification but different annotations, and no algorithm can tell them apart from
+the simplified graph alone. Even without a deletion, other events before the next node that is kept
+(another insertion at the same place, or a crossover at the TE's edge) can hide where it landed. So
+a derived value also needs simplification to keep the node where its rule was applied, just as a
+recorded value does.
 
-## Cost
+So we distinguish keeping the ancestry of positions, keeping the values of annotations, and keeping
+the exact events that produced those values. We often want the first two without the third.
 
-Passing annotations on doesn't need {meth}`~giglib.Tables.find_homology`, or any tracing: a child's
-annotation is made from its parents' through the iedges the simulator has just made for it. For
-each iedge, the parent's intervals within it are found by bisection, taken as a slice, shifted into
-the child's coordinates (and reversed through an inversion), and the slices joined, with adjacent
-intervals of the same value merged. That is a few numpy operations per iedge, plus a copy of the
-child's intervals, much as the microsatellite simulator's `Loci` already does at every birth (by
-joining slices of the parents' arrays at the crossover). With, say, 25,000 microsatellites on a
-50 Mb chromosome, that copy takes tens of µs, against about 1 ms to place a crossover. So the cost
-is small, provided that:
+### Recording changes
+
+A record of a change can be thought of as
+
+```
+(node, chromosome, left, right, annotation_kind, value)
+```
+
+meaning that this half-open interval of this node takes this value. A more recent change along a
+lineage overrides an older one. How orientation, missing values, and overlapping changes on the
+same node are handled must be defined by each kind of annotation. Such a record is an *annotation
+mutation*, rather than a mutation of the sequence. An annotation written on an anchor can be seen
+as the first such change.
+
+```{code-cell}
+:tags: [hide-input]
+
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+inherit(tables, B, A, (0, 100, 0, 100))
+inherit(tables, C, B, (0, 20, 0, 20), (20, 90, 30, 100))
+gig = tables.graph()
+features = {u: {"new value": homologous_intervals(gig, u, B, 40, 60)} for u in (B, C)}
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Ancestor", B: "Change", C: "Descendant"},
+    bands="features", align="left", label_ends=False,
+    colours={"new value": VALUE_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows, align="left")[B]
+ax.annotate(
+    "new value", (x + 50, y + 0.3), xytext=(x + 50, y + 0.75), ha="center", va="center",
+    arrowprops={"arrowstyle": "->", "color": VALUE_COLOUR, "linewidth": 2},
+)
+ax.set_title("The new value is inherited from then on");
+```
+
+**To begin with, these can be stored in node metadata,** on the node where the change was made,
+as can the anchors' annotations. Node metadata moves with its node when nodes are renumbered (e.g.
+by {meth}`~giglib.Tables.sort` or {meth}`~giglib.Tables.simplify`), so needs no extra bookkeeping,
+although node IDs stored *inside* metadata, or in the simulator's own indexes, still need remapping
+(e.g. with the node map that `simplify` returns), or stable identifiers. Simplification must also
+keep these nodes, and the ancestry through them that is needed to work out the value, not just
+their IDs. **This needs a planned extension of {meth}`~giglib.Tables.simplify`:** keeping a given
+set of nodes, e.g. those with a flag ({issue}`244`, and see {issue}`353` for its arguments). Its
+`keep` argument now only chooses between keeping branch points and keeping every ancestral node,
+and marking the nodes as samples would keep them, but also all of their ancestry. A rule that depends
+on the flanks of an insertion may need more history than the node where it was applied, so
+recording its outcome is safer.
+
+**Keeping every node where an annotation changes may become expensive.** For example, a genome
+with 25,000 microsatellites, each mutating at a rate of $10^{-4}$ per generation, has 2.5 mutations
+per generation on average; if they are independent, about 92% of births have at least one. Ordinary
+expansions and contractions needn't record a change, though, if a microsatellite's label is
+inherited and its length is worked out from its arrangement (kind B). Changes that are rare
+compared with births, such as TE insertions, cost little. But keeping nodes for frequent changes
+that aren't inherited could badly limit simplification.
+
+If that becomes a problem, simplification could move recorded changes onto the intervals of the
+descendants that it keeps, as mutations of the sequence can be moved. A change to an interval may
+then need splitting, reversing, duplicating or clipping, and parts that are overwritten or have no
+descendants can be dropped (subject to the condition above). The original time and identity of the
+event would need to be kept separately, if they matter. A table of interval changes (like the
+mutation table, but for intervals) could hold the same records as node metadata, but adding a table
+to the core of _giglib_ would need very strong justification.
+
+## Storing and computing annotations
+
+A reconstructable annotation has a primary record (the GIG, the annotations' sources, any recorded
+changes, and the rules for working values out). Several ways of computing from it can coexist:
+
+| Representation | Typical use |
+|---|---|
+| Tracing back on demand, for a position or an interval | An occasional check, or looking back after a simulation |
+| A partial cache | Regions that are often queried, or the features that are currently active |
+| A full copy on each current genome | Fast repeated look-ups, and copying to children |
+| An index for sampling | Choosing features or breaks in proportion to a rate |
+
+Storing an annotation on each genome is not an obligation, but a choice made for each kind of
+annotation by each simulator. **Only the current genomes need a copy,** besides the anchors: in a
+forward simulation, a genome's copy can be dropped as soon as it can no longer be a parent (e.g.
+once the next generation is born), whether or not simplification keeps its node, as tracing starts
+from the anchors and recorded changes, not from ancestors' copies. So with non-overlapping
+generations, a simulator holds copies for at most the parents and the children being born.
+
+### Cost of passing annotations down
+
+Passing an annotation down to a child doesn't need {meth}`~giglib.Tables.find_homology`, or any
+tracing: the child's annotation is made from its parents' through the iedges that the simulator has
+just made for it. For each iedge, the parent's intervals within it are found by bisection, taken as
+a slice, shifted into the child's coordinates (and reversed through an inversion), and the slices
+joined, with adjacent intervals of the same value merged. That is a few numpy operations per iedge,
+plus a copy of the child's intervals, much as the microsatellite simulator's `Loci` already does at
+every birth (by joining slices of the parents' arrays at the crossover). With 25,000
+microsatellites on a 50 Mb chromosome, that copy takes tens of µs, against about 1 ms to place a
+crossover. So the cost is small, provided that:
 
 - **Carrying is vectorised:** a slice per iedge, never a Python loop over intervals.
-- **Rules look up annotations directly,** e.g. whether a proposed break is in an excluded region,
-  by bisection of the annotation, rather than building a list of excluded intervals for every
-  crossover (or the list is built once per genome, and reused for all its meioses).
-- **Tracing (helper 3) stays out of the simulation loop.** It costs about as much as finding
-  homology, but is only for genomes that aren't current, and for tests.
+- **Rules look annotations up directly,** e.g. whether a proposed break is in an excluded region,
+  by bisection, rather than building a list of excluded intervals for every crossover (or the list
+  is built once per genome, and reused for all its meioses).
+- **Tracing stays out of the simulation loop.** It costs about as much as finding homology, or
+  more, so is for genomes that aren't current, and for tests.
 
-**Memory is the larger concern.** Each current genome holds its own annotation: at 10,000 diploids,
-two generations are 40,000 genomes. `Loci` is compact, as every genome has the same loci in the
-same order: an `int32` offset from a shared reference and an `int32` number of units, 8 bytes per
-microsatellite (about 8 GB at that scale). A general annotation can't share a reference, as copies
-and deletions make genomes differ, and as `int64` starts, ends and values, with the default
-intervals between microsatellites, it would take about 6 times as much. Storing only where the
-value changes (an annotation covers every position, so each interval ends where the next starts),
-with `int32` positions (enough for chromosomes up to 2 Gb), brings this to about twice `Loci`.
-Sparse kinds, such as a centromere or a recombination map, cost little.
+A genome's annotation can instead be found when needed, by tracing a lineage back until it reaches
+an anchor, a recorded value or new material. Tracing a position can often also give the span of
+positions around it that have the same ancestry, and so the same annotation.
 
-So step 1 should benchmark carrying a 25,000-interval annotation through a typical child's iedges
-(aiming for well under 0.1 ms per birth), and step 4, replacing `Loci`, should not slow the
-microsatellite simulator or use much more memory, measured with `evaluation/performance.py`.
+### Looking up one place, or choosing among all features
 
-## Helpers
+Checking whether a crossover can happen asks about one proposed place. A model of mutations on
+particular features (e.g. microsatellites) instead asks which of all the eligible features should
+mutate. These are different computations:
 
-These would be in `giglib.tools`, for simulators to use or not:
+```{code-cell}
+:tags: [hide-input]
 
-1. **An annotation along a genome:** piecewise-constant values over intervals (of positions, or of
-   breaks), with the value at a point, and, for numerical values such as rates, the total and
-   cumulative sums, and the inverse of the cumulative sum (to choose a break in proportion to a
-   rate).
-2. **Carrying an annotation through an iedge,** from parent to child or from child to parent,
-   through its {class}`~giglib.PositionMap` (reversed through an inversion), with a default for
-   what isn't inherited (new material, and breaks at joins).
-3. **Finding a genome's annotation by tracing,** given the anchors' annotations. This is for
-   genomes that aren't current, and for tests: inherited annotations passed on during a simulation
-   must equal those found by tracing.
+# Illustrative feature tracks, not a sampled genome.
+features = {"repeat arrays": ([12, 37, 62, 86], [18, 45, 66, 94])}
+fig, axes = plt.subplots(2, 1, figsize=(8, 3.6))
+for ax in axes:
+    viz.plot_genome(100, features, ax=ax, colours={"repeat arrays": VALUE_COLOUR}, legend=False)
+axes[0].set_title("Looking up one place: what is at a proposed position?")
+axes[0].axvline(40, color="tab:red", linestyle=":", linewidth=2)
+axes[1].set_title("Choosing among all features: which should mutate?")
+for p in [15, 41, 64, 90]:
+    axes[1].axvline(p, color="tab:green", linestyle=":", linewidth=1.5)
+fig.tight_layout();
+```
 
-## Steps
+If feature $i$ mutates at rate $\mu_i$, the total rate is $M=\sum_i\mu_i$, and when a mutation
+happens, it is on feature $i$ with probability $\mu_i/M$. Looking up one place at a time doesn't
+choose from this distribution efficiently. A list of the features with the running total of their
+rates, a shared index, or rejection sampling can.
 
-Each step is a separate pull request, useful on its own:
+In rejection sampling, positions are proposed uniformly at random, and rejected unless they are in
+an eligible feature. If a fraction $f$ of positions is eligible, it takes $1/f$ proposals on average
+to accept one. This chooses features in proportion to their lengths, not equally, so for a feature
+of length $l_i$ and rate $\mu_i$, accepting with a probability proportional to $\mu_i/l_i$ corrects
+this (up to a suitable bound). The overall rate of events must also be right (e.g. by thinning a
+Poisson process of proposals made at a higher rate). This may be worthwhile when events are rare
+compared with births, but is expensive if eligible features are sparse or tracing goes far back.
 
-1. **Annotations of regions, carried down:** helper 1, for regions of each type of value, and
-   helper 2 from parent to child, with the default for new material. Tests through duplications,
-   deletions, inversions and new material.
-2. **Tracing:** helper 3, and a test that inherited annotations passed on during the single-origin
-   simulation are those found by tracing, before and after simplification. {func}`~giglib.tools.features.painted`
-   and {func}`~giglib.tools.features.homologous_intervals` are then annotations found by tracing
-   (a founder ID set on each founder, and an oriented region set on an ancestor, so that its
-   reversed intervals are reversed, as now), so can be written with it, giving the same results.
-3. **Insertion policies:** inherit, adopt and combine, applied when a simulator makes an insertion,
-   with the rule at boundaries.
-4. **Microsatellites and centromeres as annotations,** in place of `Loci`, giving copy number,
-   and resuming from the annotations in the node metadata of an output GIG, rather than a separate
-   `loci`.
-5. **Annotations of breaks:** helpers 1 and 2 for breaks, with the default at joins.
-6. **Recombination maps:** using them to place crossovers (see {ref}`sec_design_recombination_maps`),
-   e.g. a centromere that stays cold in the single-origin simulation as it expands.
-7. **Transposable elements:** insertions (only where allowed by other annotations, e.g.
-   non-genic), with a copy ID for each, nesting, and excision leaving fragments.
-8. **Carrying up,** for backward simulators, with the rule for disagreements.
+### Memory
+
+At 10,000 diploids, two generations are 40,000 haploid genomes. With 25,000 microsatellites on a
+50 Mb chromosome, that is a billion microsatellites in all. `Loci` is compact, as every genome has
+the same loci in the same order: two `int32` values per microsatellite, about 8 GB. A general
+annotation can't share a layout between genomes, as copies and deletions make them differ: stored
+as alternating runs of repeat and background, it takes about 16 GB with two `int32` values per run
+(e.g. storing only where the value changes, as each run ends where the next starts), or 48 GB with
+three `int64` values per run. These are rough estimates, not measurements: extra kinds,
+orientations, metadata and indexes add more. Sparse kinds, such as a centromere or a recombination
+map, cost little.
+
+Dense annotations needn't be copied in full at every birth. A later optimisation could share
+unchanged blocks of intervals between parents and children, with recombination and rearrangements
+splicing or reversing blocks, and changes making only the blocks they affect; totals of lengths and
+rates over blocks could then also support sampling. Keeping blocks balanced, fragmentation,
+bookkeeping and Python's overheads make this a substantial piece of work, so it should be
+benchmarked before it is adopted, and efficient structures such as `Loci` kept while alternatives
+are investigated, rather than assuming that a general annotation must replace them straight away.
+
+## Biological examples
+
+### Microsatellites
+
+A microsatellite's repeat units are copies of one another, so it can be annotated where the copying
+started: on an interval of its *node of origin* (its first unit). Its repeat material is then the
+positions whose lineages pass through that interval, not all the positions ultimately homologous to
+it (in a single-origin simulation, everything is homologous to everything else at some level, so
+homology alone says little).
+
+- **A microsatellite with no recorded history,** e.g. one converted from msprime with
+  {func}`giglib.tools.indels.from_tree_sequence`, already has a *repeat ancestor*: a node at time
+  +inf whose genome is a single repeat unit, of which all its units are copies, with metadata saying
+  which microsatellite it is.
+- **A microsatellite that arises during a simulation** has as its node of origin the genome in
+  which it arose, which a simulator could record in the same way. The forward microsatellite
+  simulator doesn't model these yet. Either way, the node of origin needn't be a founder of the
+  forward simulation.
+
+From its node of origin and the length of its unit, a model can work out where an array starts and
+ends and how many units it has, with rules for interruptions, orientation and boundaries. Copying a
+unit expands the array, and deleting one contracts it, with no change of label. An array duplicated
+elsewhere becomes two separate runs with the same label (which `Loci` can't represent), and so does
+one interrupted by an insertion, as real interrupted repeats are. But adjacent copies can't be told
+apart from one longer array, so copy number is the number of separate runs, not of duplications;
+for a tandem repeat, this is arguably right. The model must also say what counts as one locus, e.g.
+for the mutation model. If the last unit is deleted, a model that allows the array to re-expand from
+nothing may need to keep a boundary, or some other identity of the locus, separately from its repeat
+material.
+
+Alternatively, repeats could be found from the ancestry alone, as adjacent intervals that map back
+periodically to the same ancestral positions. This won't find repeats that are only similar in
+sequence, and may find repeats by ancestry that have since diverged in sequence. How far back to
+look, the period, and how to treat higher-order repeats would all need defining.
+
+Crossovers needn't be excluded from microsatellites just because they are repeats (the simulators
+exclude them at present). A crossover between alleles of different lengths can change the number of
+repeats in the child, depending on how chains of homology are made through the array (see
+{ref}`sec_design_finding_homology`). This is not the same biological mechanism as replication
+slippage, and needn't reproduce how often it happens or how that depends on length. A useful
+experiment would compare a model that allows these crossovers with one that has explicit expansions
+and contractions; in the latter, a list of loci or another index for sampling is likely to be
+useful, especially for rates that depend on length. Neutral mutations of the sequence can be added
+afterwards, but if interruptions of repeats affect how the ancestry is generated, they must be
+modelled during the simulation (as mutations of the sequence, or a recorded approximation to their
+effects).
+
+**Annotations could replace `Loci`.** The microsatellites and centromere of the
+{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are now
+simulator state (`Loci`), recorded alongside the GIG, so continuing a simulation from a GIG with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
+needs a separate `loci` argument. As annotations, they would give copy number, and could be resumed
+from the GIG alone.
+
+### Centromeres and recombination
+
+Centromeric repeat material, the identity of a functional centromere, and the recombination
+landscape around it are different things. The first may be inherited; the other two depend on
+context. Duplicating a centromeric repeat elsewhere doesn't necessarily create a functional
+centromere, and a TE inserted into a centromeric region may have suppressed recombination without
+being centromeric satellite DNA:
+
+```{code-cell}
+:tags: [hide-input]
+
+tables = gigl.Tables()
+P, C = tables.nodes.add_row(1), tables.nodes.add_row(0)
+te = inherit(tables, C, P, (0, 10, 0, 10), (10, 45, 20, 55), (45, 55, 10, 20), (55, 100, 55, 100))[2]
+gig = tables.graph()
+features = {
+    u: {"region": homologous_intervals(gig, u, P, 40, 80), "TE": homologous_intervals(gig, u, P, 10, 20)}
+    for u in (P, C)
+}
+rows = [[P], [C]]
+_, ax = plt.subplots(figsize=(8, 2.5))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={P: "Parent", C: "Child"}, bands="none", lines=[te],
+    label_ends=False, colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows)[C]
+starts, ends = features[C]["region"]
+left, right = min(starts), max(ends)
+bracket = [(x + left, y - 0.05), (x + left, y - 0.12), (x + right, y - 0.12), (x + right, y - 0.05)]
+ax.plot(*zip(*bracket), color=REGION_COLOUR, linewidth=2)
+ax.text(x + (left + right) / 2, y - 0.17, "low recombination throughout, including the TE", ha="center", va="top")
+ax.set_ylim(-0.3, 2);
+```
+
+A first simulator can keep one small functional interval per chromosome, and update its ends through
+rearrangements and as the centromere expands and contracts. The rate of crossovers is then worked
+out from that interval, rather than inherited by every position. This is an assumption of the
+model: more general rearrangements, loss of a centromere, duplicated centromeres and neocentromeres
+need explicit rules. Centromere expansion can use an annotation of the repeat unit's origin
+separately.
+
+### Transposable elements
+
+There are three levels to distinguish: a TE's **family**, its individual **copies**, and whether a
+copy is **active**. A family label and orientation follow the inherited material. A particular copy
+may be split by insertions into it, or cut short by deletions, and whether it is active may depend
+on its arrangement, its sequence, or a random state. So a TE copy is not simply a run of positions
+with the same family label.
+
+- **A new copy can be given its own ID**, if the model needs to group the pieces of one insertion.
+  Its family is inherited from its source, but its ID is assigned when it is inserted, so is a value
+  set at an event (kind C): recorded, or derived from the node and position of the insertion. From
+  then on, its descendants inherit the ID. A TE copied as part of a larger duplication (e.g. a
+  segmental duplication) keeps its ID, so one ID can have several copies in a genome; the ID marks
+  an insertion, not a copy in the current genome. Adjacent copies must not be merged by accident if
+  they can transpose independently.
+- **A TE inserted into another** leaves the outer TE's material on either side of it, with the same
+  ID, so the two pieces can be recognised as one disrupted element. Whether it is still intact can
+  be worked out by tracing its arrangement (kind B), or the simulator can record a change of its
+  activity. An excision, a partial deletion, or recombination between a retrotransposon's long
+  terminal repeats can leave fragments, which keep the ID.
+- **For non-allelic homologous recombination (NAHR)** between copies (see
+  {ref}`sec_design_recombination`), their family and orientation can identify candidates, but don't
+  say which positions correspond. Where copies in the founders have no recorded common ancestor, the
+  family label alone doesn't give the homology of positions that crossovers need. A shared repeat
+  ancestor (as for microsatellites converted from msprime), or a separate model based on sequence,
+  could provide it.
+- **To place new insertions efficiently,** a simulator could keep an index of only the copies that
+  may be active, and reconstruct inactive fragments and family ancestry afterwards. If inactive
+  copies can become active again, or matter for NAHR or selection, the model must still be able to
+  get at the information it needs.
+
+### Exons and other functional regions
+
+Descent from an ancestral exon is an inherited property, but whether a copy is still a functional
+exon may depend on reading frame, sequence, orientation, neighbouring features and expression. A
+simple model can forbid or penalise TE insertions in material annotated as exonic, without
+reconstructing any sequence. A more detailed model may need explicit mutations or more state. The
+model, not the helper that carries annotations, defines these rules.
+
+### Annotations as the basis of rules, and of drawing
+
+Annotations give one mechanism for rules that are special cases in the simulators now: crossovers
+excluded where the microsatellite or centromere annotation is set, TEs inserted only outside genes,
+and so on. And an annotation of a genome is a set of intervals for each value, which is the form of
+the *features* drawn by {func}`giglib.tools.viz.plot_genome`, so drawing annotations needs nothing
+new.
+
+## Positions and breaks
+
+Some properties apply to *positions* (e.g. whether a position is in a centromere, or its mutation
+rate); others apply to the *breaks* between adjacent positions: a crossover happens between two
+positions, so a recombination rate is a property of the break $b$, between positions $b-1$ and $b$.
+
+The difference matters where one iedge ends and the next begins. A break inside an iedge is
+inherited: its two positions are adjacent in the parent too (in the opposite order, through an
+inversion). At the join between two iedges, the two positions may still be adjacent in the parent
+(e.g. where an iedge was split for some other reason), in which case the break is inherited from
+there, but if they aren't, the rearrangement has made a new adjacency, which no ancestor has, so the
+break has no value to inherit, and needs a default or a rule from the model. Simplification can
+remove the evidence of where new adjacencies were made, so labels for breaks made at events need
+the same care as other values set at events. What happens at the ends of chromosomes must also be
+defined.
+
+**Going up needs a rule for disagreements.** Going down, a position inherits from exactly one
+position of one parent, so its value is well defined. Going up (in a backward simulation), a
+position of an ancestor can be inherited by several descendants, whose values may differ. A backward
+simulator needs a rule: e.g. require them to agree, and raise an error if they don't (which
+probably means the anchors' annotations were set up wrongly), or a way of resolving conflicts.
+
+(sec_design_annotations_resuming)=
+
+## Resuming a simulation is not reconstructing its history
+
+| Goal | What is needed |
+|---|---|
+| Resume, with the same biological model | The current genomes, and all the state needed for future events, with the model and its parameters |
+| Recover past annotations | Enough of the primary record, for the past genomes kept |
+| Resume exactly, or replay | Also the state of the random number generator, the order of operations, the software version, and anything else relevant |
+
+**A GIG output by a simulator should be enough to resume it.** The simulator writes the current
+genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
+samples, so simplification keeps them), with anything else it needs to continue in the metadata of
+the tables. For reconstructable annotations, this is a cache of what tracing would give (and tests
+can compare the two), which could be left out to keep the output small, at the cost of tracing when
+resuming. For values held only by the simulator (kind D), it is the only record, so must be written.
+There is no need to keep the whole history of such values just to resume, and conversely, keeping
+the current genomes' values doesn't make past ones recoverable.
+
+## Helpers and steps
+
+The helpers would be in `giglib.tools`, for simulators to use or not, with the numerical work kept
+separate from drawing, as in {ref}`sec_design_visualisation`:
+
+1. **An annotation along a genome:** values over intervals (of positions, or of breaks), with the
+   value and span at a point, and, for rates, the total, the running total, and its inverse (to
+   choose a break or feature in proportion to its rate).
+2. **Carrying an annotation through an iedge,** from parent to child (or child to parent), through
+   its {class}`~giglib.PositionMap`, reversed through an inversion, with a default for what isn't
+   inherited (new material, and breaks at new adjacencies).
+3. **Finding a genome's annotation by tracing,** back to the anchors and recorded changes. This is
+   for genomes that aren't current, and for tests: annotations passed down during a simulation must
+   equal those found by tracing.
+
+These are proposed steps, each a separate pull request, not requirements of every simulator:
+
+1. **Inherited annotations of intervals, carried down:** helpers 1 and 2, with defaults for new
+   material, orientation and merging, and tests through duplications, deletions, inversions and new
+   material. Benchmark carrying a 25,000-interval annotation through a typical child's iedges
+   (aiming for well under 0.1 ms per birth).
+2. **Tracing:** helper 3, tested against annotations passed down in the single-origin simulation,
+   before and after simplification. {func}`~giglib.tools.features.painted` and
+   {func}`~giglib.tools.features.homologous_intervals` are then annotations found by tracing, so
+   could be written with it, giving the same results.
+3. **Derived properties:** examples of working out an array's extent from its node of origin and
+   unit length, and whether a feature is intact, without full copies on every genome.
+4. **First biological uses:** a small functional centromere interval, experiments with crossovers in
+   microsatellites, origins of TEs with an index of active copies, and insertion policies (inherit,
+   adopt, combine, and the rule at boundaries). Keep `Loci` for explicit repeat mutations until
+   annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
+   then replace it, and resume from the annotations in an output GIG rather than a separate `loci`.
+5. **Annotations of breaks, and recombination maps:** using them to place crossovers (see
+   {ref}`sec_design_recombination_maps`), e.g. a centromere that stays cold in the single-origin
+   simulation as it expands.
+6. **Recorded changes:** where a model needs values that the ancestry doesn't give, record them in
+   node metadata, with their nodes kept by simplification (once it can keep flagged nodes,
+   {issue}`244`), and test resuming and
+   simplification. Keep state that needn't be reconstructed outside these helpers.
+7. **Moving recorded changes during simplification, and going up:** only if keeping their nodes
+   proves too expensive; and carrying annotations up, with a rule for disagreements, when a backward
+   simulator needs it.
+
+### Tests and benchmarks
+
+- Small examples of duplications, deletions, inversions, translocations, new material, a TE inserted
+  into another, and overlapping changes; breaks inside iedges and at joins, both real new adjacencies
+  and joins that aren't; clipping and orientation; adjacent TE copies with different IDs; interrupted
+  arrays; and IDs that survive renumbering.
+- Tracing compared with annotations passed down or cached, before and after simplification
+  (including restricted simplification). Cases where a naive rule fails after simplification, and
+  that the chosen policy (recording, or keeping nodes) fixes.
+- Sampling in proportion to rates, against known distributions, including rates per locus and per
+  position. Resuming from an output GIG, with caches rebuilt, giving the same behaviour.
+- Peak memory and time per birth, measured separately for passing annotations down, placing
+  mutations, placing crossovers, look-ups and simplification, varying genome length, density of
+  features, rates of events, depth of ancestry and fragmentation, compared with the existing `Loci`
+  simulator: replacing it should have a clear benefit, and no unexplained slowdown.
 
 ## Decided
 
 - **Several annotations at once** (e.g. a centromere label and a recombination rate) are separate
-  kinds, each carried separately, as each has its own type and insertion policy.
-- **Loci whose lengths change by mutation** (e.g. microsatellites) are annotations, as regions:
-  the region grows and shrinks with the array.
+  kinds, each carried separately, as each has its own type of value and insertion policy.
+- **Loci whose lengths change** (e.g. microsatellites) are annotations of regions: the region grows
+  and shrinks with the array.
+- **No new table in the core** for now: anchors' annotations and recorded changes go in node
+  metadata, and a table would need very strong justification.
 
 ## Open questions
 
-- **The rule for adopting at a boundary,** when an insertion falls between two values: the value to
-  its left, to its right, the default, or one chosen by the simulator?
-- **Which ways of combining** numeric values are needed (larger, smaller, mean, or a function given
-  by the simulator)?
-- **Are rules on the iedges flexible enough** for the biology needed (e.g. TE insertion
-  preferences, centromere drive), or will most values set at events need recording?
-- **Which nodes simplification must keep:** those where values were recorded, and those where a
-  rule was applied at an insertion, or only the first, accepting that a derived value may be lost?
-- **What the output records for resuming:** all of the current genomes' annotations (quick to
-  resume, but large), or only values that tracing can't find (small, but resuming traces the
+- **What should the helpers expose:** the value and span at a point, queries over intervals,
+  iterating over features, sampling in proportion to rates, or separate interfaces for these?
+- **Which properties can be worked out cheaply** from the ancestry and arrangement, and which need
+  state or recorded changes? Which are worth reconstructing at all? Are rules on the iedges flexible
+  enough for the biology needed (e.g. TE insertion preferences, centromere drive), or will most
+  values set at events need recording?
+- **Which nodes must simplification keep** (with the planned option to keep flagged nodes,
+  {issue}`244`): those where values were recorded, and those
+  where a rule was applied at an insertion, or only the first, accepting that a derived value may be
+  lost? When is an equivalent change moved onto the descendants enough? What happens when the
+  history is cut off (e.g. at a horizon)?
+- **How does a functional region respond** to insertions at its boundary, inversions, translocations,
+  or the loss of its original material? Which rules are about the current context, rather than
+  inherited labels? Which rule applies to an insertion exactly at a boundary, and which ways of
+  combining numeric values are needed?
+- **How are a TE's family, insertion ID, current copies, intactness and activity told apart,**
+  especially after segmental duplications and insertions into other TEs? Can an index of only the
+  active copies support reactivation and NAHR? How should TE families be set up in founders converted
+  from msprime, so that each family's copies are homologous through a repeat ancestor, as
+  microsatellites are?
+- **When does rejection sampling stop being competitive,** as the density of features and the rate
+  of mutation increase? Is sharing blocks of annotations between genomes worth its extra complexity?
+- **What should an output GIG contain for resuming:** all the current genomes' annotations (quick to
+  resume, but large), or only the values that tracing can't find (small, but resuming must trace the
   rest)?
-- **Transposable elements in founders converted from msprime,** like the microsatellites there:
-  each family's copies homologous through a repeat ancestor, with a copy ID for each copy.
+
+## Design principle
+
+The analogy with sequences is useful: ancestral states and mutations are a compact primary record,
+and a genome's sequence is one way of materialising it. Annotations can have ancestral values and
+recorded changes in much the same way, with properties worked out from a genome's arrangement
+playing a role like that of sequence motifs. But not every biological property is a value inherited
+position by position, and not every part of a simulation needs to be reconstructable.
+
+**Record the information needed to reconstruct the properties of interest, rather than necessarily
+recording those properties on every genome. Store or index only what helps the computation at
+hand.**
