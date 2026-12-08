@@ -19,7 +19,7 @@ import itertools
 
 import numpy as np
 
-from giglib import intervals
+from giglib import PositionMap, intervals
 
 #: The colours of the kinds of feature drawn by default (others take the next colour of the
 #: matplotlib colour cycle). Repeat arrays (microsatellites and the centromere) are shades of
@@ -46,6 +46,9 @@ _BAR_HEIGHT = 0.3
 _BAND_COLOUR = "0.5"
 _BAND_ALPHA = 0.3
 _FEATURE_BAND_ALPHA = 0.5
+# Which bands plot_inheritance draws, and the colour of its dotted lines not in a feature's colour
+_BAND_CHOICES = ("all", "features", "none")
+_LINE_COLOUR = "0.2"
 
 
 def unit_shade(unit_length):
@@ -258,8 +261,7 @@ def plot_genomes(
     genomes = [int(u) for u in genomes]
     if len(genomes) == 0:
         raise ValueError("There must be at least one genome")
-    if align not in _ALIGNMENTS:
-        raise ValueError(f"align must be one of {', '.join(map(repr, _ALIGNMENTS))}")
+    _check_choice("align", align, _ALIGNMENTS)
     kinds, colours = _kinds_and_colours(genomes, features, colours, marks)
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 0.8 * len(genomes) + 0.6))
@@ -270,24 +272,17 @@ def plot_genomes(
     y = [len(genomes) - 1 - i + (1 - _BAR_HEIGHT) / 2 for i in range(len(genomes))]
     bands = []  # of homology
     feature_bands, feature_colours = [], []  # the parts of bands that join features of a kind
+    joinable = {u: _joinable(kinds[u], colours) for u in genomes}
     for i, (u, v) in enumerate(zip(genomes, genomes[1:])):
         u_x, v_x = x[i], x[i + 1]
         top, bottom = y[i], y[i + 1] + _BAR_HEIGHT  # (the bottom of u's bar, the top of v's)
-        v_intervals = {name: _sorted_intervals(starts, ends) for name, _, starts, ends, _ in kinds[v]}
         for h in gig.find_homology(u, v, mode=mode, u_chromosome=chromosome, v_chromosome=chromosome):
             bands.append(_band(u_x + h.u.left, u_x + h.u.right, top, v_x + h.v.left, v_x + h.v.right, bottom))
-            for name, _, starts, ends, _ in kinds[u]:
-                if name not in v_intervals or colours[name] == "none":
-                    continue
-                for left, right in intervals.intersect(_sorted_intervals(starts, ends), [(h.u.left, h.u.right)]):
-                    # The part of the feature in u's segment, mapped to v, then only where v has
-                    # the feature too, mapped back to u (so the band joins the overlap in both)
-                    v_ends = h.map.interval(left, right)
-                    for v_lo, v_hi in intervals.intersect([(min(v_ends), max(v_ends))], v_intervals[name]):
-                        u_lo, u_hi = sorted(h.map.inverse().interval(v_lo, v_hi))
-                        v_left, v_right = h.map.interval(u_lo, u_hi)  # (homologous to u_lo and u_hi)
-                        feature_bands.append(_band(u_x + u_lo, u_x + u_hi, top, v_x + v_left, v_x + v_right, bottom))
-                        feature_colours.append(colours[name])
+            for u_lo, u_hi, v_left, v_right, colour in _feature_joins(
+                joinable[u], joinable[v], colours, (h.u.left, h.u.right), h.map
+            ):
+                feature_bands.append(_band(u_x + u_lo, u_x + u_hi, top, v_x + v_left, v_x + v_right, bottom))
+                feature_colours.append(colour)
     _draw_bands(ax, bands, _BAND_COLOUR, _BAND_ALPHA)
     _draw_bands(ax, feature_bands, feature_colours, _FEATURE_BAND_ALPHA)
     bars = list(zip(genomes, x, y, lengths))
@@ -303,23 +298,28 @@ def plot_genomes(
     return ax
 
 
-def inheritance_layout(gig, rows, *, chromosome=0):
+def inheritance_layout(gig, rows, *, chromosome=0, align="centre"):
     """
     Where :func:`plot_inheritance` draws each genome: the rows one above another (the first at
     the top), each with its genomes side by side, from left to right, separated by a tenth of
-    the length of the longest genome, and centred on the widest row. Each genome is a bar
-    0.3 high, in the middle of its row, which is 1 high, so that more can be drawn on the same
-    axes at the same places (e.g. segments of homology, on top of the bars).
+    the length of the longest genome, and centred on the widest row (or, with ``align``,
+    aligned with its left or right end). Each genome is a bar 0.3 high, in the middle of its
+    row, which is 1 high, so that more can be drawn on the same axes at the same places (e.g.
+    segments of homology, on top of the bars, or arrows between them): position ``p`` of
+    genome ``u`` is drawn at ``layout[u][0] + p``.
 
     :param giglib.Graph gig: The GIG
     :param list rows: The rows of genomes (node IDs), from the top, each a list of genomes
         from left to right
     :param int chromosome: The chromosome drawn (default 0)
+    :param str align: Where the rows are aligned: ``"centre"`` (the default), ``"left"`` or
+        ``"right"``
     :return: A dict mapping each genome to the position of the bottom left corner of its bar,
         as (x, y), where x is in positions along the plot, and y counts the rows from the
         bottom, from 0 (so the bar of a genome in the bottom row is from 0.35 to 0.65)
     :rtype: dict
     """
+    _check_choice("align", align, _ALIGNMENTS)
     rows = [[int(u) for u in row] for row in rows]
     genomes = [u for row in rows for u in row]
     if len(genomes) == 0:
@@ -331,7 +331,7 @@ def inheritance_layout(gig, rows, *, chromosome=0):
     widths = [sum(lengths[u] for u in row) + gap * (len(row) - 1) for row in rows]
     layout = {}
     for i, (row, width) in enumerate(zip(rows, widths)):
-        x = (max(widths) - width) / 2  # (centred on the widest row)
+        x = _ALIGNMENTS[align] * (max(widths) - width)
         for u in row:
             layout[u] = (x, len(rows) - 1 - i + (1 - _BAR_HEIGHT) / 2)
             x += lengths[u] + gap
@@ -345,6 +345,10 @@ def plot_inheritance(
     features=None,
     labels=None,
     chromosome=0,
+    bands="all",
+    lines=(),
+    align="centre",
+    label_ends=True,
     ax=None,
     colours=None,
     outline=(),
@@ -357,10 +361,20 @@ def plot_inheritance(
     with a band for each iedge between genomes drawn, joining the interval of the child (at
     the top of its bar) to the interval of the parent it inherits (at the bottom of the
     parent's bar). Each end of the child's interval is joined to the corresponding end of the
-    parent's, so the band of an inversion crosses over, as in :func:`plot_genomes`. The
-    bands are translucent, so where several overlap (e.g. from the two copies of a tandem
-    duplication, to one region of the parent), they are darker. The genomes don't share an
-    axis of positions, so each genome's ends are labelled with its positions instead.
+    parent's, so the band of an inversion crosses over, as in :func:`plot_genomes`. Where a
+    band joins features of the same kind in both genomes, it is drawn in a light shade of
+    their colour, and elsewhere in light grey. The bands are translucent, so where several
+    overlap (e.g. from the two copies of a tandem duplication, to one region of the parent),
+    they are darker. The genomes don't share an axis of positions, so each genome's ends are
+    labelled with its positions instead, unless ``label_ends`` is False.
+
+    With ``bands="features"``, only the parts of the bands that join features are drawn (e.g.
+    to follow one region down the rows), and with ``bands="none"``, no bands are. The iedges in
+    ``lines`` are drawn as dotted lines instead of bands, from the middle of the parent's
+    interval to the middle of the child's (e.g. to show where a transposed copy came from,
+    without a wide band across the plot): in the colour of a feature if the iedge joins it in
+    both genomes all along, and otherwise in dark grey. More (e.g. arrows or notes) can be
+    drawn at the places given by :func:`inheritance_layout`.
 
     This needs matplotlib, which is not a requirement of giglib itself.
 
@@ -372,6 +386,13 @@ def plot_inheritance(
     :param dict labels: The label of each genome, drawn to the left of its bar (default: its
         node ID)
     :param int chromosome: The chromosome drawn (default 0)
+    :param str bands: Which bands are drawn: ``"all"`` (the default), ``"features"`` (only
+        the parts that join features) or ``"none"``
+    :param lines: The IDs of the iedges to draw as dotted lines, rather than bands
+    :param str align: Where the rows are aligned, as for :func:`inheritance_layout`
+        (default ``"centre"``)
+    :param bool label_ends: Whether to label the ends of each genome with its positions
+        (default True)
     :param ax: The matplotlib axes to draw on (default: a new figure)
     :param dict colours: The colour of each kind of feature, as for :func:`plot_genome`
     :param outline: The kinds of feature (or groups) to draw with a black outline, as for
@@ -382,20 +403,42 @@ def plot_inheritance(
     :return: The axes
     """
     import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
 
-    layout = inheritance_layout(gig, rows, chromosome=chromosome)
+    _check_choice("bands", bands, _BAND_CHOICES)
+    lines = {int(i) for i in lines}
+    layout = inheritance_layout(gig, rows, chromosome=chromosome, align=align)
     labels = labels or {}
     kinds, colours = _kinds_and_colours(layout, features, colours, marks)
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 0.8 * len(rows) + 0.6))
-    bands = []  # of inheritance, through iedges
+    grey_bands = []  # of inheritance, through iedges
+    feature_bands, feature_colours = [], []  # the parts of bands that join features of a kind
+    dotted, dotted_colours = [], []  # the lines drawn instead of bands
+    joinable = {u: _joinable(kinds[u], colours) for u in layout}
     for child, (child_x, child_y) in layout.items():
         for ie in gig.iedges_for_child(child, chromosome=chromosome):
-            if ie.parent in layout and ie.parent_chromosome == chromosome:
-                parent_x, parent_y = layout[ie.parent]
-                # (from the bottom of the parent's bar to the top of the child's)
-                top, bottom = parent_y, child_y + _BAR_HEIGHT
-                bands.append(
+            if ie.parent not in layout or ie.parent_chromosome != chromosome:
+                continue
+            parent_x, parent_y = layout[ie.parent]
+            # (from the bottom of the parent's bar to the top of the child's)
+            top, bottom = parent_y, child_y + _BAR_HEIGHT
+            child_interval = (ie.child_left, ie.child_right)
+            to_parent = PositionMap.from_iedge(ie)
+            joins = _feature_joins(joinable[child], joinable[ie.parent], colours, child_interval, to_parent)
+            if ie.id in lines:
+                # (in a feature's colour if it joins the feature all along the iedge)
+                whole = [colour for lo, hi, _, _, colour in joins if (lo, hi) == child_interval]
+                dotted.append(
+                    [
+                        (parent_x + (ie.parent_left + ie.parent_right) / 2, top),
+                        (child_x + (ie.child_left + ie.child_right) / 2, bottom),
+                    ]
+                )
+                dotted_colours.append(whole[0] if whole else _LINE_COLOUR)
+                continue
+            if bands == "all":
+                grey_bands.append(
                     _band(
                         parent_x + ie.parent_left,
                         parent_x + ie.parent_right,
@@ -405,11 +448,27 @@ def plot_inheritance(
                         bottom,
                     )
                 )
-    _draw_bands(ax, bands, _BAND_COLOUR, _BAND_ALPHA)
+            if bands != "none":
+                for child_lo, child_hi, parent_left, parent_right, colour in joins:
+                    feature_bands.append(
+                        _band(
+                            parent_x + parent_left,
+                            parent_x + parent_right,
+                            top,
+                            child_x + child_lo,
+                            child_x + child_hi,
+                            bottom,
+                        )
+                    )
+                    feature_colours.append(colour)
+    _draw_bands(ax, grey_bands, _BAND_COLOUR, _BAND_ALPHA)
+    _draw_bands(ax, feature_bands, feature_colours, _FEATURE_BAND_ALPHA)
+    # (at the bars' zorder, 1, and added before them, so a line passing a row goes behind its bars)
+    ax.add_collection(LineCollection(dotted, colors=dotted_colours, linestyles=":", linewidths=2, zorder=1))
     lengths = {u: gig.sequence_length(u, chromosome=chromosome) for u in layout}
     width = max(x + lengths[u] for u, (x, _) in layout.items())
     bars = [(u, x, y, lengths[u]) for u, (x, y) in layout.items()]
-    handles = _draw_bars(ax, bars, kinds, colours, width, outline, marks, label_ends=True)
+    handles = _draw_bars(ax, bars, kinds, colours, width, outline, marks, label_ends=label_ends)
     for u, (x, y) in layout.items():
         ax.annotate(
             str(labels.get(u, u)),
@@ -419,7 +478,7 @@ def plot_inheritance(
             ha="right",
             va="center",
         )
-    if bands:
+    if grey_bands:
         handles.append(_band_handle("inherited"))
     _style_axes(ax, 0, width, xaxis=False)
     ax.set_ylim(0, len(rows))
@@ -434,6 +493,49 @@ def _band(top_left, top_right, top, bottom_left, bottom_right, bottom):
     # is joined to the corresponding end at the bottom, so where the bottom one runs the other
     # way (bottom_left > bottom_right, e.g. an inversion), the band crosses over
     return [(top_left, top), (top_right, top), (bottom_right, bottom), (bottom_left, bottom)]
+
+
+def _joinable(kinds, colours):
+    """
+    The intervals of each kind of feature of a genome (given as ``kinds``, from
+    :func:`_leaf_kinds`) that bands can join, sorted, as a dict: all but those drawn only as
+    chevrons (coloured ``"none"``). Found once per genome, for :func:`_feature_joins`. A kind
+    in several groups (e.g. ``"region"`` in two) has the intervals of all of them
+    """
+    starts_and_ends = {}
+    for name, _, starts, ends, _ in kinds:
+        if not (isinstance(colours[name], str) and colours[name] == "none"):
+            all_starts, all_ends = starts_and_ends.setdefault(name, ([], []))
+            all_starts.extend(np.asarray(starts).tolist())
+            all_ends.extend(np.asarray(ends).tolist())
+    return {name: _sorted_intervals(starts, ends) for name, (starts, ends) in starts_and_ends.items()}
+
+
+def _feature_joins(a_features, b_features, colours, a_interval, a_to_b):
+    """
+    Where an interval of genome ``a``, mapped to genome ``b`` by the
+    :class:`~giglib.PositionMap` ``a_to_b`` (of a segment of homology, or of an iedge), joins
+    features of the same kind in both genomes (given by :func:`_joinable`), as (a_left,
+    a_right, b_left, b_right, colour): b's ends are those homologous to a's, so
+    b_left > b_right where the map is reversed
+    """
+    joins = []
+    for name, a_intervals in a_features.items():
+        if name not in b_features:
+            continue
+        for left, right in intervals.intersect(a_intervals, [a_interval]):
+            # The part of the feature in a's interval, mapped to b, then only where b has the
+            # feature too, mapped back to a (so the join is of the overlap in both)
+            b_ends = a_to_b.interval(left, right)
+            for b_lo, b_hi in intervals.intersect([(min(b_ends), max(b_ends))], b_features[name]):
+                a_lo, a_hi = sorted(a_to_b.inverse().interval(b_lo, b_hi))
+                joins.append((a_lo, a_hi, *a_to_b.interval(a_lo, a_hi), colours[name]))
+    return joins
+
+
+def _check_choice(name, value, choices):
+    if value not in choices:
+        raise ValueError(f"{name} must be one of {', '.join(map(repr, choices))}")
 
 
 def _draw_bands(ax, bands, colours, alpha):
