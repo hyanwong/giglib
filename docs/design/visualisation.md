@@ -358,3 +358,218 @@ Building a zoomable interface is out of scope: existing tools do it.
   the bar, or be shown only through the bands of view 2, or in a separate panel.
 - **Legends for families of features:** TEs and CNVs will need a legend of families (each a
   colour, perhaps with shades for the age of a copy), and a way to show copy number.
+
+(sec_design_visualisation_examples)=
+
+## Examples
+
+Schematics of the kind used in the design notes, drawn with
+{func}`~giglib.tools.viz.plot_inheritance`, so the code can be copied for others. Each is a small
+GIG, whose features are found from the iedges with
+{func}`~giglib.tools.features.homologous_intervals` (so the figure can't disagree with the
+graph), and notes, arrows and brackets are added with matplotlib at the places given by
+{func}`~giglib.tools.viz.inheritance_layout` (position `p` of genome `u` is at
+`layout[u][0] + p`, and its bar is from `layout[u][1]` up 0.3). The first cell defines a helper
+used by the others.
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+from giglib.tools import viz
+from giglib.tools.features import homologous_intervals
+
+
+def inherit(tables, child, parent, *pieces):
+    # Add the iedges of child from parent, each piece being (child_left, child_right,
+    # parent_left, parent_right), and return their IDs
+    return [
+        tables.iedges.add_row(child, parent, child_left=cl, child_right=cr, parent_left=pl, parent_right=pr)
+        for cl, cr, pl, pr in pieces
+    ]
+
+
+TE_COLOUR, REGION_COLOUR, VALUE_COLOUR, NEW_COLOUR = "tab:orange", "tab:purple", "goldenrod", "tab:green"
+```
+
+### A TE moved into a centromere, then out again
+
+A transposable element (TE) is cut and pasted into the centromere, then out of it again. Only the
+TE's iedges are drawn, as dotted lines (`bands="none"`), and the notes on the right are added at
+the right end of each bar.
+
+```{code-cell}
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+# B has A's TE (10-20) moved to 35-45, in the centromere; C has it moved again, to 70-80
+te_in_B = inherit(tables, B, A, (0, 10, 0, 10), (10, 35, 20, 45), (35, 45, 10, 20), (45, 100, 45, 100))[2]
+te_in_C = inherit(tables, C, B, (0, 35, 0, 35), (35, 70, 45, 80), (70, 80, 35, 45), (80, 100, 80, 100))[2]
+gig = tables.graph()
+
+features = {
+    u: {"centromere": homologous_intervals(gig, u, A, 35, 65), "TE": homologous_intervals(gig, u, A, 10, 20)}
+    for u in (A, B, C)
+}
+rows = [[A], [B], [C]]
+labels = {A: "Original location", B: "Inserted into centromere", C: "Moved out again"}
+_, ax = plt.subplots(figsize=(8, 2.5))
+viz.plot_inheritance(
+    gig, rows, features=features, labels=labels, bands="none", lines=[te_in_B, te_in_C], label_ends=False,
+    colours={"centromere": REGION_COLOUR, "TE": TE_COLOUR}, outline={"TE"}, legend=False, ax=ax,
+)
+layout = viz.inheritance_layout(gig, rows)
+for u, rate in [(A, "normal rate"), (B, "low rate"), (C, "normal rate")]:
+    x, y = layout[u]
+    ax.annotate(rate, (x + 100, y), xytext=(0, -2), textcoords="offset points", ha="right", va="top", fontsize=8)
+plt.tight_layout()
+```
+
+### A position traced down the generations
+
+The same position in three genomes, whose upstream insertions move it along. Nothing is drawn
+between the genomes (`bands="none"`), and the position, found in each genome from its position in
+the first, is drawn on top. The rows are of different lengths, aligned at their left ends: the
+same `align` must be given to `inheritance_layout` as to `plot_inheritance`, for the dots to land
+in the right places.
+
+```{code-cell}
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+# 5 new positions are inserted at 20 in B, and another 5 at 10 in C
+inherit(tables, B, A, (0, 20, 0, 20), (25, 105, 20, 100))
+inherit(tables, C, B, (0, 10, 0, 10), (15, 110, 10, 105))
+gig = tables.graph()
+
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 2.5))
+viz.plot_inheritance(
+    gig, rows, labels={A: "", B: "", C: ""}, bands="none", align="left", label_ends=False, legend=False, ax=ax
+)
+layout = viz.inheritance_layout(gig, rows, align="left")
+points = []
+for u in (A, B, C):
+    (start,), _ = homologous_intervals(gig, u, A, 40, 41)
+    x, y = layout[u]
+    points.append((x + start + 0.5, y + 0.15))
+ax.plot(*zip(*points), ":", color=VALUE_COLOUR, linewidth=2, marker="o", markersize=12)
+```
+
+### A new value, inherited from then on
+
+A value is set on a region in one genome, and inherited by its descendant, in which a deletion
+upstream has moved it along. Only the band of the region is drawn (`bands="features"`).
+
+```{code-cell}
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+inherit(tables, B, A, (0, 100, 0, 100))
+inherit(tables, C, B, (0, 20, 0, 20), (20, 90, 30, 100))  # (B's 20-30 deleted)
+gig = tables.graph()
+
+features = {u: {"new value": homologous_intervals(gig, u, B, 40, 60)} for u in (B, C)}
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Ancestor", B: "Change", C: "Descendant"}, bands="features",
+    align="left", label_ends=False, colours={"new value": VALUE_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows, align="left")[B]
+ax.annotate(
+    "new value", (x + 50, y + 0.3), xytext=(x + 50, y + 0.75), ha="center", va="center",
+    arrowprops={"arrowstyle": "->", "color": VALUE_COLOUR, "linewidth": 2},
+)
+ax.set_title("The new value is inherited from then on");
+```
+
+### A TE inserted into a region, then its flanks deleted
+
+A TE is moved into a region (e.g. of low recombination), and its descendant then loses the
+region around it: does the TE keep the value it adopted there (see {ref}`sec_design_annotations`)?
+The bands join the TE and the region (`bands="features"`), and the TE's move is a dotted line.
+
+```{code-cell}
+tables = gigl.Tables()
+A, B, C = (tables.nodes.add_row(t) for t in (2, 1, 0))
+# B has A's TE (10-20) moved to 45-55, inside the region; C has lost B's 30-45 and 55-80
+te_in_B = inherit(tables, B, A, (0, 10, 0, 10), (10, 45, 20, 55), (45, 55, 10, 20), (55, 100, 55, 100))[2]
+inherit(tables, C, B, (0, 30, 0, 30), (30, 40, 45, 55), (40, 60, 80, 100))
+gig = tables.graph()
+
+features = {
+    u: {"region": homologous_intervals(gig, u, A, 40, 80), "TE": homologous_intervals(gig, u, A, 10, 20)}
+    for u in (A, B, C)
+}
+rows = [[A], [B], [C]]
+_, ax = plt.subplots(figsize=(8, 3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={A: "Ancestor", B: "Insertion", C: "Descendant"}, bands="features",
+    lines=[te_in_B], align="left", label_ends=False, colours={"region": REGION_COLOUR, "TE": TE_COLOUR},
+    legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows, align="left")[C]
+ax.annotate("flanks deleted", (x + 60, y + 0.15), xytext=(8, 0), textcoords="offset points", va="center")
+ax.set_title("Does the TE keep the value it adopted?");
+```
+
+### A TE inside a region of low recombination
+
+The same move, between a parent and a child, with a bracket under the region of the child, which
+now includes the TE.
+
+```{code-cell}
+tables = gigl.Tables()
+P, C = tables.nodes.add_row(1), tables.nodes.add_row(0)
+te = inherit(tables, C, P, (0, 10, 0, 10), (10, 45, 20, 55), (45, 55, 10, 20), (55, 100, 55, 100))[2]
+gig = tables.graph()
+
+features = {
+    u: {"region": homologous_intervals(gig, u, P, 40, 80), "TE": homologous_intervals(gig, u, P, 10, 20)}
+    for u in (P, C)
+}
+rows = [[P], [C]]
+_, ax = plt.subplots(figsize=(8, 2.3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={P: "Parent", C: "Child"}, bands="none", lines=[te],
+    label_ends=False, colours={"region": REGION_COLOUR, "TE": TE_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows)[C]
+starts, ends = features[C]["region"]  # (in two parts, either side of the TE)
+left, right = min(starts), max(ends)
+bracket = [(x + left, y - 0.05), (x + left, y - 0.12), (x + right, y - 0.12), (x + right, y - 0.05)]
+ax.plot(*zip(*bracket), color=REGION_COLOUR, linewidth=2)
+ax.text(x + (left + right) / 2, y - 0.17, "low recombination throughout, including the TE", ha="center", va="top")
+ax.set_ylim(-0.3, 2);
+```
+
+### An insertion inside a TE copy
+
+A genome with a copy of an ancestral TE (300 positions long), split by an insertion, drawn as a
+band from each part of the copy to the TE. The genome's flanks, and the inserted sequence, come
+from another genome that isn't drawn (so their iedges aren't either).
+
+```{code-cell}
+tables = gigl.Tables()
+T, F, G = tables.nodes.add_row(1), tables.nodes.add_row(1), tables.nodes.add_row(0)
+inherit(
+    tables, G, T, (50, 150, 0, 100), (200, 400, 100, 300),  # the TE copy, in two parts
+)
+inherit(tables, G, F, (0, 50, 0, 50), (150, 200, 50, 100), (400, 450, 100, 150))  # flanks and insertion
+tables.sort()
+gig = tables.graph()
+
+features = {
+    T: {"TE": homologous_intervals(gig, T, T, 0, 300)},
+    G: {"TE": homologous_intervals(gig, G, T, 0, 300), "insertion": ([150], [200])},
+}
+rows = [[T], [G]]
+_, ax = plt.subplots(figsize=(8, 2.3))
+viz.plot_inheritance(
+    gig, rows, features=features, labels={T: "Ancestral TE", G: ""}, label_ends=False,
+    colours={"TE": TE_COLOUR, "insertion": NEW_COLOUR}, legend=False, ax=ax,
+)
+x, y = viz.inheritance_layout(gig, rows)[T]
+ax.text(x + 150, y + 0.15, "300 bp", ha="center", va="center", color="white", fontweight="bold")
+x, y = viz.inheritance_layout(gig, rows)[G]
+ax.annotate("insertion", (x + 175, y + 0.3), xytext=(x + 175, y + 0.6), ha="center", va="bottom",
+            arrowprops={"arrowstyle": "-", "color": NEW_COLOUR, "linewidth": 2});
+```
