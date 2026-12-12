@@ -792,7 +792,7 @@ class TestValidate:
                 "not older than child",
             ),
             (
-                ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE,
+                ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE,
                 lambda t: t.iedges.add_row(3, 0, child_left=10, child_right=11, edge=1),
                 "same edge ID",
             ),
@@ -1047,11 +1047,11 @@ class TestFlagsKeptByTableAlgorithms:
     def test_flags_not_added(self):
         # (trim_to_ancestry validates its output, as simplify does)
         tables = self.ts_tables()
-        tables.iedges.unset_bitflag(ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE)
+        tables.iedges.unset_bitflag(ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
         self.run("decapitate", tables)
         assert len(tables.iedges) > 0
         # Not claimed, as the input didn't have it (the others are still kept)
-        assert not tables.iedges.has_all_bitflags(ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE)
+        assert not tables.iedges.has_all_bitflags(ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
         assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_TRACING)
 
     @pytest.mark.parametrize("name", ["trim_to_ancestry", "decapitate"])
@@ -1267,7 +1267,7 @@ class TestIEdgeAttributes:
 
     @pytest.mark.parametrize(
         "name",
-        ["parent", "child", "parent_left", "parent_right", "child_left", "child_right"],
+        ["child", "parent", "child_left", "child_right", "parent_left", "parent_right"],
     )
     def test_ts_attributes(self, simple_ts, name):
         gig = gigl.Graph.from_tree_sequence(simple_ts)
@@ -2519,7 +2519,7 @@ class TestValidationEdgeCases:
     def test_span_overflow(self):
         tables = gigl.Tables()
         tables.iedges.add_row(1, 0, child_left=0, child_right=1, parent_left=-(2**63), parent_right=2**63 - 1)
-        with pytest.raises(ValueError, match="different parent and child spans"):
+        with pytest.raises(ValueError, match="different child and parent spans"):
             tables.validate(ValidFlags.IEDGES_INTERVALS)
 
     def test_chromosome_order_overflow(self):

@@ -52,7 +52,7 @@ class ValidFlags(IntFlag):
     #: If set, iedges with the same edge_ID are guaranteed to have the same combination
     #: of parentID / childID. Note the inverse may not be true: iedges with the same
     #: parentID / childID can have different edge_IDs.
-    IEDGES_SAME_PARENT_CHILD_FOR_EDGE = 1 << 4
+    IEDGES_SAME_CHILD_PARENT_FOR_EDGE = 1 << 4
 
     # IEDGE EFFICIENCY REQUIREMENTS (e.g. to define a canonical iedge order)
 
@@ -87,7 +87,7 @@ class ValidFlags(IntFlag):
         | IEDGES_FOR_CHILD_NONOVERLAPPING
         | IEDGES_PARENT_OLDER_THAN_CHILD
         | IEDGES_CHILD_INTERVAL_POSITIVE
-        | IEDGES_SAME_PARENT_CHILD_FOR_EDGE
+        | IEDGES_SAME_CHILD_PARENT_FOR_EDGE
         | IEDGES_FOR_CHILD_ADJACENT
         | IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
         | IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC
@@ -178,7 +178,7 @@ class ValidFlags(IntFlag):
         | IEDGES_INTERVALS
         | IEDGES_FOR_CHILD_NONOVERLAPPING
         | IEDGES_PARENT_OLDER_THAN_CHILD
-        | IEDGES_SAME_PARENT_CHILD_FOR_EDGE
+        | IEDGES_SAME_CHILD_PARENT_FOR_EDGE
         | IEDGES_CHILD_INTERVAL_POSITIVE
     )
 

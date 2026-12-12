@@ -591,7 +591,7 @@ def _from_alignment_tree_sequence(ts, expanded=None):
         | giglib.ValidFlags.IEDGES_INTERVALS
         | giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING
         | giglib.ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD
-        | giglib.ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE
+        | giglib.ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE
         | giglib.ValidFlags.IEDGES_CHILD_INTERVAL_POSITIVE
     )
     return tables.graph()

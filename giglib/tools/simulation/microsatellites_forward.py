@@ -391,7 +391,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         starts = self._reference + offsets
         return _Intervals(starts, starts + self._units * nums)
 
-    def add_inheritance_paths(self, parent_nodes, child, _):
+    def add_inheritance_paths(self, child, parent_nodes, _):
         # The first parental genome is the focal one for the crossover (see find_crossover):
         # new_population gives the parent's genomes in a random order (random_genome_order)
         focal_parent, other_parent = parent_nodes

@@ -67,7 +67,7 @@ Each flag records one guarantee about the iedges table:
 | `IEDGES_CHILD_INTERVAL_POSITIVE` | `child_left < child_right` (only parent intervals can be reversed, for inversions) | |
 | `IEDGES_FOR_CHILD_NONOVERLAPPING` | Each position of a child's chromosome has at most one parent | |
 | `IEDGES_PARENT_OLDER_THAN_CHILD` | Every parent is older than its child (so the graph is acyclic), and both are nodes in the node table (i.e. the node IDs are valid) | yes |
-| `IEDGES_SAME_PARENT_CHILD_FOR_EDGE` | iedges with the same edge ID have the same parent and child | |
+| `IEDGES_SAME_CHILD_PARENT_FOR_EDGE` | iedges with the same edge ID have the same child and parent | |
 | `IEDGES_FOR_CHILD_ADJACENT` | The iedges for each child are next to each other in the table | |
 | `IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC` | ... and ordered by chromosome | |
 | `IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC` | ... and then by `child_left` | |
@@ -214,7 +214,7 @@ kind of requirement:
   iedges are unchanged, so the only pairs to check are the last existing iedge with the first new
   one, and pairs of new iedges.
 - **Requirements over a group of iedges:** the iedges of a child must be adjacent, and must not
-  overlap, and iedges with the same edge ID must have the same parent and child. A new violation
+  overlap, and iedges with the same edge ID must have the same child and parent. A new violation
   needs a new iedge in the group, so only groups containing new iedges are checked (using the
   index of the iedges for each child, or the edge IDs of the new iedges).
 

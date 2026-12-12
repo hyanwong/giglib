@@ -58,10 +58,10 @@ class tskit_DTWF_simulator:
             # 3. Add inheritance paths to both child genomes
             for child_genome, parent_individual in zip(child_genomes, mum_and_dad):
                 parent_genomes = prev_pop[parent_individual]
-                self.add_inheritance_paths(parent_genomes, child_genome)
+                self.add_inheritance_paths(child_genome, parent_genomes)
         return pop
 
-    def add_inheritance_paths(self, parent_nodes, child):
+    def add_inheritance_paths(self, child, parent_nodes):
         edges = self.tables.edges
         L = self.tables.sequence_length
         random_pos = self.random.integers(L)

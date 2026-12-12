@@ -5,6 +5,7 @@ repos:
       - id: check-merge-conflict
       - id: debug-statements
       - id: mixed-line-ending
+        exclude: \.key$  # Keynote files are binary
       - id: check-case-conflict
       - id: check-yaml
   - repo: https://github.com/astral-sh/ruff-pre-commit

@@ -11,7 +11,7 @@ class DTWF_no_recombination_sim(DTWF_simulator):
     but a random parent is chosen for each chromosome.
     """
 
-    def add_inheritance_paths(self, parent_nodes, child, recombination_rate):
+    def add_inheritance_paths(self, child, parent_nodes, recombination_rate):
         "Add inheritance paths from a randomly chosen parent genome to the child genome."
         if recombination_rate != 0:
             raise ValueError("Recombination rate must be zero for this simulation.")

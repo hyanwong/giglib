@@ -268,7 +268,7 @@ class _IEdgeMethods:
 
     def is_simple_inversion(self):
         """
-        Is this an in-situ inversion, where parent and child coords are simply swapped
+        Is this an in-situ inversion, where the child and parent coordinates are simply swapped
         """
         return self.parent_left == self.child_right and self.parent_right == self.child_left
 
@@ -2143,7 +2143,7 @@ class Tables:
         new rows (and the one before them) are read. The exceptions are
         :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT` and
         :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`, which use the index
-        of rows for each child, and :data:`~giglib.ValidFlags.IEDGES_SAME_PARENT_CHILD_FOR_EDGE`,
+        of rows for each child, and :data:`~giglib.ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE`,
         which looks at any earlier rows with the same edge IDs as the new ones.
         """
         iedges = self.iedges
@@ -2209,11 +2209,11 @@ class Tables:
 
             fail_if(
                 span(parent_left[first:], parent_right[first:]) != span(child_left[first:], child_right[first:]),
-                "iedges {all} have different parent and child spans",
+                "iedges {all} have different child and parent spans",
             )
         if flags & _BITS.IEDGES_CHILD_INTERVAL_POSITIVE:
             fail_if(child_left[first:] >= child_right[first:], "child_left >= child_right for iedges {all}")
-        if flags & _BITS.IEDGES_SAME_PARENT_CHILD_FOR_EDGE:
+        if flags & _BITS.IEDGES_SAME_CHILD_PARENT_FOR_EDGE:
             edge = iedges.edge[:stop]
             new_ids = np.unique(edge[start:])
             new_ids = new_ids[new_ids != NULL]
@@ -2223,7 +2223,7 @@ class Tables:
                     np.column_stack((edge[rows], iedges.child[:stop][rows], iedges.parent[:stop][rows])), axis=0
                 )
                 if len(combos) != len(new_ids):
-                    raise ValueError("iedges with the same edge ID have different parent/child combinations")
+                    raise ValueError("iedges with the same edge ID have different child-parent combinations")
 
         # Ordering rules: compare each row with the previous one (row_offset=prev + 1).
         # Values are compared directly, as differences could overflow.

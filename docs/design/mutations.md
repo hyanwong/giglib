@@ -17,7 +17,7 @@ Discussion: {issue}`5`. Related: {issue}`140` (portable reference sequences),
   position in the coordinates of the node it lies above.
 - Each mutation replaces the base at a **single position**, and **never changes the coordinate
   system**. Its derived state is usually a single character. Indels, like other structural
-  changes, are preferably represented by new nodes with iedges whose parent and child coordinates
+  changes, are preferably represented by new nodes with iedges whose child and parent coordinates
   differ. Small indels can instead be represented by multi-character (or empty) derived states,
   with weaker guarantees.
 - There is **no per-site ancestral state**. Ancestral states come from mutations above root nodes
@@ -95,7 +95,7 @@ iedges below them would no longer be correct.
 #### Indels: use iedges where possible
 
 The preferred way to represent an insertion or deletion, as for any structural change, is with a
-new node, whose iedges have **different parent and child coordinates** (see {ref}`sec_concepts`
+new node, whose iedges have **different child and parent coordinates** (see {ref}`sec_concepts`
 and {issue}`135`). For example, a child `C` that has lost positions 10–12 of its parent `P`
 (with sequence length 100) is
 
