@@ -131,7 +131,7 @@ genomes as a line, at its position in one genome (horizontally) and in the other
 Here, genomes `u` and `v` inherit from a common ancestor `P`, which has a copy of a region that was
 duplicated in an older ancestor `R`, and `v` also has an inversion. The inheritance plot on the left
 shows how each genome inherits from its parent, with each copy of the duplicated region outlined in
-orange and the region inverted in `v` in purple, and the homology plot of `u` and `v` is on the right:
+orange and the region inverted in `v` in dark red, and the homology plot of `u` and `v` is on the right:
 
 ```{code-cell}
 :tags: [hide-input]
@@ -166,7 +166,7 @@ features = {
     u: {"duplicated": duplicated, "inverted in v": ([35], [45])},
     v: {"duplicated": duplicated, "inverted in v": ([35], [45])},
 }
-colours = {"duplicated": "tab:orange", "inverted in v": "tab:purple"}
+colours = {"duplicated": "tab:orange", "inverted in v": "darkred"}
 fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4), gridspec_kw={"width_ratios": [3, 2]})
 viz.plot_inheritance(
     gig, [[R], [P], [u, v]], features=features, labels={R: "R", P: "P", u: "u", v: "v"},
