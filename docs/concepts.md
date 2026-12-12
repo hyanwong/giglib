@@ -21,19 +21,17 @@ Structural variants (SVs) are increasingly seen as important both within and, es
 between species.
 
 A (generalised) genetic inheritance graph (or GIG) extends the concept of an ARG
-so that “edge annotations” can specify different parent and child left/right coordinates.
-The resulting structure is comparable to an ARG, but is capable of representing
-arbitrarily complex patterns of genetic inheritance.
+so that the (left, right) genomic interval associated with an edge in the graph can be
+different for a parent compared to a child. The resulting structure is like an ARG,
+but is capable of representing arbitrarily complex patterns of genetic inheritance. It can
+be thought of as the genealogical counterpart of a **pangenome graph**.
 
 Because a GIG records where each piece of DNA came from, even when it has been moved, copied or
 inverted, it can be used to find **homology**: the regions of two genomes that descend from the
-same region of a common ancestor. In a standard ARG, homologous positions are simply those at the
-same coordinate, but in a GIG, finding them means tracing ancestry back through the graph. This is
-one of the main things a GIG adds, and it can be used e.g. to decide where crossovers can happen between
-genomes that differ in structure. This is why _giglib_ provides built-in ways to find and plot homology
-(see {ref}`below <sec_concepts_homology>`). A GIG is thus the genealogical counterpart of a
-**pangenome graph**. In a pangenome graph, homology is built in: homologous sequences share the
-same nodes. In a GIG, it comes from shared ancestry.
+same region of a common ancestor. Homologous positions in a standard ARG are simply those at the
+same coordinate; in a GIG they must be found by tracing ancestry back through the graph.
+Homology can be used e.g. to decide where crossovers can happen, so _giglib_ provides built-in ways
+for simulators to find and plot homology (see {ref}`below <sec_concepts_homology>`).
 
 The Genetic Inheritance Graph Library (giglib) is a proof-of-concept implementation of the idea
 behind GIGs, and is inspired by the standard [tskit](https://tskit.dev) ARG library. It is based on
@@ -43,41 +41,40 @@ its ideas are proposed, accepted or implemented.
 
 ## Details
 
-In [`tskit`](https://tskit.dev) we use edge annotations to describe which pieces of DNA are inherited in terms of a left and right coordinate.
-In giglib, this is extended to track the L & R in the edge *child*, and the L & R in the edge *parent* separately.
-The left and right values in each case refer to the coordinate system of the child and parent respectively.
+In [`tskit`](https://tskit.dev) we annotate {ref}`edges<tskit:sec_data_model_definitions_edge>`
+with a left and right coordinate to describe which pieces of DNA have been inherited.
+In giglib, this is extended to track the left and right in the coordinate system of the edge's *child*,
+and the left and right in that of the edge's *parent*.
 
 ```{note}
 For terminological clarity, we switch to using the term interval-edge (`iedge`)
-to refer to what is normally called an `edge` in a *tskit* Tree Sequence.
-In a graph, an *edge* is usually the link between a parent and a child. But a child often
-inherits several separate pieces of its parent's genome (e.g. either side of a recombination
-breakpoint, or of a deletion), so one parent-child link corresponds to several intervals. As in
-_tskit_, each row of the iedges table is one of these intervals, repeating the parent and child
-in every row: in database terms, the table is *denormalised*, rather than having one table of
-parent-child links and another of their intervals. This makes the intervals above or below a
-node quick to find and process, which is what most algorithms need. So an iedge is one interval
-of a graph edge, with its coordinates in both the child and the parent. (If needed, the iedges
-that belong to the same graph edge can be given the same `edge` ID.)
+to refer to what _tskit_ instead calls an `edge`. This makes the point that
+in the inheritance graph an edge is a link from child to parent, but can
+contain several genomic intervals (e.g. either side of a deletion). Each row of the
+iedges table stores one of these intervals, repeating the child and parent if necessary.
+In database terms, this is a single *denormalised* table, rather than a separate table of
+child-parent links and another of their intervals. As in tskit, having a single table
+makes the intervals above or below a node quick to find and process, which is what most
+algorithms need (if required, _giglib_ allows iedges that belong to the same child-parent
+link to be given the same `edge` ID.)
 ```
 
-Separating child from parent coordinates means that some of _tskit_'s machinery, such as the edge
-indexes used to iterate over local trees, doesn't apply, so _giglib_ has its own indexes (see
-{ref}`sec_design_storage`). The concept of a local tree in a GIG is complicated (see {issue}`35`).
+_Giglib_ has a set of indexes to locate the iedges above a node, which allow efficient traversal
+up the graph (see {ref}`sec_design_tracing`). However, the concept of a local tree,
+much used in _tskit_, is more complicated in a GIG, and usually avoided (see {issue}`35`).
 
 ## Structural variation
 
-Below are some examples of how different sorts of structural variation can be encoded. These correspond to the
-schematic below:
+Below are some examples of how different sorts of structural variation can be encoded. These correspond to the schematic below (note that node numbers are shown as uppercase letters to avoid confusion with genomic positions).
 
 ![GIG schematic](_static/schematic.png)
 
 ### Inversions
 
-The easiest example is an inversion. This would be an iedge like
+The easiest example is an inversion. As illustrated in node H above, this is an iedge like
 
 ```
-{parent: P, child: C, child_left: 6, child_right: 14, parent_left: 14, parent_right: 6}
+{child: H, parent: E, child_left: 10, child_right: 20, parent_left: 20, parent_right: 10}
 ```
 
 There is a subtle gotcha here, because intervals in a GIG, as in _tskit_, are treated as half-closed
@@ -85,7 +82,7 @@ There is a subtle gotcha here, because intervals in a GIG, as in _tskit_, are tr
 therefore does not include the *left* parent coordinate, but does include the *right* parent coordinate.
 Any transformed position is thus out by one. Or to put it another way, an inversion specified
 by child_left=0, child_right=3, parent_left=3, parent_right=0 transforms the points
-0, 1, 2 to 2, 1, 0: although the *interval* 0, 3 is transformed to 0, 3., the *point* 0 is transformed
+0, 1, 2 to 2, 1, 0: although the *interval* [0, 3) is transformed to (3, 0], the *point* 0 is transformed
 to position 2, not position 3. See
 [here](https://github.com/hyanwong/giglib/issues/41#issuecomment-1858530867)
 for more discussion. In _giglib_, all mapping of positions and intervals through iedges is done by
@@ -94,26 +91,26 @@ intervals.
 
 ### Duplications
 
-A tandem duplication is represented by two iedges, one for each duplicated region:
+It is possible to represent a duplication by two iedges pointing to the
+same region of a parent. An example (not shown in the schematic) would be a copy-and-paste transposable element at positions 600-900 of a parent Y, copied to positions 2000-2300 in its child X, encoded as
 
 ```
-{parent: P, child: C, child_left: 10, child_right: 20, parent_left: 10, parent_right: 20}
-{parent: P, child: C, child_left: 20, child_right: 30, parent_left: 10, parent_right: 20}
+{child: X, parent: Y, child_left: 600, child_right: 900, parent_left: 600, parent_right: 900}
+{child: X, parent: Y, child_left: 2000, child_right: 2300, parent_left: 600, parent_right: 900}
 ```
 
-Or one of the iedges could represent a non-adjacent duplication (e.g. corresponding to a transposable element):
-```
-{parent: P, child: C, child_left: 25, child_right: 35, parent_left: 10, parent_right: 20}
-```
+Note that in reality, many tandem duplications are caused by unequal crossover rather than an instantaneous duplication process. This is shown
+in the diagram above, where a region corresponding to the dark outlined (middle) arrow is duplicated in node F through non-allelic homologous recombination (NAHR) between genomes C and D (the actual non-allelic homologous regions are marked with a dotted line).
 
 ### Deletions
 
-A deletion simply occurs when no material from the parent is transmitted to any of its children (and the coordinate system is shrunk)
+A deletion simply occurs when a region of the parent is not transmitted to the child (and the child's
+coordinate system is shrunk), as shown above in genome I:
 
 ```
-# Deletion of parental region from 5-15
-{parent: P, child: C, child_left: 0, child_right: 5, parent_left: 0, parent_right: 5}
-{parent: P, child: C, child_left: 5, child_right: 10, parent_left: 15, parent_right: 20}
+# Deletion of parental region from 12-27
+{child: I, parent: F, child_left: 0, child_right: 12, parent_left: 0, parent_right: 12}
+{child: I, parent: F, child_left: 12, child_right: 25, parent_left: 27, parent_right: 40}
 ```
 
 (sec_concepts_homology)=
@@ -202,7 +199,7 @@ Each mutation is at a single position, and never changes the coordinate system. 
 derived state is usually a single base, but can be any string, so small insertions (e.g. `A` →
 `ATTG`) and deletions (e.g. `A` → `` ) *can* be represented as mutations. However, it is
 preferable to represent indels, like other structural variants, using iedges with different
-parent and child coordinates, as above: this keeps each genome's coordinates matching the
+child and parent coordinates, as above: this keeps each genome's coordinates matching the
 bases in its sequence.
 
 Alleles inherited through an inversion are read from the opposite strand, so are complemented

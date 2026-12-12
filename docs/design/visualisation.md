@@ -74,7 +74,7 @@ These are implemented in `giglib.tools.viz` (see {ref}`sec_tools_viz`):
 - **For schematics,** `bands="features"` draws only the parts of bands that join features (so that
   one region can be followed down the rows), and the iedges chosen in `lines` are drawn as dotted
   lines instead (e.g. a transposed copy, whose band would cross the plot). They are chosen by iedge
-  ID, which is exact (one parent and child can have several iedges) and known when a schematic is
+  ID, which is exact (one child and parent can have several iedges) and known when a schematic is
   built. A function choosing how to draw each iedge would be more general, but no figure needs it
   yet.
 

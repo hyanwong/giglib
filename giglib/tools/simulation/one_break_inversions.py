@@ -142,7 +142,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
                 )
         return np.array([pos.u.position, pos.v.position], dtype=np.int64), (pos.u.chromosome, pos.v.chromosome)
 
-    def add_inheritance_paths(self, parent_nodes, child, _):
+    def add_inheritance_paths(self, child, parent_nodes, _):
         mum, dad = parent_nodes
         mum_chroms = self.tables.iedges.chromosomes_as_child(mum)
         if mum_chroms != self.tables.iedges.chromosomes_as_child(dad):

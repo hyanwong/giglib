@@ -82,8 +82,8 @@ class DTWF_simulator:
                 if swap:
                     parent_genomes = parent_genomes[::-1]
                 self.add_inheritance_paths(
-                    parent_genomes,
                     child_genome,
+                    parent_genomes,
                     recombination_rate,
                 )
                 # Validating as each genome is added keeps every row validated, which is
@@ -91,7 +91,7 @@ class DTWF_simulator:
                 # check of each node's rows that it needs while some rows aren't validated
                 self.validate()
 
-    def add_inheritance_paths(self, parent_nodes, child_node, recombination_rate):
+    def add_inheritance_paths(self, child_node, parent_nodes, recombination_rate):
         # For the first generation, this will need to use self.seq_lens
         # to establish the number of chromosomes and their correct bounds
         raise NotImplementedError("Implement an add_inheritance_paths method to make a DTWF simulator")

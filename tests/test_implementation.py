@@ -129,7 +129,7 @@ class TestGraphParentIndex:
 
     @pytest.mark.parametrize(
         "name",
-        ["parent", "child", "parent_left", "parent_right", "child_left", "child_right"],
+        ["child", "parent", "child_left", "child_right", "parent_left", "parent_right"],
     )
     def test_parent_order_matches_tskit(self, simple_ts, name):
         # Iedges sorted by parent are in the same order as tskit edges

@@ -158,7 +158,12 @@ compatibility with _tskit_. In particular:
   `tables.mutations.add_row(u, 100, "A")` or `tables.iedges.add_row(child, parent, ...)`. An
   iedge has four coordinates, which are easy to confuse, so they must be given by keyword, e.g.
   `tables.iedges.add_row(1, 0, child_left=0, child_right=100)`. The fields of an iedge row are in
-  the same order, starting with `child` and `parent`. This also means that code written for
+  the same order, starting with `child` and `parent`.
+- **Child before parent** Wherever both appear, the child comes before the parent, and child
+  coordinates before parent coordinates: in arguments, in the fields and columns of an iedge, in
+  listings and in prose (e.g. "child and parent coordinates"). An iedge belongs to its child: a node's
+  iedges cover non-overlapping intervals of its genome, and their parent coordinates say where
+  each interval came from. Putting the child first also means that code written for
   _tskit_'s `edges.add_row(left, right, parent, child)` fails, rather than silently creating the
   wrong edges.
 - **Positions and chromosomes** A position always comes before the chromosome it refers to, and
@@ -187,10 +192,10 @@ compatibility with _tskit_. In particular:
 ## Differences from _tskit_
 
 - **Iedges** Intervals in a GIG as defined by giglib are stored
-  in the iedges table, which has a `parent_left` and `child_left` column rather than a simple `left`
+  in the iedges table, which has a `child_left` and `parent_left` column rather than a simple `left`
   column as in _tskit_ (and similarly for `right`). We use the term `iedge` rather than simply `edge`
   to indicate that this is a denormalised table that contains an interval (`i`) as well as the
-  parent and child coordinates that represent an `edge` in the graph. That means a single graph edge
+  child and parent coordinates that represent an `edge` in the graph. That means a single graph edge
   can be represented by multiple disjoint intervals in the `iedges` table. If the parent
   coordinates are the same as the child's (i.e. the interval is not moved or inverted), they can
   be omitted, and `child_left` defaults to 0, so e.g. `tables.iedges.add_row(1, 0, child_right=100)`
@@ -329,7 +334,7 @@ Some details to be aware of:
   `0` and `1`, are left unchanged. The complements used are in `tables.allele_complements`.
 - **Multi-base alleles** A mutation is at a single position, but its derived state can be several
   bases long (e.g. a small insertion). This is allowed, with fewer guarantees, but it is better to
-  represent indels using iedges with different parent and child coordinates.
+  represent indels using iedges with different child and parent coordinates.
 - **Sequence length** A node's length comes from the iedges above and below it, and the mutations
   above it (which give the bases of inserted material, as it has no parent). So a node with no
   iedges or mutations has length 0, and missing data at the end of a genome is not counted: pass

@@ -960,7 +960,7 @@ class TestIEdge:
 
     @pytest.mark.parametrize(
         "name",
-        ["parent", "child", "parent_left", "parent_right", "child_left", "child_right"],
+        ["child", "parent", "child_left", "child_right", "parent_left", "parent_right"],
     )
     def test_edge_accessors(self, simple_ts, name):
         gig = gigl.Graph.from_tree_sequence(simple_ts)
