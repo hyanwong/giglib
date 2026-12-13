@@ -67,7 +67,8 @@ pre-commit install
 The git hook that this installs remembers the Python that was used to install it. If that
 Python is later removed or upgraded (e.g. in a conda environment), or a git client that doesn't
 activate your environment (e.g. GitHub Desktop) reports that "`pre-commit` not found", run
-`pre-commit install` again. To check all the files at once, run `pre-commit run --all-files`.
+`pre-commit install` again, in an environment that has pre-commit (if the old one has gone,
+activate another and install the requirements in it first). To check all the files at once, run `pre-commit run --all-files`.
 
 The tests are run with
 
