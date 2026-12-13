@@ -93,16 +93,16 @@ intervals.
 
 ### Duplications
 
-It is possible to represent a duplication by two iedges pointing to the
+Tandem duplications are often caused by unequal crossover rather than an instantaneous duplication process. This is shown
+in the diagram above, where a region corresponding to the dark outlined (middle) arrow is duplicated in node F through non-allelic homologous recombination (NAHR) between genomes C and D (the actual non-allelic homologous regions are marked with a dotted line).
+
+Note, however, that it is also possible to represent a intantaneous duplication in a GIG by defining two iedges pointing to the
 same region of a parent. An example (not shown in the schematic) would be a copy-and-paste transposable element at positions 600-900 of a parent Y, copied to positions 2000-2300 in its child X, encoded as
 
 ```
 {child: X, parent: Y, child_left: 600, child_right: 900, parent_left: 600, parent_right: 900}
 {child: X, parent: Y, child_left: 2000, child_right: 2300, parent_left: 600, parent_right: 900}
 ```
-
-Note that in reality, many tandem duplications are caused by unequal crossover rather than an instantaneous duplication process. This is shown
-in the diagram above, where a region corresponding to the dark outlined (middle) arrow is duplicated in node F through non-allelic homologous recombination (NAHR) between genomes C and D (the actual non-allelic homologous regions are marked with a dotted line).
 
 ### Deletions
 
