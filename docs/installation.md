@@ -41,3 +41,48 @@ print(len(gig.nodes), "nodes in this GIG")
 As this GIG was created from a standard
 [tree sequence](https://tskit.dev/tutorials/what_is.html),
 it will not contain any structural variation.
+
+(sec_installation_development)=
+
+## Development
+
+To work on _giglib_ itself, clone the repository and install it in editable mode, with the
+requirements for the tests and the docs:
+
+```bash
+git clone https://github.com/hyanwong/giglib
+cd giglib
+python -m pip install -e .
+python -m pip install -r requirements.txt -r docs/requirements.txt
+```
+
+Commits are checked with [pre-commit](https://pre-commit.com) (e.g. by
+[ruff](https://docs.astral.sh/ruff/)), which `requirements.txt` installs. Set it up to run on
+each commit with
+
+```bash
+pre-commit install
+```
+
+The git hook that this installs remembers the Python that was used to install it. If that
+Python is later removed or upgraded (e.g. in a conda environment), or a git client that doesn't
+activate your environment (e.g. GitHub Desktop) reports that "`pre-commit` not found", run
+`pre-commit install` again, in an environment that has pre-commit (if the old one has gone,
+activate another and install the requirements in it first). To check all the files at once, run `pre-commit run --all-files`.
+
+The tests are run with
+
+```bash
+python -m pytest
+```
+
+and the docs, whose code cells are run as they are built (and any warnings treated as
+errors), with
+
+```bash
+cd docs
+./build.sh
+```
+
+See [`AGENTS.md`](https://github.com/hyanwong/giglib/blob/main/AGENTS.md) for the priorities,
+conventions and working practices of the project.

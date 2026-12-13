@@ -10,3 +10,4 @@ sortedcontainers
 networkx
 pandas
 matplotlib
+pre-commit
