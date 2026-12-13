@@ -67,7 +67,9 @@ much used in _tskit_, is more complicated in a GIG, and usually avoided (see {is
 
 Below are some examples of how different sorts of structural variation can be encoded. These correspond to the schematic below (note that node numbers are shown as uppercase letters to avoid confusion with genomic positions).
 
-![GIG schematic](_static/schematic.png)
+[![GIG schematic](_static/schematic.png)](_static/schematic.pdf)
+
+(Click the schematic for a PDF version.)
 
 ### Inversions
 
@@ -127,7 +129,9 @@ Homology is easiest to see in a *homology plot* (akin to a dot plot, which shows
 two sequences, rather than their homology by descent), which draws each homologous segment of two
 genomes as a line, at its position in one genome (horizontally) and in the other (vertically).
 Here, genomes `u` and `v` inherit from a common ancestor `P`, which has a copy of a region that was
-duplicated in an older ancestor `R`, and `v` also has an inversion:
+duplicated in an older ancestor `R`, and `v` also has an inversion. The inheritance plot on the left
+shows how each genome inherits from its parent, with each copy of the duplicated region outlined in
+orange and the region inverted in `v` in dark red, and the homology plot of `u` and `v` is on the right:
 
 ```{code-cell}
 :tags: [hide-input]
@@ -154,9 +158,24 @@ tables.iedges.add_row(v, P, child_left=45, child_right=50, parent_left=45, paren
 tables.sort()
 tables.validate()
 
-ax = viz.plot_homology(tables.copy().graph(), u, v)
-ax.set_xlabel("position in genome u")
-ax.set_ylabel("position in genome v")
+gig = tables.copy().graph()
+duplicated = ([10, 20], [20, 30])  # the two copies of R's positions 10-20, in P, u and v
+features = {
+    R: {"duplicated": ([10], [20])},
+    P: {"duplicated": duplicated, "inverted in v": ([35], [45])},
+    u: {"duplicated": duplicated, "inverted in v": ([35], [45])},
+    v: {"duplicated": duplicated, "inverted in v": ([35], [45])},
+}
+colours = {"duplicated": "tab:orange", "inverted in v": "darkred"}
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4), gridspec_kw={"width_ratios": [3, 2]})
+viz.plot_inheritance(
+    gig, [[R], [P], [u, v]], features=features, labels={R: "R", P: "P", u: "u", v: "v"},
+    colours=colours, outline=["duplicated"], label_ends=False, legend=False, ax=left,
+)
+viz.plot_homology(gig, u, v, ax=right)
+right.set_xlabel("position in genome u")
+right.set_ylabel("position in genome v")
+fig.tight_layout()
 plt.show()
 ```
 
