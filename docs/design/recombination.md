@@ -605,8 +605,8 @@ straight through nodes that only have others.
 **The metadata.** A map node's metadata has a `"recombination_rate"`: a list with one entry for each
 chromosome of the node (named after _msprime_'s `recombination_rate` argument, which also takes a
 number or a `RateMap`), indexed by chromosome ID (a list rather than a dict, so the metadata can be
-written as JSON, whose keys are strings). This needs chromosome IDs to be non-negative, which
-_giglib_ would then require: they may currently be negative, though nothing uses this. Each entry is
+written as JSON, whose keys are strings). This relies on chromosome IDs being non-negative,
+which _giglib_ requires ({issue}`382`). Each entry is
 either
 
 - a number: a single rate, for every break of that chromosome (e.g. 0 for the single chromosome of
