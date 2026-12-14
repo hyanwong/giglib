@@ -1840,7 +1840,7 @@ class Tables:
         requires the tables to satisfy all the validity requirements of a GIG
         (:data:`~giglib.ValidFlags.GIG`). In summary:
 
-            * Iedges have non-negative integer node IDs and coordinates, and child and
+            * Iedges have non-negative integer node IDs, coordinates and chromosome IDs, and child and
               parent intervals of the same length, with ``child_left < child_right``.
             * Each position of a child's chromosome is covered by at most one iedge
               (even if the iedges share a parent), and every parent is older than
@@ -1991,8 +1991,12 @@ class Tables:
         node, position, time = mutations.node[start:stop], mutations.position[start:stop], mutations.time[start:stop]
         known = ~is_unknown_time(time)
         node_time = self.nodes.time
-        if flags & ValidFlags.MUTATIONS_POSITIONS and np.any(position < 0):
-            raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
+        if flags & ValidFlags.MUTATIONS_POSITIONS:
+            if np.any(position < 0):
+                raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
+            chromosome = mutations.chromosome[start:stop]
+            if np.any(chromosome < 0):
+                raise ValueError(f"Mutations {start + np.flatnonzero(chromosome < 0)} have negative chromosome IDs")
         if flags & ValidFlags.MUTATIONS_NODE_TIMES:
             missing = (node < 0) | (node >= len(self.nodes))
             if np.any(missing):
@@ -2197,13 +2201,14 @@ class Tables:
                 fail_if(nodes >= len(self.nodes), f"Iedge {{first}} contains {name} ID >= num nodes")
         if flags & _BITS.IEDGES_INTEGERS:
             # Values are always integers (add_row refuses others), so only
-            # non-negativity needs checking. Chromosome IDs may be negative (e.g. for
-            # circular chromosomes), as may the edge ID (NULL).
+            # non-negativity needs checking. The edge ID may be negative (NULL).
             for name, values in (
                 ("child_left", child_left),
                 ("child_right", child_right),
                 ("parent_left", parent_left),
                 ("parent_right", parent_right),
+                ("child_chromosome", column("child_chromosome")),
+                ("parent_chromosome", column("parent_chromosome")),
             ):
                 fail_if(values[first:] < 0, f"Iedge {{first}} has a negative {name}")
         times = self.nodes.time
@@ -2484,7 +2489,7 @@ class Tables:
         return replacements, superseded
 
     @classmethod
-    def from_tree_sequence(cls, ts, *, chromosome=None):
+    def from_tree_sequence(cls, ts, *, chromosome=0):
         """
         Create a Tables object from a :class:`tskit:tskit.TreeSequence`. To create a GIG
         directly, use :func:`Graph.from_tree_sequence` which simply wraps this method.
@@ -2504,11 +2509,14 @@ class Tables:
 
         :param tskit.TreeSequence ts: The tree sequence on which to base the Tables
             object. Site positions must be integers.
-        :param int chromosome: The chromosome number to use for all interval edges
-            and mutations (default: 0)
+        :param int chromosome: The chromosome ID to use for all interval edges and
+            mutations: a non-negative integer (default: 0)
         :return: A Tables object representing the tree sequence
         :rtype: Tables
         """
+        # Checked here, as the iedges are flagged as valid below without being checked
+        if int(chromosome) != chromosome or chromosome < 0:
+            raise ValueError(f"The chromosome ID must be a non-negative integer, not {chromosome!r}")
         ts_tables = ts.tables
         tables = cls(
             time_units=ts.time_units,
@@ -2535,14 +2543,12 @@ class Tables:
             tables.nodes.append(obj)
         for row in ts_tables.edges:
             obj = dataclasses.asdict(row)
-            if chromosome is not None:
-                obj["parent_chromosome"] = obj["child_chromosome"] = chromosome
+            obj["parent_chromosome"] = obj["child_chromosome"] = chromosome
             tables.iedges.append(obj)  # (raises an error if coordinates are not integers)
         for row in ts_tables.individuals:
             obj = dataclasses.asdict(row)
             tables.individuals.append(obj)
         if ts.num_sites > 0:
-            mut_chromosome = 0 if chromosome is None else chromosome
             for tree in ts.trees():
                 if tree.num_sites == 0:
                     continue
@@ -2555,13 +2561,13 @@ class Tables:
                     # Ancestral states first: the (stable) sort keeps them before any
                     # other mutations at the same node and position
                     for root in roots:
-                        tables.mutations.add_row(root, position, site.ancestral_state, chromosome=mut_chromosome)
+                        tables.mutations.add_row(root, position, site.ancestral_state, chromosome=chromosome)
                     for mut in site.mutations:
                         tables.mutations.add_row(
                             mut.node,
                             position,
                             mut.derived_state,
-                            chromosome=mut_chromosome,
+                            chromosome=chromosome,
                             time=None if tskit.is_unknown_time(mut.time) else mut.time,
                             metadata=mut.metadata,
                         )

@@ -56,6 +56,18 @@ class TestCreation:
         with pytest.raises(TypeError):
             gigl.Tables.from_tree_sequence(simple_ts, time_units="years")
 
+    @pytest.mark.parametrize("chromosome", [-1, 1.5])
+    def test_bad_chromosome(self, simple_ts_with_mutations, chromosome):
+        # Checked when converting, as the iedges are flagged as valid without being checked
+        with pytest.raises(ValueError, match="chromosome ID must be a non-negative integer"):
+            gigl.Tables.from_tree_sequence(simple_ts_with_mutations, chromosome=chromosome)
+
+    def test_default_chromosome(self, simple_ts_with_mutations):
+        tables = gigl.Tables.from_tree_sequence(simple_ts_with_mutations)
+        assert np.all(tables.iedges.child_chromosome == 0)
+        assert np.all(tables.iedges.parent_chromosome == 0)
+        assert np.all(tables.mutations.chromosome == 0)
+
     def test_ancestral_state_mutations(self, simple_ts_with_mutations):
         ts = simple_ts_with_mutations
         tables = gigl.Tables.from_tree_sequence(ts, chromosome=3)
@@ -733,10 +745,13 @@ class TestValidate:
         with pytest.raises(ValueError, match="not older than child"):
             tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
 
-    def test_negative_chromosomes_allowed(self):
+    @pytest.mark.parametrize("name", ["child_chromosome", "parent_chromosome"])
+    def test_negative_chromosome(self, name):
         tables = self.valid_tables()
-        tables.iedges.add_row(3, 1, child_left=0, child_right=5, child_chromosome=-1, parent_chromosome=-1)
-        tables.validate(ValidFlags.IEDGES_INTEGERS)
+        tables.validate(ValidFlags.IEDGES_INTEGERS)  # so only the new row is checked
+        new_id = tables.iedges.add_row(3, 1, child_left=0, child_right=5, **{name: -1})
+        with pytest.raises(ValueError, match=f"Iedge {new_id} has a negative {name}"):
+            tables.validate(ValidFlags.IEDGES_INTEGERS)
 
     @pytest.mark.parametrize("method", ["find_homology", "trim_to_ancestry"])
     def test_tracing_requires_all_its_flags(self, method):

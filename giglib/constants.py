@@ -31,7 +31,8 @@ class ValidFlags(IntFlag):
     # GIG DEFINITIONAL REQUIREMENTS
 
     #: If set, iedge coordinates (``child_left``, ``child_right``, ``parent_left`` and
-    #: ``parent_right``) are guaranteed to be non-negative. (All iedge values are
+    #: ``parent_right``) and chromosome IDs (``child_chromosome`` and
+    #: ``parent_chromosome``) are guaranteed to be non-negative. (All iedge values are
     #: integers, as :meth:`~giglib.tables.IEdgeTable.add_row` refuses others. Node IDs
     #: are guaranteed to be valid by :data:`IEDGES_PARENT_OLDER_THAN_CHILD`.)
     IEDGES_INTEGERS = 1
@@ -111,7 +112,7 @@ class ValidFlags(IntFlag):
     #: first)
     MUTATIONS_TIME_ORDERED = 1 << 13
 
-    #: Set if all mutation positions are non-negative
+    #: Set if all mutation positions and chromosome IDs are non-negative
     MUTATIONS_POSITIONS = 1 << 14
 
     #: Set if all mutations at the same node are adjacent in the table
