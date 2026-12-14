@@ -25,6 +25,8 @@ html:
 
 
 sphinx:
+    local_extensions:
+      expand_index_toc: _ext
     extra_extensions:
     - sphinx.ext.autodoc
     - sphinx.ext.autosummary
