@@ -605,7 +605,9 @@ straight through nodes that only have others.
 **The metadata.** A map node's metadata has a `"recombination_rate"`: a list with one entry for each
 chromosome of the node (named after _msprime_'s `recombination_rate` argument, which also takes a
 number or a `RateMap`), indexed by chromosome ID (a list rather than a dict, so the metadata can be
-written as JSON, whose keys are strings). Each entry is either
+written as JSON, whose keys are strings). This needs chromosome IDs to be non-negative, which
+_giglib_ would then require: they may currently be negative, though nothing uses this. Each entry is
+either
 
 - a number: a single rate, for every break of that chromosome (e.g. 0 for the single chromosome of
   a repeat ancestor), or
@@ -617,12 +619,13 @@ written as JSON, whose keys are strings). Each entry is either
   back) without depending on _msprime_.
 
 For example, `{"recombination_rate": [0]}` for a repeat ancestor, `{"recombination_rate": [1e-8]}`
-for a grand MRCA with one chromosome and a uniform rate, or
+for a grand MRCA with one chromosome and a uniform rate, or, for a node with two chromosomes, whose
+chromosome 0 has a cold region from 4000 to 4300, and whose chromosome 1 has a uniform rate,
 
-```
+```json
 {"recombination_rate": [
-    {"position": [0, 4000, 4300, 10000], "rate": [1e-8, 0, 1e-8]},  # chromosome 0
-    1e-8,  # chromosome 1
+    {"position": [0, 4000, 4300, 10000], "rate": [1e-8, 0, 1e-8]},
+    1e-8
 ]}
 ```
 
@@ -646,7 +649,12 @@ _tskit_.
 are traced together. Within an iedge, that is one trace. Where they are in different iedges whose
 parent positions aren't adjacent (e.g. at the junction of a translocation), the rearrangement has
 made a new adjacency, which no ancestor has, so it has no rate to inherit, and needs a rule (e.g.
-the lower of the rates either side): see {ref}`sec_design_annotations_breaks`.
+the lower of the rates either side): see {ref}`sec_design_annotations_breaks`. So that the rate
+doesn't change when the GIG is simplified, the rule should depend only on what tracing gives: the
+map nodes' rates next to the positions that `b - 1` and `b` trace to. Simplification keeps the map
+nodes, and the position in each map node that each kept position traces to, so the rule then gives
+the same rate before and after. A rule that depends on more (e.g. a rate drawn at random when the
+rearrangement happens) must be recorded, by making the node where the junction arose a map node.
 
 **Sampling by thinning.** Breaks of `u` are proposed uniformly, at a rate `r_max` that is at least
 the highest rate in any map, and each is accepted with probability `r(b) / r_max`, where `r(b)` is
@@ -654,9 +662,12 @@ its rate, found by tracing. This is exact: it gives the right number of crossove
 in the right places, without ever adding up `u`'s map, which differs between genomes, as
 duplications and deletions change how much of each region a genome has. The rate is checked
 before the rule of {ref}`sec_design_recombination_sampling`, as it needs only `u`, so a rejected
-break costs one trace, and no search for homology. Any cheap upper bound on `r(b)` can be used in
-place of `r_max` (e.g. zero in a centromere whose place the simulator already knows), so that
-breaks known to be cold are rejected without tracing, as now.
+break costs one trace, and no search for homology. Where a cheap upper bound `B(b)` on `r(b)` is
+known for a region of `u` (e.g. zero in a centromere whose place the simulator already knows),
+breaks can be proposed in that region at rate `B(b)` rather than `r_max`, and accepted with
+probability `r(b) / B(b)`: the bound must be used for both, or breaks in regions with different
+bounds would be accepted at the wrong relative rates. A zero bound proposes no breaks, so breaks
+known to be cold are never traced, as now.
 
 Where `u` and `v` have no map node below their MRCA, their homologous breaks trace to the same
 break of the same map node, so have the same rate, and the question of combining their rates
