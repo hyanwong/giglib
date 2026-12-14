@@ -1840,7 +1840,7 @@ class Tables:
         requires the tables to satisfy all the validity requirements of a GIG
         (:data:`~giglib.ValidFlags.GIG`). In summary:
 
-            * Iedges have non-negative integer node IDs and coordinates, and child and
+            * Iedges have non-negative integer node IDs, coordinates and chromosome IDs, and child and
               parent intervals of the same length, with ``child_left < child_right``.
             * Each position of a child's chromosome is covered by at most one iedge
               (even if the iedges share a parent), and every parent is older than
@@ -1991,8 +1991,12 @@ class Tables:
         node, position, time = mutations.node[start:stop], mutations.position[start:stop], mutations.time[start:stop]
         known = ~is_unknown_time(time)
         node_time = self.nodes.time
-        if flags & ValidFlags.MUTATIONS_POSITIONS and np.any(position < 0):
-            raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
+        if flags & ValidFlags.MUTATIONS_POSITIONS:
+            if np.any(position < 0):
+                raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
+            chromosome = mutations.chromosome[start:stop]
+            if np.any(chromosome < 0):
+                raise ValueError(f"Mutations {start + np.flatnonzero(chromosome < 0)} have negative chromosome IDs")
         if flags & ValidFlags.MUTATIONS_NODE_TIMES:
             missing = (node < 0) | (node >= len(self.nodes))
             if np.any(missing):
@@ -2197,13 +2201,14 @@ class Tables:
                 fail_if(nodes >= len(self.nodes), f"Iedge {{first}} contains {name} ID >= num nodes")
         if flags & _BITS.IEDGES_INTEGERS:
             # Values are always integers (add_row refuses others), so only
-            # non-negativity needs checking. Chromosome IDs may be negative (e.g. for
-            # circular chromosomes), as may the edge ID (NULL).
+            # non-negativity needs checking. The edge ID may be negative (NULL).
             for name, values in (
                 ("child_left", child_left),
                 ("child_right", child_right),
                 ("parent_left", parent_left),
                 ("parent_right", parent_right),
+                ("child_chromosome", column("child_chromosome")),
+                ("parent_chromosome", column("parent_chromosome")),
             ):
                 fail_if(values[first:] < 0, f"Iedge {{first}} has a negative {name}")
         times = self.nodes.time

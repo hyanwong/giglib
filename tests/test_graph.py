@@ -1124,6 +1124,12 @@ class TestMutations:
         with pytest.raises(ValueError, match="negative positions"):
             tables.graph()
 
+    def test_negative_chromosome(self):
+        tables = self.make_tables()
+        tables.mutations.add_row(0, 0, "A", chromosome=-1)
+        with pytest.raises(ValueError, match="negative chromosome IDs"):
+            tables.graph()
+
     @pytest.mark.parametrize("time", [np.inf, -np.inf, np.nan])
     def test_bad_time(self, time):
         # a plain NaN is not the same as UNKNOWN_TIME

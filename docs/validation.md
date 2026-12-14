@@ -62,7 +62,7 @@ Each flag records one guarantee about the iedges table:
 
 | Flag | Guarantees | Needs node times? |
 |---|---|---|
-| `IEDGES_INTEGERS` | Coordinates are non-negative. (All values are integers, as adding a row refuses others. Chromosome IDs may be negative, e.g. for circular chromosomes, and the edge ID may be `NULL`.) | |
+| `IEDGES_INTEGERS` | Coordinates and chromosome IDs are non-negative. (All values are integers, as adding a row refuses others. The edge ID may be `NULL`.) | |
 | `IEDGES_INTERVALS` | Each iedge's child and parent intervals have the same length | |
 | `IEDGES_CHILD_INTERVAL_POSITIVE` | `child_left < child_right` (only parent intervals can be reversed, for inversions) | |
 | `IEDGES_FOR_CHILD_NONOVERLAPPING` | Each position of a child's chromosome has at most one parent | |
@@ -86,7 +86,7 @@ And each of these records one guarantee about the mutations table ({issue}`182`)
 | `MUTATIONS_NODE_TIMES` | Each mutation's node exists, and a known time is finite and at least the time of its node | yes |
 | `MUTATIONS_PARENT_TIMES` | A known time is younger than the parent of its node at its position, if any (so it also needs the iedges) | yes |
 | `MUTATIONS_TIME_ORDERED` | Among the mutations at the same node, chromosome and position (a "stack"), those with known times are oldest first in table order, which says which came first | |
-| `MUTATIONS_POSITIONS` | Positions are non-negative | |
+| `MUTATIONS_POSITIONS` | Positions and chromosome IDs are non-negative | |
 | `MUTATIONS_FOR_NODE_ADJACENT` | The mutations above each node are next to each other in the table | |
 | `MUTATIONS_FOR_NODE_ORDER_CHR_ASC` | ... and ordered by chromosome | |
 | `MUTATIONS_FOR_NODE_ORDER_POS_ASC` | ... and then by position | |

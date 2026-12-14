@@ -733,10 +733,13 @@ class TestValidate:
         with pytest.raises(ValueError, match="not older than child"):
             tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
 
-    def test_negative_chromosomes_allowed(self):
+    @pytest.mark.parametrize("name", ["child_chromosome", "parent_chromosome"])
+    def test_negative_chromosome(self, name):
         tables = self.valid_tables()
-        tables.iedges.add_row(3, 1, child_left=0, child_right=5, child_chromosome=-1, parent_chromosome=-1)
-        tables.validate(ValidFlags.IEDGES_INTEGERS)
+        tables.validate(ValidFlags.IEDGES_INTEGERS)  # so only the new row is checked
+        new_id = tables.iedges.add_row(3, 1, child_left=0, child_right=5, **{name: -1})
+        with pytest.raises(ValueError, match=f"Iedge {new_id} has a negative {name}"):
+            tables.validate(ValidFlags.IEDGES_INTEGERS)
 
     @pytest.mark.parametrize("method", ["find_homology", "trim_to_ancestry"])
     def test_tracing_requires_all_its_flags(self, method):
