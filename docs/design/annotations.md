@@ -139,6 +139,10 @@ putting the ideas in this note together, for a sparse, numeric kind of annotatio
 - **Recorded changes** are new map nodes: a hotspot that arises in one lineage is a map node where
   it arose, with the new map, which its descendants inherit (model 2, "adopt", in
   {ref}`sec_design_annotations_events` below).
+- **Copied features** carry their rates with them: e.g. copies of a TE family that carry a motif
+  bound by PRDM9 trace to the family's repeat ancestor, so a map node there with a high rate at
+  the motif makes every copy a hotspot, wherever it lands (with caveats about hotspots that erode,
+  and about the individual's PRDM9 allele: see {ref}`sec_design_recombination_map_nodes`).
 - **Computing** is by tracing: a genome's rate at a position is found by tracing it back to the
   nearest map node, when it is needed (e.g. to accept or reject a proposed crossover), and no genome
   keeps a copy. Extra map nodes made at intervals of (say) a hundred generations act as a *cache*,

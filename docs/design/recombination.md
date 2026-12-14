@@ -571,6 +571,16 @@ MRCA at time +inf (see {ref}`sec_tools_simulation`), but it need not be:
 - **Repeat ancestors:** the repeat units of a centromeric array trace to the array's own repeat
   ancestor, not the grand MRCA. Making it a map node with rate zero makes every unit cold, however
   much the array expands or contracts: suppression of recombination is inherited, as above.
+- **Hotspots in copied elements:** in many mammals, including humans, crossovers cluster at
+  hotspots where the protein PRDM9 binds a DNA motif, and many copies of such a motif are in
+  repeated elements (e.g. the THE1A and THE1B retrotransposons in humans; Myers et al. 2008). The
+  copies of a TE family trace to its repeat ancestor, so a map node there, with a high rate at the
+  motif, makes every copy a hotspot, wherever it has been inserted. Two things aren't simply
+  inherited, though. Hotspots erode, as biased gene conversion at a hotspot tends to replace the
+  motif, so a copy whose motif is lost (e.g. by a mutation) needs a new map node, or a rule that
+  reads the allele at the motif. And PRDM9 evolves fast, with different alleles binding different
+  motifs, so whether a motif is hot depends on the individual's PRDM9 allele, which tracing can't
+  give: that needs a rule applied when the rate is used, e.g. a map for each allele.
 - **Changes:** a map that changes in one lineage (e.g. a new hotspot, step 3) is a new map node
   where it arose, with the new map, which overrides the older one for its descendants.
 - **Checkpoints:** a long simulation can make (say) every hundredth generation map nodes, so that
