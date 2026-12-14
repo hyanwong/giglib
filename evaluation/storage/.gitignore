@@ -1,0 +1,3 @@
+results/tmp/
+results/*_quick.json
+rust/target/

@@ -1,0 +1,16 @@
+[package]
+name = "gigstorage"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Benchmarks of in-memory table layouts and Zarr interoperability for giglib (evaluation only)"
+
+[dependencies]
+arrow-array = "60"
+arrow-buffer = "60"
+serde_json = "1"
+zarrs = { version = "0.23", features = ["zstd", "blosc", "sharding"] }
+
+[profile.release]
+opt-level = 3
+debug = false

@@ -21,6 +21,7 @@ timestamp.
 | `simplify_intervals.py` | The total time of a forward simulation from msprime founders with different schedules of restricted and full simplification (the simulators' `simplify_interval` and `full_simplify_interval`). |
 | `simplify_changes.py` | How much of a fully simplified graph changes when it is simplified again later (to estimate what incremental simplification would save): iedges unchanged, removed or changed, and new, by original node IDs, with how far above the last samples the changes are. |
 | `extrapolate.py` | Extrapolates the cost per meiosis of a forward simulation to a large population, from the cases `scaling_population` and `scaling_depth` (see below). |
+| `storage/` | Options for storing tables in memory (Python and Rust layouts) and saving them to files (Zarr v3, kastore, Arrow IPC, Parquet), with a draft file layout: see its own [README](storage/README.md). Its results are committed, in `storage/results/`. |
 
 ```
 python evaluation/performance.py
