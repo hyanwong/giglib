@@ -166,6 +166,18 @@ compatibility with _tskit_. In particular:
   each interval came from. Putting the child first also means that code written for
   _tskit_'s `edges.add_row(left, right, parent, child)` fails, rather than silently creating the
   wrong edges.
+- **Node flags** As in _tskit_, the `flags` of a node are 32 bits, and are kept unchanged when
+  converting to and from tree sequences. _tskit_ reserves bits 0-15 for itself (so far, only
+  `NODE_IS_SAMPLE`, bit 0, is defined), and bits 16-31 are free for other programs, which don't
+  coordinate their use of them (e.g. _msprime_ uses bits 17-22), so a flag in bits 16-31 can
+  arrive with a tree sequence from another program. So:
+  - Bits 0-9 mean the same as in _tskit_.
+  - Bits 10-15 are for the core of _giglib_, used from bit 10 (1024) upwards. They are in the
+    range that _tskit_ reserves, but _tskit_ uses its bits from 0 upwards, so is very unlikely
+    ever to use these, and, unlike bits 16-31, they can't arrive with another program's flags. None are defined yet; the first is likely to be
+    `NODE_HAS_RECOMBINATION_RATE` (see {ref}`sec_design_recombination_map_nodes`).
+  - Bits 16-31 are for `giglib.tools` and other applications. The tools avoid the bits that other
+    programs are known to use, and list the bits they use in {ref}`sec_tools`.
 - **Positions and chromosomes** A position always comes before the chromosome it refers to, and
   the chromosome is always given by keyword, e.g. `gig.allele_at(u, 100, chromosome=1)`,
   `gig.haplotype(u, chromosome=1, left=0, right=50)` or
