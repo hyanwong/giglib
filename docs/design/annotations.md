@@ -48,6 +48,10 @@ genome and without simulating DNA sequences. Related: {ref}`sec_design_visualisa
   costs almost nothing; a full annotation of every microsatellite or transposable element on every
   genome may cost a lot of memory. Placing mutations on features usually needs a way to choose
   among all of them, whereas checking where a crossover can go needs only a look-up at one place.
+- **Recombination rates are the first worked design.** Rates are written on a few flagged
+  ancestors (*map nodes*), and a genome's rate at a position is found by tracing back to the
+  nearest one, rather than by giving every genome a copy (see
+  {ref}`sec_design_recombination_map_nodes`, and {ref}`below <sec_design_annotations_map_nodes>`).
 - **_giglib_ provides tools, not a biological model.** It will start with helpers for carrying an
   annotation through the iedges and for tracing it back; caches, recorded changes and
   annotation-aware simplification are added only when a real use needs them.
@@ -121,6 +125,34 @@ founders of a forward simulation, or the samples of a backward one, but a fact c
 where it starts, e.g. on the genome in which a microsatellite arose (its *node of origin*, below).
 _giglib_ is reference-free throughout, so the anchors are not a reference: they are just the
 genomes on which the simulator has written its facts.
+
+(sec_design_annotations_map_nodes)=
+
+### A worked example: recombination rates on map nodes
+
+The design for recombination rates (see {ref}`sec_design_recombination_map_nodes`) is one way of
+putting the ideas in this note together, for a sparse, numeric kind of annotation:
+
+- **Anchors** are *map nodes*: nodes with a core flag, `NODE_HAS_RECOMBINATION_RATE`, and a map of
+  rates in their metadata. By default this is the grand MRCA of a simulation's founders, or the
+  founders themselves.
+- **Recorded changes** are new map nodes: a hotspot that arises in one lineage is a map node where
+  it arose, with the new map, which its descendants inherit (model 2, "adopt", in
+  {ref}`sec_design_annotations_events` below).
+- **Computing** is by tracing: a genome's rate at a position is found by tracing it back to the
+  nearest map node, when it is needed (e.g. to accept or reject a proposed crossover), and no genome
+  keeps a copy. Extra map nodes made at intervals of (say) a hundred generations act as a *cache*,
+  limiting how far a trace goes, and giving the same rates as tracing further.
+- **Simplification** keeps the map nodes (as they are flagged), and where each kept position traces
+  to in them, so the rates are reconstructable.
+- **Breaks:** the rate of a break is taken to be the rate of the base before it, so that it is a
+  property of positions, and a break at a new adjacency needs no rule (see
+  {ref}`sec_design_annotations_breaks`).
+
+Unlike the general recorded changes below, which can cover just part of a genome, a map node's map
+covers the whole of its genome, so a trace can stop at the first map node it reaches. This suits a
+sparse kind of annotation, whose whole map is cheap to copy into a new map node, but not a dense
+one (e.g. 25,000 microsatellites), for which a change to one interval would need a copy of them all.
 
 ## Three separate choices
 
@@ -283,6 +315,8 @@ may need more than a look-up at one position (e.g. tracing neighbouring interval
 ends of an array). The annotations they start from, and the mappings through the iedges, must
 survive simplification.
 
+(sec_design_annotations_events)=
+
 ### C. Values changed by events, or that depend on history
 
 Suppose a TE moves into a region of low recombination. Tracing the TE back through the iedges leads
@@ -295,8 +329,10 @@ recombination rate:
 3. **Evaluate in the current context:** the TE has a low rate while it is in a region of low
    recombination, whatever its source, and whatever happened earlier.
 
-The values of the source and destination could also be combined (e.g. the larger, the smaller or
-the mean, for a numeric value). This is a property of each kind of annotation, not of the event: a
+With map nodes ({ref}`above <sec_design_annotations_map_nodes>`), model 1 is what tracing gives,
+model 2 needs a new map node where the TE landed, and model 3 needs a rule applied when the rate is
+used, as tracing alone can't give it. The values of the source and destination could also be
+combined (e.g. the larger, the smaller or the mean, for a numeric value). This is a property of each kind of annotation, not of the event: a
 TE that lands in a centromere can keep its family (inherit), and also become centromeric (adopt).
 For adopting or combining, the simulator must also say what counts as an insertion, and what
 happens when the insertion is exactly at a boundary between two values (e.g. take the value on its
@@ -516,9 +552,10 @@ and marking the nodes as samples would keep them, but also all of their ancestry
 on the flanks of an insertion may need more history than the node where it was applied, so
 recording its outcome is safer.
 
-Recombination maps may be the first use of this: a *map node* is flagged, has a map in its
-metadata, and gives the rates of the breaks of its descendants, found by tracing up to it (see
-{ref}`sec_design_recombination_map_nodes`).
+Recombination maps may be the first use of this: a *map node* is flagged, has a complete map in its
+metadata, and gives the rates of its descendants' positions, found by tracing up to it (see
+{ref}`sec_design_annotations_map_nodes`, and {ref}`sec_design_recombination_map_nodes`). With a
+core flag, simplification can keep these nodes by default.
 
 **Keeping every node where an annotation changes may become expensive.** For example, a genome
 with 25,000 microsatellites, each mutating at a rate of $10^{-4}$ per generation, has 2.5 mutations
@@ -916,9 +953,10 @@ These are proposed steps, each a separate pull request, not requirements of ever
    annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
    then replace it, and resume from the annotations in an output GIG rather than a separate `loci`
    (with top-level metadata for the model's parameters, {issue}`375`).
-5. **Annotations of breaks, and recombination maps:** using them to place crossovers (see
-   {ref}`sec_design_recombination_maps`), e.g. a centromere that stays cold in the single-origin
-   simulation as it expands.
+5. **Recombination maps on map nodes:** the design in {ref}`sec_design_recombination_map_nodes`,
+   with rates found by tracing to the nearest map node, and crossovers placed by thinning, e.g. a
+   centromere that stays cold in the single-origin simulation as it expands (its repeat ancestor
+   being a map node with rate 0).
 6. **Recorded changes:** where a model needs values that the ancestry doesn't give, record them in
    node metadata, with their nodes kept by simplification (once it can keep flagged nodes,
    {issue}`244`), and test resuming and
