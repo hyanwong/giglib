@@ -88,7 +88,10 @@ Validity is tracked as separate requirements (`ValidFlags`), not as a single yes
 - **Record design discussions** (decisions, alternatives, open questions) in the relevant note in
   `docs/design/`, or in an issue, so they can be picked up later.
 - **Fix unrelated bugs in separate PRs.**
-- Add tests for each change, and keep the docs (including the executed examples) up to date.
+- Add tests for each change to the code, and keep the docs (including the executed examples) up to
+  date. Changes only to the docs, such as design notes, need no tests: the docs build runs their
+  code cells, so any examples they have are checked already. Executed examples are welcome where
+  they make a note clearer, but needn't be added only to test it.
 - **The user may be editing files while you work:** don't revert or overwrite changes you didn't
   make, unless asked, and don't reformat or touch files that the task doesn't need.
 - **Allow long-running commands to finish:** the docs build and evaluation runs can take several
