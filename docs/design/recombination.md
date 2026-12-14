@@ -696,11 +696,25 @@ break of the same map node, so have the same rate, and the question of combining
 
 - **The cost of tracing.** Each proposal traces to the nearest map node, which may be many
   generations further back than `u`'s MRCA with `v`. How long do traces take, and how often should
-  checkpoints be made?
+  checkpoints be made? In a prototype (not merged), with the map on the grand MRCA of the
+  microsatellite simulator (1 Mb, 50 diploids, 30 generations from identical founders,
+  simplified fully every 10), an accepted proposal cost nothing extra, as the homology search
+  traces `u` to its root anyway and reuses that trace: about 0.6 ms per meiosis with no map, a
+  uniform map, or a map with a cold tenth of the genome. So uniform rates can stay the default,
+  needing no map node, and maps without hotspots are cheap.
 - **The acceptance rate** is the mean rate divided by `r_max`: nearly one for a centromere, but
   small for maps with hotspots (e.g. 100 times the background rate), each rejected proposal
-  costing a trace. A coarser bound (e.g. the highest rate in each large region of the map node's
-  map, mapped to `u`) could help, if measurements show it is needed.
+  costing a trace. In the same prototype, with 1% of the genome at 100 times the background rate
+  (acceptance about 2%), each crossover took about 47 proposals, and 17% of crossovers fell back
+  to listing every allowed crossover after `max_tries` (100): about 10 times as long as uniform
+  (6.7 ms per meiosis). Not counting rejections by rate towards `max_tries` avoids the fall-backs
+  but not the traces. A coarser bound (e.g. the highest rate in each large region of the map
+  node's map, mapped to `u`) could help, or proposing from a mixture of the uniform distribution
+  and the map node's own map (placed in `u` by the same guess as for homology), accepting with
+  the matching probability, which stays exact as the uniform part bounds the ratio.
+- **The fall-back, weighted by rate**, traces every run of `u`'s allowed breaks that reaches the
+  map node through the same iedges: in the prototype, 3 to 4 times as long as listing them
+  uniformly (17 to 21 rather than 4.6 ms per meiosis).
 - **What if no map node is reached** (e.g. a root that isn't one)? Raise an error, or use a default
   rate? Checking in advance that every lineage reaches a map node would mean tracing everything.
 
