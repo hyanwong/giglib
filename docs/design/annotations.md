@@ -516,6 +516,10 @@ and marking the nodes as samples would keep them, but also all of their ancestry
 on the flanks of an insertion may need more history than the node where it was applied, so
 recording its outcome is safer.
 
+Recombination maps may be the first use of this: a *map node* is flagged, has a map in its
+metadata, and gives the rates of the breaks of its descendants, found by tracing up to it (see
+{ref}`sec_design_recombination_map_nodes`).
+
 **Keeping every node where an annotation changes may become expensive.** For example, a genome
 with 25,000 microsatellites, each mutating at a rate of $10^{-4}$ per generation, has 2.5 mutations
 per generation on average; if they are independent, about 92% of births have at least one. Ordinary
@@ -775,6 +779,8 @@ excluded where the microsatellite or centromere annotation is set, TEs inserted 
 and so on. And an annotation of a genome is a set of intervals for each value, which is the form of
 the *features* drawn by {func}`giglib.tools.viz.plot_genome`, so drawing annotations needs nothing
 new.
+
+(sec_design_annotations_breaks)=
 
 ## Positions and breaks
 

@@ -469,7 +469,8 @@ window widened until the competing paths are resolved); and good values of `T`.
 
 ## Recombination maps (e.g. centromeres)
 
-**Status: Proposed; step 1 (below) implemented.** Some rules apply to *regions*: e.g. crossovers
+**Status: Proposed; step 1 (below) implemented. Step 2 is proposed as map nodes
+({ref}`below <sec_design_recombination_map_nodes>`).** Some rules apply to *regions*: e.g. crossovers
 are suppressed within a centromere, though gene conversion is allowed there ({issue}`186`), and
 crossover rates vary along a genome. Without a reference, a recombination map is an {ref}`inherited annotation
 <sec_design_annotations>`: a rate on each break of the founders' genomes (e.g. uniform, with a
@@ -504,11 +505,12 @@ between two genomes is rare, so can be slower.
    at allelic ancestors; but finding all the homology between two genomes took 8 times as long
    with `mode="closest_homologues"` (41 rather than 5 s) and 15 times with `mode="all"` (116
    rather than 7.7 s, with 9.7 rather than 0.66 million segments, mostly pairs of units).
-2. **Maps of rates along each founder's genome:** piecewise constant, inherited by descent, and
-   carried down to each child like the loci; breaks proposed in proportion to the focal genome's
-   rate, as below. The excluded regions then become the parts of the map with rate zero.
-3. **Maps that change during a simulation** (e.g. a hotspot that arises in one lineage), which
-   need storing as rows that change along lineages (see {ref}`sec_design_annotations`): only
+2. **Maps on map nodes:** piecewise constant maps, stored in the metadata of flagged nodes (e.g.
+   the grand MRCA), and found by tracing each proposed break up to the nearest such node, rather
+   than carried down to every genome ({ref}`below <sec_design_recombination_map_nodes>`). The
+   excluded regions then become the parts of the map with rate zero.
+3. **Maps that change during a simulation** (e.g. a hotspot that arises in one lineage): with map
+   nodes, a change is a new map node, with the new map, on the node where the change arose. Only
    once a simulation needs them.
 
 **Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
@@ -526,8 +528,10 @@ rate at allelic breaks (e.g. a centromere in both), and differ only where their 
 total of its combined rate, rather than by its number of breaks. With sampling
 ({ref}`sec_design_recombination_sampling`):
 
-1. Choose the break `b` of `u` in proportion to `u`'s rate (by inverting its cumulative map),
-   rather than uniformly. A centromere is then never chosen, so no time is spent testing it.
+1. Choose the break `b` of `u` in proportion to `u`'s rate, rather than uniformly: e.g. by
+   thinning, with `u`'s rate found by tracing (see {ref}`below <sec_design_recombination_map_nodes>`),
+   or by inverting a cumulative map of `u`, if one is kept. A break with rate zero (e.g. in a
+   centromere) is then never chosen.
 2. Test it with the rule of {ref}`sec_design_recombination_sampling`, as before.
 3. Accept it with a probability that takes `v`'s rate at `b + d` into account, according to how
    the two rates are combined (e.g. with probability `r_v / r_u`, if the combined rate is the
@@ -546,6 +550,129 @@ choices uses the same weights, so is still exact.
 - **The evolution of centromeres themselves:** centromeric arrays change mainly by unequal exchange
   and gene conversion, rather than meiotic crossovers. So a centromere could be cold for crossovers
   but allow gene conversion, at its own rate, as in the example of transposable elements above.
+
+(sec_design_recombination_map_nodes)=
+
+### Map nodes: rates found by tracing
+
+**Status: Proposed.** Rather than give every genome a copy of its map, the map can be stored once,
+on an ancestor, and the rate at a break found by tracing the break up to that ancestor, as
+{meth}`~giglib.Graph.allele_at` finds an allele by tracing up to the nearest mutation.
+
+**Map nodes.** A node with a flag (here called a *map node*) carries a recombination map in its
+metadata. A proposed break is traced up until it reaches a map node, and its rate is looked up in
+that node's map, at the break it has been traced to. By default, the only map node is the grand
+MRCA at time +inf (see {ref}`sec_tools_simulation`), but it need not be:
+
+- **Founders:** a simulation continued from a tree sequence (e.g. with
+  {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`)
+  has no grand MRCA, so its founders can be map nodes, which share coordinates, and traces stop
+  there rather than going back through the history from the tree sequence.
+- **Repeat ancestors:** the repeat units of a centromeric array trace to the array's own repeat
+  ancestor, not the grand MRCA. Making it a map node with rate zero makes every unit cold, however
+  much the array expands or contracts: suppression of recombination is inherited, as above.
+- **Changes:** a map that changes in one lineage (e.g. a new hotspot, step 3) is a new map node
+  where it arose, with the new map, which overrides the older one for its descendants.
+- **Checkpoints:** a long simulation can make (say) every hundredth generation map nodes, so that
+  no trace goes further back than that. Their maps are worked out by tracing, so give the same
+  rates as tracing further: a cache, of the kind allowed by {ref}`sec_design_performance`.
+
+A map node's map covers the whole of its genome, so a trace can always stop at the first map node
+it reaches: allowing a map to cover only part of a genome ("not known here, keep going") would
+leave the length of a trace unbounded. As the map belongs to a node, not to positions,
+simplification never needs to edit it.
+
+**The flag** would be a core flag, `giglib.NODE_HAS_RECOMBINATION_RATE`, bit 10 (1024) of the node
+flags, the first of the bits 10-15 used by the core of _giglib_ (see the rules for node flags
+in {ref}`sec_usage_consistency`). Storing a rate on an ancestor, inherited by descent, and looking
+it up by tracing, are mechanism rather than policy, like mutations and
+{meth}`~giglib.Graph.allele_at`: the core could have a method such as
+`gig.recombination_rate_at(u, b, chromosome=...)`. What stays in the tools, as a simulator's
+policy, is how the rates are used: thinning, combining the two parents' rates, and the rule for new
+adjacencies. As a core flag, these nodes can be kept by {meth}`~giglib.Tables.simplify` by default,
+as samples are, rather than only when the caller remembers to ask ({issue}`244`, and see
+{issue}`353`); dropping them would silently lose the maps. A bit in 10-15 also can't arrive with a
+tree sequence from another program, as bits 16-31 can, since flags are copied unchanged when
+converting.
+
+Mutation rates could later work in the same way, with a second flag (e.g.
+`NODE_HAS_MUTATION_RATE`, bit 11) and a `"mutation_rate"` key: simpler in one way, as a mutation
+rate belongs to a position rather than a break, but rates that depend on context (e.g. CpG sites)
+or on the kind of mutation need more than a map. Each kind has its own flag, rather than one flag
+for "has rates", because a trace for one kind must stop at the first node with that kind, and pass
+straight through nodes that only have others.
+
+**The metadata.** A map node's metadata has a `"recombination_rate"`: a list with one entry for each
+chromosome of the node (named after _msprime_'s `recombination_rate` argument, which also takes a
+number or a `RateMap`), indexed by chromosome ID (a list rather than a dict, so the metadata can be
+written as JSON, whose keys are strings). Each entry is either
+
+- a number: a single rate, for every break of that chromosome (e.g. 0 for the single chromosome of
+  a repeat ancestor), or
+- a map, laid out as in _msprime_'s
+  [`RateMap`](https://tskit.dev/msprime/docs/stable/api.html#msprime.RateMap): a `"position"` list
+  one longer than its `"rate"` list, with `rate[i]` applying to the breaks from `position[i]` up
+  to `position[i + 1]`, and positions running from 0 to the length of the chromosome. `RateMap`
+  is intended to move into _tskit_, so a simulator could then turn an entry into a `RateMap` (and
+  back) without depending on _msprime_.
+
+For example, `{"recombination_rate": [0]}` for a repeat ancestor, `{"recombination_rate": [1e-8]}`
+for a grand MRCA with one chromosome and a uniform rate, or
+
+```
+{"recombination_rate": [
+    {"position": [0, 4000, 4300, 10000], "rate": [1e-8, 0, 1e-8]},  # chromosome 0
+    1e-8,  # chromosome 1
+]}
+```
+
+There is no shortcut for "the same rate on every chromosome": an entry applied to the wrong
+chromosome would give wrong rates without any error. Most map nodes, such as repeat ancestors and
+the grand MRCA of a single-chromosome simulation, have one chromosome, so need one entry. A trace
+that reaches a chromosome with no entry raises an error, which shows when a map node needs more
+(this can't easily be checked in advance, as the chromosomes of a root are only known from the
+iedges below it).
+
+Positions are in the map node's own coordinates. A trace ends at a break *and a chromosome* of the
+map node, so moves between chromosomes need nothing special: material translocated from the map
+node's chromosome 1 onto a descendant's chromosome 0 keeps the rates of chromosome 1, wherever it
+now is. Moves, inversions and changes of length are all handled by the tracing, so the map never
+needs to know about them. A simulator can keep the few map nodes' maps as arrays, to look up rates
+quickly (e.g. with `np.searchsorted`), and use the metadata as the lasting record, which is saved,
+simplified and resumed from. The metadata has no schema for now, and could later have one, as in
+_tskit_.
+
+**Breaks, not positions.** A rate belongs to the break between positions `b - 1` and `b`, so both
+are traced together. Within an iedge, that is one trace. Where they are in different iedges whose
+parent positions aren't adjacent (e.g. at the junction of a translocation), the rearrangement has
+made a new adjacency, which no ancestor has, so it has no rate to inherit, and needs a rule (e.g.
+the lower of the rates either side): see {ref}`sec_design_annotations_breaks`.
+
+**Sampling by thinning.** Breaks of `u` are proposed uniformly, at a rate `r_max` that is at least
+the highest rate in any map, and each is accepted with probability `r(b) / r_max`, where `r(b)` is
+its rate, found by tracing. This is exact: it gives the right number of crossovers, and puts them
+in the right places, without ever adding up `u`'s map, which differs between genomes, as
+duplications and deletions change how much of each region a genome has. The rate is checked
+before the rule of {ref}`sec_design_recombination_sampling`, as it needs only `u`, so a rejected
+break costs one trace, and no search for homology. Any cheap upper bound on `r(b)` can be used in
+place of `r_max` (e.g. zero in a centromere whose place the simulator already knows), so that
+breaks known to be cold are rejected without tracing, as now.
+
+Where `u` and `v` have no map node below their MRCA, their homologous breaks trace to the same
+break of the same map node, so have the same rate, and the question of combining their rates
+(above) only arises where their lineages have different maps.
+
+**Open questions:**
+
+- **The cost of tracing.** Each proposal traces to the nearest map node, which may be many
+  generations further back than `u`'s MRCA with `v`. How long do traces take, and how often should
+  checkpoints be made?
+- **The acceptance rate** is the mean rate divided by `r_max`: nearly one for a centromere, but
+  small for maps with hotspots (e.g. 100 times the background rate), each rejected proposal
+  costing a trace. A coarser bound (e.g. the highest rate in each large region of the map node's
+  map, mapped to `u`) could help, if measurements show it is needed.
+- **What if no map node is reached** (e.g. a root that isn't one)? Raise an error, or use a default
+  rate? Checking in advance that every lineage reaches a map node would mean tracing everything.
 
 (sec_design_recombination_colinear)=
 

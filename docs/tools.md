@@ -12,6 +12,15 @@ _giglib_, but is **not part of the core API**:
 - **Built on the public API.** Tools only use the documented _giglib_ API, so they do not
   depend on how _giglib_ stores its data internally (see {ref}`sec_design_storage`).
 - **Tested.** Tools are tested along with the rest of _giglib_.
+- **Node flags in bits 16-31.** A tool that needs a node flag uses one of bits 16-31, avoiding
+  those used by other programs (e.g. bits 17-22, used by _msprime_), and lists it below, so that
+  tools don't clash (see the rules for node flags in {ref}`sec_usage_consistency`).
+
+| Bit | Flag | Module | Status |
+|---|---|---|---|
+| 17-22 | (used by _msprime_, e.g. `msprime.NODE_IS_RE_EVENT`) | | avoided |
+
+No tools define a node flag yet.
 
 The tools are:
 
