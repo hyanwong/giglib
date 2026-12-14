@@ -1379,9 +1379,11 @@ class IndividualTable(BaseExtraTable):
 
         :param int flags: The flags for this individual (default: ``None``, treated as 0)
         :param location: The location of this individual, as a sequence of numbers
-            (default: ``None``). This is stored as a tuple of floats.
+            (default: ``None``, meaning no location). This is stored as a tuple of
+            floats, which is empty if there is no location, as in _tskit_.
         :param parents: The IDs of the parents of this individual, as a sequence of
-            integers (default: ``None``). This is stored as a tuple of ints.
+            integers (default: ``None``, meaning no parents). This is stored as a tuple
+            of ints, which is empty if there are no parents, as in _tskit_.
         :param metadata: Any metadata for this individual (default: ``None``)
         :return: The ID of the newly added individual
         :rtype: int
@@ -1391,10 +1393,8 @@ class IndividualTable(BaseExtraTable):
             flags = 0
         # Store sequences (e.g. numpy arrays from tskit) as tuples of Python numbers, so
         # that rows compare equal by value, and print nicely
-        if location is not None:
-            location = tuple(float(x) for x in location)
-        if parents is not None:
-            parents = tuple(int(x) for x in parents)
+        location = () if location is None else tuple(float(x) for x in location)
+        parents = () if parents is None else tuple(int(x) for x in parents)
         num_rows = len(self._data)
         if len(self._datastore) == num_rows:
             self._expand_datastore()
@@ -2387,9 +2387,7 @@ class Tables:
                 i = nd.individual
                 if i not in individual_map:  # NB: NULL (no individual) is already mapped
                     parents = self.individuals[i].parents
-                    individual_map[i] = individuals.add_row(
-                        parents=tuple(individual_map.get(j, NULL) for j in (parents if parents is not None else ()))
-                    )
+                    individual_map[i] = individuals.add_row(parents=tuple(individual_map.get(j, NULL) for j in parents))
                 node_map[u] = nodes.add_row(time=nd.time, flags=nd.flags, individual=individual_map[i])
         for ie in self.iedges:
             if node_map[ie.parent] != NULL and node_map[ie.child] != NULL:

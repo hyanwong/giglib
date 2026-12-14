@@ -998,8 +998,8 @@ class TestIndividualTable:
         assert row.parents == (0, 1)
         assert all(isinstance(x, float) for x in row.location)
         assert all(isinstance(x, int) for x in row.parents)
-        assert individuals[1].location is None
-        assert individuals[1].parents is None
+        assert individuals[1].location == ()
+        assert individuals[1].parents == ()
 
     def test_separately_converted_tables_equal(self):
         # Individuals from tskit have (empty) numpy arrays for location and parents,
@@ -1881,9 +1881,9 @@ class TestDecapitate:
         tables.graph()
 
     def test_individuals_without_parents(self):
-        # Individuals added without parents have parents=None
+        # Individuals added without parents have no parents (an empty tuple)
         tables = self.three_generation_tables(with_individuals=True)
-        assert tables.individuals[1].parents is None
+        assert tables.individuals[1].parents == ()
         tables.decapitate(1.5)
         assert len(tables.individuals) == 2
         assert list(tables.nodes.individual) == [0, 1]
