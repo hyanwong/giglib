@@ -56,6 +56,18 @@ class TestCreation:
         with pytest.raises(TypeError):
             gigl.Tables.from_tree_sequence(simple_ts, time_units="years")
 
+    @pytest.mark.parametrize("chromosome", [-1, 1.5])
+    def test_bad_chromosome(self, simple_ts_with_mutations, chromosome):
+        # Checked when converting, as the iedges are flagged as valid without being checked
+        with pytest.raises(ValueError, match="chromosome ID must be a non-negative integer"):
+            gigl.Tables.from_tree_sequence(simple_ts_with_mutations, chromosome=chromosome)
+
+    def test_default_chromosome(self, simple_ts_with_mutations):
+        tables = gigl.Tables.from_tree_sequence(simple_ts_with_mutations)
+        assert np.all(tables.iedges.child_chromosome == 0)
+        assert np.all(tables.iedges.parent_chromosome == 0)
+        assert np.all(tables.mutations.chromosome == 0)
+
     def test_ancestral_state_mutations(self, simple_ts_with_mutations):
         ts = simple_ts_with_mutations
         tables = gigl.Tables.from_tree_sequence(ts, chromosome=3)

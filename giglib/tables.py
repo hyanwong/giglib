@@ -2489,7 +2489,7 @@ class Tables:
         return replacements, superseded
 
     @classmethod
-    def from_tree_sequence(cls, ts, *, chromosome=None):
+    def from_tree_sequence(cls, ts, *, chromosome=0):
         """
         Create a Tables object from a :class:`tskit:tskit.TreeSequence`. To create a GIG
         directly, use :func:`Graph.from_tree_sequence` which simply wraps this method.
@@ -2509,11 +2509,14 @@ class Tables:
 
         :param tskit.TreeSequence ts: The tree sequence on which to base the Tables
             object. Site positions must be integers.
-        :param int chromosome: The chromosome number to use for all interval edges
-            and mutations (default: 0)
+        :param int chromosome: The chromosome ID to use for all interval edges and
+            mutations: a non-negative integer (default: 0)
         :return: A Tables object representing the tree sequence
         :rtype: Tables
         """
+        # Checked here, as the iedges are flagged as valid below without being checked
+        if int(chromosome) != chromosome or chromosome < 0:
+            raise ValueError(f"The chromosome ID must be a non-negative integer, not {chromosome!r}")
         ts_tables = ts.tables
         tables = cls(
             time_units=ts.time_units,
@@ -2540,14 +2543,12 @@ class Tables:
             tables.nodes.append(obj)
         for row in ts_tables.edges:
             obj = dataclasses.asdict(row)
-            if chromosome is not None:
-                obj["parent_chromosome"] = obj["child_chromosome"] = chromosome
+            obj["parent_chromosome"] = obj["child_chromosome"] = chromosome
             tables.iedges.append(obj)  # (raises an error if coordinates are not integers)
         for row in ts_tables.individuals:
             obj = dataclasses.asdict(row)
             tables.individuals.append(obj)
         if ts.num_sites > 0:
-            mut_chromosome = 0 if chromosome is None else chromosome
             for tree in ts.trees():
                 if tree.num_sites == 0:
                     continue
@@ -2560,13 +2561,13 @@ class Tables:
                     # Ancestral states first: the (stable) sort keeps them before any
                     # other mutations at the same node and position
                     for root in roots:
-                        tables.mutations.add_row(root, position, site.ancestral_state, chromosome=mut_chromosome)
+                        tables.mutations.add_row(root, position, site.ancestral_state, chromosome=chromosome)
                     for mut in site.mutations:
                         tables.mutations.add_row(
                             mut.node,
                             position,
                             mut.derived_state,
-                            chromosome=mut_chromosome,
+                            chromosome=chromosome,
                             time=None if tskit.is_unknown_time(mut.time) else mut.time,
                             metadata=mut.metadata,
                         )
