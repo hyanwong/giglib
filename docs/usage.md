@@ -233,6 +233,12 @@ compatibility with _tskit_. In particular:
 - **Replacing rows** As in _tskit_, a node can be changed by replacing its row, e.g.
   `tables.nodes[u] = tables.nodes[u]._replace(flags=0)` (using the `_replace()` method of the
   named tuple, where _tskit_ has `replace()`).
+- **Metadata** Rows of the node, individual and mutation tables have metadata, and so do the tables
+  as a whole (`tables.metadata`, also available as `gig.metadata`, like _tskit_'s top-level
+  metadata). Metadata can be any Python object: there are no metadata schemas (yet). A tree
+  sequence's top-level metadata is kept by `from_tree_sequence()`. A program that writes top-level
+  metadata should keep its entries under a key of its own (as _SLiM_ does, under `"SLiM"`), so
+  that they can coexist with other programs' metadata.
 - **Mutations, but no sites** Each mutation records its position in the coordinates of the node it
   lies above, so there is no sites table, and ancestral states are given by mutations above roots
   (see {ref}`sec_usage_mutations` below).

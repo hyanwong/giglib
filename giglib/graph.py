@@ -320,6 +320,13 @@ class Graph:
         return self.tables.time_units
 
     @property
+    def metadata(self):
+        """
+        The metadata for the GIG as a whole (see :attr:`Tables.metadata`)
+        """
+        return self.tables.metadata
+
+    @property
     def max_time(self):
         # Should also incorporate mutation times here
         return self.tables.nodes.time.max()

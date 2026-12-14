@@ -5,6 +5,7 @@ import itertools
 import logging
 import math
 import types
+from copy import deepcopy
 
 import numpy as np
 import numpy.typing as npt
@@ -1672,6 +1673,13 @@ class Tables:
         #: :ref:`sec_design_mutations_strands`). Defaults to the IUPAC nucleotide
         #: codes plus ``"-"``. Set to ``{}`` to turn complementing off.
         self.allele_complements = dict(DEFAULT_ALLELE_COMPLEMENTS)
+        #: Metadata for the tables as a whole (as _tskit_'s top-level metadata), e.g. a
+        #: simulator's parameters: any Python object, like the metadata of a row, or
+        #: ``None`` (the default). A program that writes it should keep its entries under
+        #: a key of its own (as SLiM does, under ``"SLiM"``), so that it can coexist with
+        #: other programs' metadata. Frozen tables can't have their metadata replaced, but
+        #: its contents shouldn't be changed in place either.
+        self.metadata = None
 
     def __eq__(self, other) -> bool:
         for name in self.table_classes._fields:
@@ -1680,6 +1688,8 @@ class Tables:
         if self.time_units != other.time_units:
             return False
         if dict(self.allele_complements) != dict(other.allele_complements):
+            return False
+        if self.metadata != other.metadata:
             return False
         return True
 
@@ -1739,6 +1749,7 @@ class Tables:
             copy.mutations._iedges_seen = (copy.iedges._serial, len(copy.iedges))
         copy.time_units = self.time_units
         copy.allele_complements = dict(self.allele_complements)
+        copy.metadata = deepcopy(self.metadata)
         return copy
 
     def __str__(self):
@@ -2484,7 +2495,9 @@ class Tables:
         nodes (roots with no children) get no such mutation, so their state is missing
         data, matching the default treatment of isolated samples in tskit.
 
-        Any reference sequence in the tree sequence is not converted. So unlike
+        The tree sequence's top-level metadata (decoded by its schema) becomes
+        :attr:`metadata`, unchanged. Any reference sequence in the tree sequence is not
+        converted. So unlike
         :meth:`tskit:tskit.TreeSequence.alignments`, haplotypes from the GIG have missing
         data (rather than reference bases) at positions without sites.
 
@@ -2505,6 +2518,10 @@ class Tables:
                 "individuals": ts.num_individuals,
             },
         )
+        # The tree sequence's top-level metadata, decoded by its schema (a tree sequence
+        # with no metadata has the empty bytes b"", which is left as the default, None)
+        if ts.metadata != b"":
+            tables.metadata = ts.metadata
         if ts_tables.migrations.num_rows > 0:
             raise NotImplementedError
         site_positions = ts_tables.sites.position

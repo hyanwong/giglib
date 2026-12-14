@@ -811,10 +811,9 @@ probably means the anchors' annotations were set up wrongly), or a way of resolv
 **A GIG output by a simulator should be enough to resume it.** The simulator writes the current
 genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
 samples, so simplification keeps them). Anything else it needs to continue (e.g. the model's
-parameters) needs a place too: _giglib_'s tables have metadata for each row, but not yet for the
-tables as a whole (as _tskit_'s top-level metadata), which would need adding ({issue}`375`), and
-keeping when the tables are copied (e.g. by {meth}`~giglib.Tables.copy`, which {meth}`~giglib.Graph.dump_tables`
-uses). For reconstructable annotations, this is a cache of what tracing would give (and tests
+parameters) can go in the metadata for the tables as a whole, {attr}`~giglib.Tables.metadata` (as
+_tskit_'s top-level metadata, {issue}`375`), under a key of the simulator's own, which is kept when
+the tables are copied (e.g. by {meth}`~giglib.Graph.dump_tables`) and simplified. For reconstructable annotations, this is a cache of what tracing would give (and tests
 can compare the two), which could be left out to keep the output small, at the cost of tracing when
 resuming. For values held only by the simulator (kind D), it is the only record, so must be written.
 There is no need to keep the whole history of such values just to resume, and conversely, keeping

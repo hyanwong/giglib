@@ -1529,6 +1529,55 @@ class TestAlleleComplements:
         assert gig.tables.copy().allele_complements["A"] == "T"
 
 
+class TestMetadata:
+    # Metadata for the tables as a whole (tskit's top-level metadata)
+    def test_default(self):
+        assert gigl.Tables().metadata is None
+        assert gigl.Tables().graph().metadata is None
+
+    def test_copy_and_equality(self):
+        tables = gigl.Tables()
+        tables.metadata = {"my_simulator": {"generation": 10}}
+        copy = tables.copy()
+        assert copy.metadata == {"my_simulator": {"generation": 10}}
+        assert copy == tables
+        copy.metadata["my_simulator"]["generation"] = 11
+        assert copy != tables
+        assert tables.metadata == {"my_simulator": {"generation": 10}}
+
+    def test_on_graph(self):
+        tables = gigl.Tables()
+        tables.metadata = {"my_simulator": {"generation": 10}}
+        gig = tables.graph()
+        assert gig.metadata == {"my_simulator": {"generation": 10}}
+        assert gig.dump_tables().metadata == {"my_simulator": {"generation": 10}}
+
+    def test_frozen(self):
+        gig = gigl.Tables().graph()
+        with pytest.raises(ValueError, match="belong to a Graph"):
+            gig.tables.metadata = {"my_simulator": {}}
+
+    def test_kept_by_simplify(self):
+        tables = gigl.Tables()
+        p = tables.nodes.add_row(1)
+        c = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(c, p, child_right=10)
+        tables.metadata = {"my_simulator": {"generation": 10}}
+        gig = tables.graph().simplify()
+        assert gig.metadata == {"my_simulator": {"generation": 10}}
+
+    def test_from_tree_sequence(self):
+        tables = msprime.sim_ancestry(2, sequence_length=10, random_seed=1).dump_tables()
+        tables.metadata_schema = tskit.MetadataSchema.permissive_json()
+        tables.metadata = {"my_simulator": {"generation": 10}}
+        gig = gigl.Graph.from_tree_sequence(tables.tree_sequence())
+        assert gig.metadata == {"my_simulator": {"generation": 10}}
+
+    def test_from_tree_sequence_without_metadata(self):
+        ts = tskit.TableCollection(sequence_length=10).tree_sequence()
+        assert gigl.Graph.from_tree_sequence(ts).metadata is None
+
+
 class TestDumpTables:
     @pytest.mark.parametrize(
         "edit",
