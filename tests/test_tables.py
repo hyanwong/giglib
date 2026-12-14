@@ -51,6 +51,11 @@ class TestCreation:
             assert matches[0].derived_state == mut.derived_state
         tables.graph()  # passes validation
 
+    def test_unknown_argument(self, simple_ts):
+        # Rather than being ignored
+        with pytest.raises(TypeError):
+            gigl.Tables.from_tree_sequence(simple_ts, time_units="years")
+
     def test_ancestral_state_mutations(self, simple_ts_with_mutations):
         ts = simple_ts_with_mutations
         tables = gigl.Tables.from_tree_sequence(ts, chromosome=3)

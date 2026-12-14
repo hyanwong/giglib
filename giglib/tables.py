@@ -2484,7 +2484,7 @@ class Tables:
         return replacements, superseded
 
     @classmethod
-    def from_tree_sequence(cls, ts, *, chromosome=None, **kwargs):
+    def from_tree_sequence(cls, ts, *, chromosome=None):
         """
         Create a Tables object from a :class:`tskit:tskit.TreeSequence`. To create a GIG
         directly, use :func:`Graph.from_tree_sequence` which simply wraps this method.
@@ -2506,7 +2506,6 @@ class Tables:
             object. Site positions must be integers.
         :param int chromosome: The chromosome number to use for all interval edges
             and mutations (default: 0)
-        :param kwargs: Other parameters passed to the Tables constructor
         :return: A Tables object representing the tree sequence
         :rtype: Tables
         """
