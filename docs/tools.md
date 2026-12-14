@@ -17,7 +17,8 @@ The tools are:
 
 - {ref}`sec_tools_indels` (`giglib.tools.indels`): converting between GIGs and tree
   sequences with insertions and deletions, whose coordinates are those of a multiple
-  sequence alignment.
+  sequence alignment, including microsatellites (e.g. from _msprime_'s microsatellite
+  mutation models), whose changes in the number of repeats are indels.
 - {ref}`sec_tools_homology` (`giglib.tools.homology`): finding the homology between two
   genomes, and joining it into chains.
 - {ref}`sec_tools_features` (`giglib.tools.features`): features of a genome found from its
