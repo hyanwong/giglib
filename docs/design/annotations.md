@@ -798,6 +798,12 @@ remove the evidence of where new adjacencies were made, so labels for breaks mad
 the same care as other values set at events. What happens at the ends of chromosomes must also be
 defined.
 
+A rate of events at breaks can avoid all of this by belonging to the *base before* the break, so
+that it is a property of a position after all. This is proposed for recombination rates (see
+{ref}`sec_design_recombination_map_nodes`): every break then has an inherited rate, including new
+adjacencies, at the cost of a shift of one base through each inversion, and of junctions taking the
+rate on their left.
+
 **Going up needs a rule for disagreements.** Going down, a position inherits from exactly one
 position of one parent, so its value is well defined. Going up (in a backward simulation), a
 position of an ancestor can be inherited by several descendants, whose values may differ. A backward

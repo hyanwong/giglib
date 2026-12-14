@@ -587,17 +587,17 @@ flags, the first of the bits 10-15 used by the core of _giglib_ (see the rules f
 in {ref}`sec_usage_consistency`). Storing a rate on an ancestor, inherited by descent, and looking
 it up by tracing, are mechanism rather than policy, like mutations and
 {meth}`~giglib.Graph.allele_at`: the core could have a method such as
-`gig.recombination_rate_at(u, b, chromosome=...)`. What stays in the tools, as a simulator's
-policy, is how the rates are used: thinning, combining the two parents' rates, and the rule for new
-adjacencies. As a core flag, these nodes can be kept by {meth}`~giglib.Tables.simplify` by default,
+`gig.recombination_rate_at(u, position, chromosome=...)`, giving the rate of a base (and so of
+the break after it, below). What stays in the tools, as a simulator's policy, is how the rates are
+used: thinning, and combining the two parents' rates. As a core flag, these nodes can be kept by {meth}`~giglib.Tables.simplify` by default,
 as samples are, rather than only when the caller remembers to ask ({issue}`244`, and see
 {issue}`353`); dropping them would silently lose the maps. A bit in 10-15 also can't arrive with a
 tree sequence from another program, as bits 16-31 can, since flags are copied unchanged when
 converting.
 
 Mutation rates could later work in the same way, with a second flag (e.g.
-`NODE_HAS_MUTATION_RATE`, bit 11) and a `"mutation_rate"` key: simpler in one way, as a mutation
-rate belongs to a position rather than a break, but rates that depend on context (e.g. CpG sites)
+`NODE_HAS_MUTATION_RATE`, bit 11) and a `"mutation_rate"` key, looked up in the same way, as both
+are rates of bases (below), but rates that depend on context (e.g. CpG sites)
 or on the kind of mutation need more than a map. Each kind has its own flag, rather than one flag
 for "has rates", because a trace for one kind must stop at the first node with that kind, and pass
 straight through nodes that only have others.
@@ -645,16 +645,25 @@ quickly (e.g. with `np.searchsorted`), and use the metadata as the lasting recor
 simplified and resumed from. The metadata has no schema for now, and could later have one, as in
 _tskit_.
 
-**Breaks, not positions.** A rate belongs to the break between positions `b - 1` and `b`, so both
-are traced together. Within an iedge, that is one trace. Where they are in different iedges whose
-parent positions aren't adjacent (e.g. at the junction of a translocation), the rearrangement has
-made a new adjacency, which no ancestor has, so it has no rate to inherit, and needs a rule (e.g.
-the lower of the rates either side): see {ref}`sec_design_annotations_breaks`. So that the rate
-doesn't change when the GIG is simplified, the rule should depend only on what tracing gives: the
-map nodes' rates next to the positions that `b - 1` and `b` trace to. Simplification keeps the map
-nodes, and the position in each map node that each kept position traces to, so the rule then gives
-the same rate before and after. A rule that depends on more (e.g. a rate drawn at random when the
-rearrangement happens) must be recorded, by making the node where the junction arose a map node.
+**The rate of a break is the rate of the base before it.** A crossover happens at a break, between
+positions `b - 1` and `b`, but its rate is taken to be the rate of the base `b - 1`, found by
+tracing that one position. Treating base `i` as the interval `[i, i + 1)`, this is the map's rate
+on `[b - 1, b)`, so it matches the layout of a `RateMap`. Every position has an inherited rate, so
+every break has one too, including a break at the junction of a translocation or deletion, where
+`b - 1` and `b` come from places that aren't adjacent in any ancestor: such a *new adjacency* (see
+{ref}`sec_design_annotations_breaks`) needs no special rule, and nothing has to detect it. As the
+rate depends only on where one position traces to in a map node, which simplification keeps, it is
+the same before and after simplifying. The costs are small:
+
+- **A shift of one base through inversions.** Inside an inverted region, the base before a break
+  is the base *after* the corresponding break in the parent, so the edge of a hotspot or a
+  centromere moves by one base each time an inversion carries it: negligible for maps whose runs
+  of constant rate are long.
+- **Junctions take the rate on their left.** A junction just to the right of a centromere is cold,
+  and one just to its left is not. This is arbitrary, but so would any other rule be (e.g. the
+  lower of the two rates), and it is simple and deterministic.
+- **The ends.** Break 0, before the first base, and the break after the last base are not
+  crossovers, so are never proposed.
 
 **Sampling by thinning.** Breaks of `u` are proposed uniformly, at a rate `r_max` that is at least
 the highest rate in any map, and each is accepted with probability `r(b) / r_max`, where `r(b)` is
