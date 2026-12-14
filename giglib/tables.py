@@ -1678,7 +1678,10 @@ class Tables:
         #: ``None`` (the default). A program that writes it should keep its entries under
         #: a key of its own (as SLiM does, under ``"SLiM"``), so that it can coexist with
         #: other programs' metadata. Frozen tables can't have their metadata replaced, but
-        #: its contents shouldn't be changed in place either.
+        #: its contents shouldn't be changed in place either. It must be copyable with
+        #: :func:`copy.deepcopy`, and comparable with ``==``, and to be written to a tree
+        #: sequence, it must be bytes, or writable as JSON (see
+        #: :meth:`~giglib.Graph.to_tree_sequence`).
         self.metadata = None
 
     def __eq__(self, other) -> bool:

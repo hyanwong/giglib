@@ -1578,6 +1578,80 @@ class TestMetadata:
         assert gigl.Graph.from_tree_sequence(ts).metadata is None
 
 
+class TestMetadataToTreeSequence:
+    # A parent and a child, with a mutation above the child (and an ancestral state above
+    # the parent), and an individual
+    @staticmethod
+    def tables(*, top=None, node=None, individual=None, mutation=None):
+        tables = gigl.Tables()
+        tables.metadata = top
+        i = tables.individuals.add_row(parents=[], metadata=individual)
+        p = tables.nodes.add_row(1, metadata=node)
+        c = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE, individual=i, metadata=node)
+        tables.iedges.add_row(c, p, child_right=10)
+        tables.mutations.add_row(p, 5, "A")
+        tables.mutations.add_row(c, 5, "T", metadata=mutation)
+        return tables
+
+    def test_no_metadata(self):
+        ts = self.tables().graph().to_tree_sequence()
+        assert ts.metadata == b""
+        assert ts.node(0).metadata == b""
+        assert ts.individual(0).metadata == b""
+        assert ts.mutation(0).metadata == b""
+
+    def test_bytes(self):
+        tables = self.tables(top=b"t", node=b"n", individual=b"i", mutation=b"m")
+        ts = tables.graph().to_tree_sequence()
+        assert ts.metadata == b"t"
+        assert ts.node(1).metadata == b"n"
+        assert ts.individual(0).metadata == b"i"
+        assert ts.mutation(0).metadata == b"m"
+
+    def test_json(self):
+        tables = self.tables(top={"sim": 1}, node={"n": 1}, individual={"i": 1}, mutation={"m": 1})
+        ts = tables.graph().to_tree_sequence()
+        assert ts.metadata == {"sim": 1}
+        assert ts.node(1).metadata == {"n": 1}
+        assert ts.individual(0).metadata == {"i": 1}
+        assert ts.mutation(0).metadata == {"m": 1}
+
+    def test_none_with_json(self):
+        tables = self.tables(node={"n": 1})
+        tables.nodes.add_row(0)  # with no metadata, so JSON null
+        ts = tables.graph().to_tree_sequence()
+        assert ts.node(2).metadata is None
+
+    def test_round_trip(self):
+        tables = self.tables(top={"sim": 1}, node={"n": 1}, individual={"i": 1}, mutation={"m": 1})
+        gig = gigl.Graph.from_tree_sequence(tables.graph().to_tree_sequence())
+        assert gig.metadata == {"sim": 1}
+        assert gig.nodes[1].metadata == {"n": 1}
+        assert gig.individuals[0].metadata == {"i": 1}
+        assert gig.mutations[1].metadata == {"m": 1}  # (after the ancestral state)
+
+    def test_mutations_with_json_metadata_from_tskit(self):
+        # Decoded metadata was kept by from_tree_sequence, but couldn't be written back
+        ts = msprime.sim_mutations(msprime.sim_ancestry(2, sequence_length=10, random_seed=1), rate=0.1, random_seed=1)
+        tables = ts.dump_tables()
+        tables.mutations.metadata_schema = tskit.MetadataSchema.permissive_json()
+        tables.mutations.packset_metadata([b'{"x": 1}'] * tables.mutations.num_rows)
+        ts = gigl.Graph.from_tree_sequence(tables.tree_sequence()).to_tree_sequence()
+        assert ts.num_mutations == tables.mutations.num_rows
+        assert all(m.metadata == {"x": 1} for m in ts.mutations())
+
+    def test_mixed_bytes_and_json(self):
+        tables = self.tables(node=b"n")
+        tables.nodes.add_row(0, metadata={"n": 1})
+        with pytest.raises(ValueError, match="node metadata.*row 0 is bytes"):
+            tables.graph().to_tree_sequence()
+
+    def test_not_json(self):
+        tables = self.tables(mutation={"m": object()})
+        with pytest.raises(ValueError, match="mutation metadata.*row 0 can't be written as JSON"):
+            tables.graph().to_tree_sequence()
+
+
 class TestDumpTables:
     @pytest.mark.parametrize(
         "edit",

@@ -129,3 +129,33 @@ def set_print_options(*, max_lines=40):
     from . import _print_options  # pylint: disable=import-outside-toplevel
 
     _print_options["max_lines"] = max_lines
+
+
+def encode_tskit_metadata(values, name):
+    """
+    Return the metadata schema and the values encoded as bytes, for writing metadata
+    to a tskit table, or to the top-level metadata (a single value). _giglib_'s
+    metadata can be any Python object, but _tskit_ stores bytes, with one schema for
+    each table, so: if every value is ``None`` or bytes, they are written as they are
+    (``None`` as ``b""``), with no schema; otherwise, they are written as JSON (``None``
+    as JSON ``null``), with _tskit_'s permissive JSON schema.
+
+    :param list values: The metadata of each row (in order)
+    :param str name: What the metadata belongs to, for error messages (e.g. "node")
+    :raises ValueError: if the values can't all be written in the same way
+    """
+    if all(value is None or isinstance(value, bytes) for value in values):
+        return tskit.MetadataSchema(None), [b"" if value is None else value for value in values]
+    schema = tskit.MetadataSchema.permissive_json()
+    encoded = []
+    for i, value in enumerate(values):
+        if isinstance(value, bytes):
+            raise ValueError(
+                f"Cannot write {name} metadata to tskit: row {i} is bytes, but other rows aren't, "
+                "and a tskit table has one schema for all its rows"
+            )
+        try:
+            encoded.append(schema.validate_and_encode_row(value))
+        except tskit.MetadataEncodingError as e:
+            raise ValueError(f"Cannot write {name} metadata to tskit: row {i} can't be written as JSON ({e})") from e
+    return schema, encoded

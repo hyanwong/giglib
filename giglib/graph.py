@@ -23,7 +23,7 @@ from .tables import (
     _MutationMethods,
     _NodeMethods,
 )
-from .util import as_id, complement_allele, is_unknown_time, warn_tskit_name
+from .util import as_id, complement_allele, encode_tskit_metadata, is_unknown_time, warn_tskit_name
 
 
 def _read_only(arr):
@@ -631,6 +631,13 @@ class Graph:
         The tree sequence has all the nodes and individuals of the GIG, with the same IDs
         (nodes with no iedges on the chromosome are isolated).
 
+        Metadata (for the GIG as a whole, and for its nodes, individuals and mutations)
+        is written to the tree sequence. _tskit_ stores metadata as bytes, with one schema
+        for each table, so for each table (and the top-level metadata): if every value is
+        ``None`` or bytes, they are written as they are (``None`` as ``b""``), with no
+        schema; otherwise, they are written as JSON (``None`` as ``null``), with
+        _tskit_'s permissive JSON schema, and an error is raised if any can't be.
+
         :param int sequence_length: The sequence length of the resulting tree sequence
             (if ``None``, the furthest position of any iedge on the chromosome)
         :param int chromosome: The chromosome to convert (default 0)
@@ -754,9 +761,15 @@ class Graph:
             time = np.where(infinite, infinite_time, time)
         tables = tskit.TableCollection(sequence_length)
         tables.time_units = self.time_units
+        # Encoded values are written with no schema, and the schema is set afterwards, as
+        # tskit would otherwise encode them again
+        schema, (metadata,) = encode_tskit_metadata([self.metadata], "top-level")
+        tables.metadata = metadata
+        tables.metadata_schema = schema
         int32_info = np.iinfo(np.int32)
         int32_min = int32_info.min
         int32_max = int32_info.max
+        schema, metadata = encode_tskit_metadata([node.metadata for node in self.nodes], "node")
         for node in self.nodes:
             if node.individual < int32_min or node.individual > int32_max:
                 raise ValueError(f"Cannot store individual IDs > {int32_max} in tskit")
@@ -764,12 +777,19 @@ class Graph:
                 time=time[node.id],
                 flags=node.flags,
                 individual=np.int32(node.individual),  # can safely cast
+                metadata=metadata[node.id],
             )
+        tables.nodes.metadata_schema = schema
+        schema, metadata = encode_tskit_metadata([ind.metadata for ind in self.individuals], "individual")
         for individual in self.individuals:
             for p in individual.parents:
                 if p < int32_min or p > int32_max:
                     raise ValueError(f"Cannot store individual IDs > {int32_max} in tskit")
-            tables.individuals.add_row(parents=np.int32(individual.parents))  # can cast
+            tables.individuals.add_row(
+                parents=np.int32(individual.parents),  # can cast
+                metadata=metadata[individual.id],
+            )
+        tables.individuals.metadata_schema = schema
         return tables
 
     def _add_tskit_mutations(self, tables, mutations):
@@ -785,6 +805,7 @@ class Graph:
             by_position.setdefault(int(m.position), []).append(m)
         ts = tables.tree_sequence()
         tree = ts.first()
+        written = []  # the GIG mutations that become tskit mutations, in the order added
         for position in sorted(by_position):
             tree.seek(position)
             roots = {u for u in tree.roots if tree.num_children(u) > 0}
@@ -823,8 +844,13 @@ class Graph:
                     node=m.node,
                     derived_state=m.derived_state,
                     time=m.time if m.is_time_known() else tskit.UNKNOWN_TIME,
-                    metadata=m.metadata if m.metadata is not None else b"",
                 )
+                written.append(m)
+        # Only the mutations that are written decide how their metadata is encoded (the
+        # metadata of those that become ancestral states is not kept)
+        schema, metadata = encode_tskit_metadata([m.metadata for m in written], "mutation")
+        tables.mutations.packset_metadata(metadata)
+        tables.mutations.metadata_schema = schema
         tables.sort()
         tables.build_index()
         tables.compute_mutation_parents()
