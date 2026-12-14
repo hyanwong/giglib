@@ -646,6 +646,15 @@ class TestTskit:
     Methods that involve tree_sequence conversion
     """
 
+    def test_individuals_without_parents_to_tree_sequence(self):
+        tables = gigl.Tables()
+        i = tables.individuals.add_row()  # with no parents
+        p = tables.nodes.add_row(1)
+        c = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE, individual=i)
+        tables.iedges.add_row(c, p, child_right=10)
+        ts = tables.graph().to_tree_sequence()
+        assert len(ts.individual(0).parents) == 0
+
     # Test high level functions
     def test_simple_from_tree_sequence(self, simple_ts):
         assert simple_ts.num_trees > 1
