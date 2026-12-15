@@ -566,8 +566,10 @@ MRCA at time +inf (see {ref}`sec_tools_simulation`), but it need not be:
 
 - **Founders:** a simulation continued from a tree sequence (e.g. with
   {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`)
-  has no grand MRCA, so its founders can be map nodes, which share coordinates, and traces stop
-  there rather than going back through the history from the tree sequence.
+  has no grand MRCA, so the simulator flags its founders as map nodes (they share coordinates),
+  and traces stop there rather than going back through the history from the tree sequence. With
+  no map in their metadata, they have the simulator's default rate (below), so flagging them is
+  all that is needed.
 - **Repeat ancestors:** the repeat units of a centromeric array trace to the array's own repeat
   ancestor, not the grand MRCA. Making it a map node with rate zero makes every unit cold, however
   much the array expands or contracts: suppression of recombination is inherited, as above.
@@ -638,6 +640,15 @@ chromosome 0 has a cold region from 4000 to 4300, and whose chromosome 1 has a u
     1e-8
 ]}
 ```
+
+**A map node with no map** (no `"recombination_rate"` key in its metadata, which may hold other
+things) has the simulator's default: a uniform rate, the simulator's `recombination_rate` argument,
+on every chromosome. Most map nodes, such as founders, then need only the flag, and a map is only
+stored where rates vary. Only a missing key means the default: a key whose value is malformed
+raises an error, so that a mistake isn't silently replaced by the default. The default is a
+setting of the simulator, like its mutation rates, rather than something stored in the GIG
+(_giglib_'s core doesn't model recombination). A simulator that needs to resume a run with the same
+settings can record them itself, e.g. under its own key in the top-level metadata.
 
 There is no shortcut for "the same rate on every chromosome": an entry applied to the wrong
 chromosome would give wrong rates without any error. Most map nodes, such as repeat ancestors and
@@ -715,8 +726,12 @@ break of the same map node, so have the same rate, and the question of combining
 - **The fall-back, weighted by rate**, traces every run of `u`'s allowed breaks that reaches the
   map node through the same iedges: in the prototype, 3 to 4 times as long as listing them
   uniformly (17 to 21 rather than 4.6 ms per meiosis).
-- **What if no map node is reached** (e.g. a root that isn't one)? Raise an error, or use a default
-  rate? Checking in advance that every lineage reaches a map node would mean tracing everything.
+- **What if no map node is reached** (e.g. a root that isn't one)? This shouldn't happen if the
+  simulator flags every founder (or the grand MRCA) as a map node, which is cheap, as a map node
+  with no map has the default rate (above), and if simplification keeps map nodes. So reaching a
+  root that isn't a map node raises an error, as a sign of a bug, rather than quietly using the
+  default. (Checking in advance that every lineage reaches a map node would mean tracing
+  everything.)
 
 (sec_design_recombination_colinear)=
 
