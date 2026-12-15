@@ -210,11 +210,12 @@ class _Sites:
         self.derived_state = tskit.unpack_strings(mutations.derived_state, mutations.derived_state_offset)
         self._ts = ts
         self._metadata_column_empty = len(mutations.metadata) == 0
+        self._metadata_schema = mutations.metadata_schema
 
     def metadata(self, mutation):
-        if self._metadata_column_empty:
-            return self._ts.tables.mutations.metadata_schema.decode_row(b"")
-        return self._ts.mutation(mutation).metadata
+        schema = self._metadata_schema
+        value = schema.decode_row(b"") if self._metadata_column_empty else self._ts.mutation(mutation).metadata
+        return giglib.util.decode_tskit_metadata(value, schema)
 
     def alleles(self, site):
         return [self.ancestral_state[site], *(self.derived_state[m] for m in self.mutations[site])]

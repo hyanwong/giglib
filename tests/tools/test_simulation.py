@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import tskit
 
+import giglib
 from giglib.tools import homology, indels
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
@@ -1171,6 +1172,23 @@ class TestSingleOrigin:
         )
         assert all(isinstance(node.metadata, dict) for node in gig.nodes)
         assert any(node.metadata for node in gig.nodes)
+
+    def test_events_can_be_saved(self, tmp_path):
+        gig = sim_single_origin(
+            10,
+            20,
+            duplication_rate=0.2,
+            deletion_rate=0.1,
+            mean_length=3,
+            recombination_rate=0.5,
+            min_chain_length=3,
+            max_gap=3,
+            random_seed=1,
+        )
+        events = [node.metadata for node in gig.nodes]
+        assert any(isinstance(e.get("duplication"), list) for e in events)
+        gig.dump(tmp_path / "gig.gig")
+        assert [node.metadata for node in giglib.load(tmp_path / "gig.gig").nodes] == events
 
     def test_population_grows_then_stays_the_same_size(self):
         gig = sim_single_origin(10, 8, duplication_rate=0.1, deletion_rate=0.1, random_seed=1)

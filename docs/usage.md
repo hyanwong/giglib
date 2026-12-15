@@ -253,9 +253,12 @@ compatibility with _tskit_. In particular:
   GIG's own metadata, not a copy, so it shouldn't be changed in place: change the metadata of
   `gig.dump_tables()` instead. A program that writes top-level metadata should keep its entries
   under a key of its own (as _SLiM_ does, under `"SLiM"`), so that they can coexist with other
-  programs' metadata. Metadata is kept, decoded, by `from_tree_sequence()`, and written by
+  programs' metadata. Metadata is kept, decoded, by `from_tree_sequence()` (except that the
+  empty bytes `b""` of a row in a table without a schema, or of the top-level metadata without a
+  schema, becomes `None`), and written by
   `to_tree_sequence()`, which needs it to be bytes, or writable as JSON (with _tskit_'s
-  permissive JSON schema).
+  permissive JSON schema). To save a GIG to a file, metadata must be writable as JSON (see
+  {ref}`sec_usage_saving`).
 - **Mutations, but no sites** Each mutation records its position in the coordinates of the node it
   lies above, so there is no sites table, and ancestral states are given by mutations above roots
   (see {ref}`sec_usage_mutations` below).
@@ -381,6 +384,50 @@ Some details to be aware of:
   sequence, given by `infinite_time`.
 
 For the full design, and the reasons behind it, see {ref}`sec_design_mutations`.
+
+(sec_usage_saving)=
+### Saving and loading
+
+:::{warning}
+Saving and loading are **experimental**: the file format is versioned, but a file may not
+be loadable by other versions of giglib (see {ref}`sec_design_file_format`).
+:::
+
+A GIG can be saved to a file with {meth}`~giglib.Graph.dump`, and loaded with {func}`giglib.load`,
+which validates it. Tables can also be saved, even if they aren't valid (e.g. part way through
+a simulation), with {meth}`~giglib.Tables.dump`, and loaded, unvalidated, with {meth}`~giglib.Tables.load`.
+Files are [Zarr](https://zarr.dev) v3 stores (a single zip file, given a path), so this needs
+the optional `zarr` package (`pip install giglib[zarr]`, or `pip install "zarr>=3"`).
+
+```{code-cell}
+import os
+import tempfile
+
+import giglib as gigl
+
+tables = gigl.Tables(time_units="generations")
+tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE, metadata={"name": "child"})
+tables.nodes.add_row(1)
+tables.iedges.add_row(0, 1, child_right=10, parent_left=10, parent_right=0)  # an inversion
+tables.mutations.add_row(1, 3, "A")
+gig = tables.graph()
+
+with tempfile.TemporaryDirectory() as tmpdir:
+    path = os.path.join(tmpdir, "example.gig")
+    gig.dump(path)
+    loaded = gigl.load(path)
+assert loaded.tables == gig.tables
+```
+
+Everything in the tables is saved: every row, in order, with the time units, the allele
+complements and the metadata. The indexes are rebuilt when loading, but the validity flags are
+not saved: {func}`giglib.load` validates the tables (as {meth}`~giglib.Tables.graph` does), but
+{meth}`giglib.Tables.load` doesn't, so call {meth}`~giglib.Tables.validate` before using methods
+that need valid tables, such as {meth}`~giglib.Tables.find_homology`.
+**Metadata is saved as JSON**, so it can be saved only if it is `None`, or made of `bool`,
+`int`, `float` (finite), `str`, `list` and `dict` (with `str` keys), which JSON loads unchanged.
+Anything else, such as a tuple (which would be loaded as a list), bytes, or a numpy number,
+raises an error naming the row, and no file is written.
 
 (sec_usage_simulations)=
 ### Simulations

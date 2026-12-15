@@ -96,12 +96,13 @@ def sim_single_origin(
     by the iedges.
 
     The events of each child are recorded in its node metadata, as a dict (empty if it is a
-    plain copy of one parent), with any of the keys:
+    plain copy of one parent), with any of these keys, whose values are lists (rather than
+    tuples, so that the GIG can be saved: see :meth:`giglib.Tables.dump`):
 
-    - ``"crossover"``: ``(break_in_first_parent, break_in_second_parent)``, the positions
+    - ``"crossover"``: ``[break_in_first_parent, break_in_second_parent]``, the positions
       after the break in each parent's genome (the child inherits the first parent before its
       break, and the second parent from its break);
-    - ``"duplication"`` or ``"deletion"``: ``(start, length)``, the stretch that was copied
+    - ``"duplication"`` or ``"deletion"``: ``[start, length]``, the stretch that was copied
       (and put straight after itself) or removed, in the coordinates of the genome the child
       inherits (after any crossover).
 
@@ -181,7 +182,7 @@ def sim_single_origin(
                 if breaks is not None:
                     i_break, j_break = breaks
                     segments = [[population[i], 0, i_break], [population[j], j_break, lengths[j] - j_break]]
-                    events["crossover"] = (int(i_break), int(j_break))
+                    events["crossover"] = [int(i_break), int(j_break)]
             pieces, child_length = _duplication_or_deletion(
                 rng, segments, duplication_rate, deletion_rate, mean_length, events
             )
@@ -251,13 +252,13 @@ def _duplication_or_deletion(rng, segments, duplication_rate, deletion_rate, mea
         # Repeat positions [s, s + L) of the parent: the copy follows the original
         L = _stretch_length(rng, mean_length, n)
         s = int(rng.integers(0, n - L + 1))
-        events["duplication"] = (s, L)
+        events["duplication"] = [s, L]
         return [(0, s + L, 0), (s + L, s + 2 * L, s), (s + 2 * L, n + L, s + L)], int(n + L)
     if event < duplication_rate + deletion_rate and n > 1:
         # Remove positions [s, s + L) of the parent
         L = _stretch_length(rng, mean_length, n - 1)
         s = int(rng.integers(0, n - L + 1))
-        events["deletion"] = (s, L)
+        events["deletion"] = [s, L]
         return [(0, s, 0), (s, n - L, s + L)], int(n - L)
     return [(0, n, 0)], int(n)
 

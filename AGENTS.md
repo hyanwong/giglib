@@ -16,6 +16,7 @@ accepted, implemented, deferred or rejected.
 | Path | Contents |
 |---|---|
 | `giglib/tables.py` | The tables (`Tables`, `IEdgeTable`, `NodeTable`, `MutationTable`, ...), validation, and table algorithms (`sort`, `trim_to_ancestry`, `decapitate`, `find_homology`, ...) |
+| `giglib/fileformat.py` | Saving and loading tables (experimental): the logical schema of a file, and Zarr reading and writing |
 | `giglib/graph.py` | `Graph`: a validated, frozen view of a set of tables, with indexes and allele decoding |
 | `giglib/constants.py` | `ValidFlags` (the validity requirements) and other constants |
 | `giglib/tools/` | Tools that build on the core, e.g. converting tree sequences with indels (`giglib.tools.indels`) and simple forward simulators (`giglib.tools.simulation`) |

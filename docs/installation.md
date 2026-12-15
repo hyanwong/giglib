@@ -24,6 +24,10 @@ API is not stable, you are currently encouraged to install the latest version fr
 python -m pip install git+https://github.com/hyanwong/giglib
 ```
 
+To save GIGs to files, and load them (see {ref}`sec_usage_saving`), also install the optional
+[zarr](https://zarr.dev) package, e.g. with
+`python -m pip install "giglib[zarr] @ git+https://github.com/hyanwong/giglib"`.
+
 After this, you should be able to test it in a Python session using something like the following
 (assuming you have also installed [msprime](https://tskit.dev/software/msprime.html))
 

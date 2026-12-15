@@ -855,6 +855,17 @@ class Graph:
         tables.build_index()
         tables.compute_mutation_parents()
 
+    def dump(self, file):
+        """
+        Save this GIG to a file, which :func:`giglib.load` loads (experimental: see
+        :ref:`sec_usage_saving`). This saves its tables, as :meth:`Tables.dump`.
+
+        :param file: The path of the file to write (a zip file, replaced if it exists),
+            or a ``zarr`` store (e.g. a ``zarr.storage.LocalStore``, for a directory)
+        :raises ValueError: if any metadata can't be saved (see :ref:`sec_usage_saving`)
+        """
+        self.tables.dump(file)
+
     def dump_tables(self):
         """
         Return a copy of the tables of this GIG, which (unlike ``gig.tables``) can be

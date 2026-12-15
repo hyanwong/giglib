@@ -10,3 +10,4 @@ tqdm
 msprime
 pandas
 sphinx-book-theme #Unpinned to allow easy updating.
+zarr>=3

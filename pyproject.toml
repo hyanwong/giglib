@@ -48,6 +48,12 @@ dynamic = [
     "version",
 ]
 
+[project.optional-dependencies]
+# Saving and loading GIGs (experimental)
+zarr = [
+    "zarr>=3",
+]
+
 [project.license]
 text = "MIT"
 
