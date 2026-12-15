@@ -1,0 +1,25 @@
+/* The banner at the top of each design note (added by _ext/design_banner.py), drawn like a
+   blueprint so that the notes are recognisable at a glance */
+.admonition.design-note {
+  border-color: #2f6db5;
+  background-color: #eef4fb;
+  background-image:
+    linear-gradient(rgba(47, 109, 181, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(47, 109, 181, 0.08) 1px, transparent 1px);
+  background-size: 12px 12px;
+}
+
+.admonition.design-note > .admonition-title {
+  background-color: rgba(47, 109, 181, 0.15);
+}
+
+.admonition.design-note > .admonition-title::after {
+  color: #2f6db5;
+}
+
+html[data-theme="dark"] .admonition.design-note {
+  background-color: #142338;
+  background-image:
+    linear-gradient(rgba(120, 170, 230, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 170, 230, 0.1) 1px, transparent 1px);
+}
