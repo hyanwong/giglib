@@ -1,0 +1,394 @@
+---
+jupytext:
+  text_representation:
+    extension: .md
+    format_name: myst
+    format_version: 0.12
+    jupytext_version: 1.9.1
+kernelspec:
+  display_name: Python 3
+  language: python
+  name: python3
+---
+
+(sec_design_simulators)=
+
+# Simulators
+
+**Status: Proposed.** How a forward simulator built on _giglib_ keeps track of the features of
+genomes that its processes need (e.g. microsatellites, transposable elements that can still
+transpose, centromeres), at what cost in time and memory, and how it saves a simulation to a file
+and resumes it, working out those features again from the ancestry rather than saving them.
+Discussion: {issue}`399`. Related: {ref}`sec_design_recombination_map_nodes` (recombination rates
+stored on nodes of the graph), and {ref}`sec_tools_simulation` (the simulators themselves).
+
+**This note builds on {ref}`sec_design_annotations`,** which sets out what annotations mean, how
+they are inherited, and when they can be reconstructed after simplification. This note is about
+the practical choices of a simulator: which features to keep track of as it runs, at what cost, and
+what to save. It uses the same terms: a *feature* (e.g. one microsatellite) is described by an
+annotation; an *anchor* is a genome on which a simulator writes facts directly, and a feature's
+*node of origin* the genome in which it arose (e.g. a repeat ancestor); *passing down* is carrying
+an annotation from parents to child through the iedges, and *tracing* is following a position back
+up; and a *record for each genome* is a full copy of an annotation on each current genome (a
+materialised annotation, or cache).
+
+## Summary
+
+- **Tracking features is the main constraint on a realistic simulation.** Features that are
+  numerous and scattered, with a process of their own that needs to know where each copy is in
+  every genome, take memory in proportion to features × genomes.
+- **Passing a record down at each birth is cheap in time,** if it is vectorised, but its memory
+  can be large; finding features only when they are needed, or adding them afterwards, saves the
+  memory where the model allows.
+- **A simulator's record of its features is a cache.** Whatever can be worked out from the
+  ancestry needn't be saved: when a saved simulation is loaded, it is worked out again, by
+  helpers that are tested against the simulator's own record.
+- **Only what can't be worked out is saved**, in metadata under a key of the simulator's own:
+  the annotations on the anchors, the model's parameters, state held only by the simulator, and
+  optionally the state of the random number generator.
+
+## Tracking features
+
+Most of a genome needs no special treatment: it is inherited through iedges. The features that
+do need it fall into a few kinds, each with its own options:
+
+| Kind of feature | Examples | How it can be handled |
+|---|---|---|
+| Numerous, scattered and atomic | Microsatellites, if their changes in length affect nothing else | Not tracked while running: added afterwards, in one pass down the final graph |
+| Numerous and scattered, but not atomic | Microsatellites whose length matters | A record for each genome (as `Loci`), or each one found when it is needed (below) |
+| Numerous, but mostly inactive | Transposable elements | Only the copies that can still transpose: a record for each genome, or passed down from their nodes of origin every generation |
+| Few, and localised | Centromeres, rDNA arrays, large satellite arrays | A record for each genome, which is cheap; their rates come from map nodes (e.g. on the centromere's repeat ancestor) |
+
+Apart from the approximation for copies noted below, the options for each kind give the same
+result, so the choice between them is one of memory against time. A record for each genome of
+25,000 microsatellites takes about 8 GB for 10,000 diploids
+({ref}`below <sec_design_simulators_memory>`), so at that scale microsatellites can be added
+afterwards, if they are atomic, or found on demand (below).
+
+### A record for each genome
+
+Keeping a record of an annotation on each genome is not an obligation, but a choice made for each
+kind of annotation by each simulator. **Only the current genomes need a copy,** besides the
+anchors: in a forward simulation, a genome's copy can be dropped as soon as it can no longer be a
+parent (e.g. once the next generation is born), whether or not simplification keeps its node, as
+tracing starts from the anchors and recorded changes, not from ancestors' copies. So with
+non-overlapping generations, a simulator holds copies for at most the parents and the children
+being born.
+
+**Passing a record down is cheap in time.** It doesn't need {meth}`~giglib.Tables.find_homology`,
+or any tracing: the child's annotation is made from its parents' through the iedges that the
+simulator has just made for it. For each iedge, the parent's intervals within it are found by
+bisection, taken as a slice, shifted into the child's coordinates (and reversed through an
+inversion), and the slices joined, with adjacent intervals of the same value merged. That is a few
+numpy operations per iedge, plus a copy of the child's intervals, much as the microsatellite
+simulator's `Loci` already does at every birth (by joining slices of the parents' arrays at the
+crossover). With 25,000 microsatellites on a 50 Mb chromosome, that copy takes tens of µs, against
+about 1 ms to place a crossover. So the cost is small, provided that:
+
+- **Carrying is vectorised:** a slice per iedge, never a Python loop over intervals.
+- **Rules look annotations up directly,** e.g. whether a proposed break is in an excluded region,
+  by bisection, rather than building a list of excluded intervals for every crossover (or the list
+  is built once per genome, and reused for all its meioses).
+- **Tracing stays out of the simulation loop.** It costs about as much as finding homology, or
+  more, so is for genomes that aren't current, and for tests. The exception is tracing once for
+  each rare event, rather than for every feature at every birth (see
+  {ref}`sec_design_simulators_on_demand`).
+
+(sec_design_simulators_memory)=
+
+### Memory
+
+At 10,000 diploids, two generations are 40,000 haploid genomes. With 25,000 microsatellites on a
+50 Mb chromosome, that is a billion microsatellites in all. `Loci` is compact, as every genome has
+the same loci in the same order: two `int32` values per microsatellite, about 8 GB. A general
+annotation can't share a layout between genomes, as copies and deletions make them differ: stored
+as alternating runs of repeat and background, it takes about 16 GB with two `int32` values per run
+(e.g. storing only where the value changes, as each run ends where the next starts), or 48 GB with
+three `int64` values per run. These are rough estimates, not measurements: extra kinds,
+orientations, metadata and indexes add more. Sparse kinds, such as a centromere or a recombination
+map, cost little.
+
+Dense annotations needn't be copied in full at every birth. A later optimisation could share
+unchanged blocks of intervals between parents and children, with recombination and rearrangements
+splicing or reversing blocks, and changes making only the blocks they affect; totals of lengths and
+rates over blocks could then also support sampling. Keeping blocks balanced, fragmentation,
+bookkeeping and Python's overheads make this a substantial piece of work, so it should be
+benchmarked before it is adopted, and efficient structures such as `Loci` kept while alternatives
+are investigated, rather than assuming that a general annotation must replace them straight away.
+
+### Looking up one place, or choosing among all features
+
+Checking whether a crossover can happen asks about one proposed place. A model of mutations on
+particular features (e.g. microsatellites) instead asks which of all the eligible features should
+mutate. These are different computations:
+
+```{code-cell}
+:tags: [hide-input]
+
+# Illustrative feature tracks, not a sampled genome.
+import matplotlib.pyplot as plt
+
+from giglib.tools import viz
+
+features = {"repeat arrays": ([12, 37, 62, 86], [18, 45, 66, 94])}
+fig, axes = plt.subplots(2, 1, figsize=(8, 3.6))
+for ax in axes:
+    viz.plot_genome(100, features, ax=ax, colours={"repeat arrays": "goldenrod"}, legend=False)
+axes[0].set_title("Looking up one place: what is at a proposed position?")
+axes[0].axvline(40, color="tab:red", linestyle=":", linewidth=2)
+axes[1].set_title("Choosing among all features: which should mutate?")
+for p in [15, 41, 64, 90]:
+    axes[1].axvline(p, color="tab:green", linestyle=":", linewidth=1.5)
+fig.tight_layout();
+```
+
+If feature $i$ mutates at rate $\mu_i$, the total rate is $M=\sum_i\mu_i$, and when a mutation
+happens, it is on feature $i$ with probability $\mu_i/M$. Looking up one place at a time doesn't
+choose from this distribution efficiently. A list of the features with the running total of their
+rates, a shared index, or rejection sampling can.
+
+In rejection sampling, positions are proposed uniformly at random, and rejected unless they are in
+an eligible feature. If a fraction $f$ of positions is eligible, it takes $1/f$ proposals on average
+to accept one. This chooses features in proportion to their lengths, not equally, so for a feature
+of length $l_i$ and rate $\mu_i$, accepting with a probability proportional to $\mu_i/l_i$ corrects
+this (up to a suitable bound). The overall rate of events must also be right (e.g. by thinning a
+Poisson process of proposals made at a higher rate). This may be worthwhile when events are rare
+compared with births, but is expensive if eligible features are sparse or tracing goes far back.
+Choosing the events first, and then finding each chosen feature by tracing, is another way
+(below).
+
+(sec_design_simulators_on_demand)=
+
+### Finding a feature on demand
+
+**Status: Investigated** ({issue}`399`): a prototype, not part of _giglib_.
+
+Mutations of features are rare compared with the features: with a slippage rate of $10^{-4}$ per
+microsatellite, a generation of 20,000 genomes with 25,000 microsatellites each has about 50,000
+events among 500 million microsatellites. So instead of keeping every feature of every genome, a
+simulator could choose the events first, and then find only the features that mutate:
+
+1. **Choose the events:** draw their number, e.g. from a Poisson distribution with mean (genomes ×
+   features × the highest rate), and for each, a genome and a feature (e.g. "the 7,301st
+   microsatellite of the anchor").
+2. **Find the feature in that genome,** by searching from a guess
+   ({meth}`~giglib.Tables.find_homology_block`, {ref}`sec_design_finding_homology_uses`): an anchor whose features are known (e.g. the
+   grand MRCA of identical founders) plays the part of `u`, the start of the feature in it is the
+   position in `u`, and the genome is `v`. A guess at the same position of `v` is traced up and
+   corrected until it is homologous. The feature's extent is then found by tracing: a position is
+   in it if its lineage ends in the feature's node of origin (its interval of the grand MRCA, or
+   its repeat ancestor).
+3. **Accept or reject the event:** a feature deleted in that lineage isn't found, and rates that
+   depend on its size (e.g. its number of units) are applied by accepting with probability (rate /
+   highest rate).
+
+A check on the forward microsatellite simulator found the same start and number of units as `Loci`
+for all of 2,000 random (genome, microsatellite) pairs, in each of three cases: from identical
+founders (10 kb, 10 diploids, 20 generations), with and without full simplification every 5
+generations (170 and 411 µs per query), and from msprime founders (5 Mb, 50 diploids, 2,500
+microsatellites, 5 generations; 490 µs per query). So 50,000 events would take 10 to 25 s per
+generation in Python, or less with the queries ordered by genome and position, so that they share
+more of their traces. It needs:
+
+- **An anchor that simplification keeps,** with every feature: only one set of features, not one
+  for each founder, as the anchor needn't be an ancestor of the genome, only share ancestry with
+  it.
+- **An approximation for copies:** the guess finds one copy of a feature, so the copies of a
+  duplicated feature share one feature's rate. That is acceptable for microsatellites, which are
+  rarely copied, but not for transposable elements.
+
+**Compared with passing down.** Passing every feature down from its node of origin each
+generation costs at least (nodes in the graph) × (features), and keeping its result between
+generations gives a record for each genome back. Finding features on demand traces only for each
+event, so is cheaper when events are rare compared with features: the exception to tracing staying
+out of the simulation loop (above). Passing down is better when the features are few and all are
+needed, e.g. the copies of a transposable element that can still transpose, where it can stop
+wherever that ability is lost.
+
+**Assessment.** This replaces memory that grows with genomes × features by time that grows with the
+number of events. But it is more machinery than a record for each genome, and slower, for a saving
+that only matters at large scales, and microsatellites that are atomic can be added afterwards
+more simply. So `Loci` is kept for now.
+
+### Microsatellites and transposable elements
+
+**Crossovers can reasonably be allowed in microsatellites** (the forward microsatellite simulator
+allows them, {issue}`399`): there is no need to exclude them just because they are repeats. A
+crossover between alleles of different lengths can change the number of repeats in the child,
+depending on how chains of homology are made through the array (see
+{ref}`sec_design_recombination_stabbing`). But this is not replication slippage, the main way in which
+microsatellites change length, and doesn't reproduce how often slippage happens or how that depends
+on length. **So slippage also needs a mutation process of its own,** which expands and contracts
+arrays at their own rates, and so an annotation that says which material is a microsatellite
+locus, and its unit length, so that the process can choose loci in proportion to their rates (e.g.
+with a list of loci, or another index for sampling, especially for rates that depend on length).
+Neutral mutations of the sequence can be added afterwards, but if interruptions of repeats affect
+how the ancestry is generated, they must be modelled during the simulation (as mutations of the
+sequence, or a recorded approximation to their effects).
+
+**`Loci` could be replaced by annotations.** The microsatellites and centromere of the
+{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are simulator
+state (`Loci`), kept alongside the GIG, so continuing a simulation from a GIG with
+{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
+needs a separate `loci` argument. As annotations, they could give copy number, and could be worked
+out again from the GIG alone when resuming ({ref}`below <sec_design_simulators_resuming>`).
+
+**To place new insertions of transposable elements efficiently,** a simulator could keep an index
+of only the copies that may be active, and reconstruct inactive fragments and family ancestry
+afterwards. If inactive copies can become active again, or matter for NAHR or selection, the model
+must still be able to get at the information it needs.
+
+### Recombination
+
+Where crossovers can happen, and at what rates, is discussed in its own note,
+{ref}`sec_design_recombination`, as it depends on the details of homology. Its rates are an
+annotation found by tracing ({ref}`map nodes <sec_design_recombination_map_nodes>`), and
+crossovers are placed by rejection sampling, which suits them better than it suits choosing among
+features: every break has a rate, so proposals are rarely rejected, except near strong hotspots.
+
+(sec_design_simulators_resuming)=
+
+## Saving and resuming a simulation
+
+Resuming a simulation is a different requirement from recovering its history:
+
+| Goal | What is needed |
+|---|---|
+| Resume, with the same biological model | The current genomes, and all the state needed for future events, with the model and its parameters |
+| Recover past annotations | Enough of the primary record, for the past genomes kept |
+| Resume exactly, or replay | Also the state of the random number generator, the order of operations, the software version, and anything else relevant |
+
+**A GIG saved by a simulator should be enough to resume it.** There is no need to keep the whole
+history of every value just to resume, and conversely, keeping the current genomes' values doesn't
+make past ones recoverable. The simulators can't resume from a GIG alone yet: e.g.
+`DTWF_microsatellite_sim.run_from_graph()` needs the founders' loci to be given separately, as a
+GIG doesn't record them. This section proposes how they could.
+
+### What is saved, and what is worked out again
+
+**Worked out again, not saved:** each current genome's features, e.g. where each microsatellite
+is and how many units it has. These are reconstructable annotations (kinds A and B in
+{ref}`sec_design_annotations`): they follow from the ancestry, given the annotations on the
+anchors. A copy of them in the output would only be a cache of what the GIG already gives: it would
+take space in proportion to features × genomes, and could disagree with the graph.
+
+**Saved, as they can't be worked out from the graph:**
+
+- **The annotations on the anchors,** e.g. the microsatellites in the coordinates of the grand
+  MRCA. A repeat ancestor made when converting a tree sequence already records which
+  microsatellite it is, in its node metadata.
+- **The model's parameters,** and the current generation.
+- **State held only by the simulator** (kind D in {ref}`sec_design_annotations`), e.g. values
+  attached to individuals that have no history. This is the only record of it, so it must be
+  saved, e.g. in the metadata of the current genomes' nodes (which simplification keeps, as they
+  are samples).
+- **Changes that the arrangement of a genome can't show** (recorded changes, kind C in
+  {ref}`sec_design_annotations`), e.g. a copy of a transposable element inactivated by a
+  mutation, rather than by being broken up (which its arrangement shows, kind B). These must be
+  recorded at nodes that simplification keeps, or moved down, as that note discusses.
+- **For resuming exactly,** the state of the random number generator. A NumPy generator's state
+  is a dict, so it can be saved as JSON.
+
+Values for the simulation as a whole go in the top-level metadata ({attr}`~giglib.Tables.metadata`,
+as _tskit_'s top-level metadata, {issue}`375`) under a key of the simulator's own, which is kept
+when the tables are copied, simplified and saved, so must be JSON (see
+{ref}`sec_design_file_format`). Recombination rates are already stored on map nodes, so they need
+nothing extra.
+
+### Working out the features again
+
+There are two ways, which give the same result:
+
+1. **Passing down, from the oldest nodes to the youngest.** Each node's features are worked out
+   from its parents' features, carried through its iedges: the helper for carrying an annotation
+   through an iedge proposed in {ref}`sec_design_annotations`. This is what the simulator does for
+   each child as it runs (in `DTWF_microsatellite_sim._child_loci()`), so it should be the same
+   function: one implementation of the rule. It only uses the index of iedges by child, and costs
+   about what the simulator spent on its record while running. A node's record can be dropped once
+   all the nodes that inherit from it have been done.
+2. **Tracing, one feature in one genome at a time,** found on demand (above). This suits finding
+   a few features, not all of them, at 0.2 to 0.5 ms for each.
+
+So loading would use the first. For transposable elements, the same pass works, skipping copies
+that have lost the ability to transpose. Passing down only from each node of origin instead would
+visit only the nodes that carry such copies, but needs an index of iedges by parent on the tables
+({issue}`392`).
+
+## Lessons from SLiM
+
+[SLiM](https://github.com/MesserLab/SLiM), the forward simulator that records tree sequences, has
+solved many of the practical problems of a simulator at scale, and several of its solutions carry
+over (others, about annotations themselves, are in {ref}`sec_design_annotations`):
+
+- **Unchanged blocks are shared, not copied.** SLiM divides each genome into blocks (*mutation
+  runs*), and a child that inherits a block unchanged shares it with its parent, rather than copying
+  it. Once shared, a block is never modified: a change makes a new block. SLiM even times different
+  numbers of blocks during a simulation, and uses the fastest. This is the sharing of blocks proposed
+  above ({ref}`sec_design_simulators_memory`), and shows it works. So the helpers should treat a
+  genome's annotation arrays as immutable once made, so that sharing can be added later without
+  changing how they are used.
+- **Choosing where a mutation goes is fast.** SLiM places mutations only in its genomic elements,
+  at their rates. It makes a lookup table (an *alias table*) over these intervals, weighted by rate
+  times length, once, then chooses an interval for each mutation in constant time, and a position
+  in it uniformly. This answers the question of choosing among all features (above), and is
+  probably better than rejection sampling where eligible features are sparse; the table must be
+  rebuilt (or updated) when the features change, so would be made once per genome, not per
+  mutation.
+- **A saved simulation can be resumed.** SLiM writes the simulation's state into a tree sequence's
+  metadata: the model, the time and the file version in the top-level metadata, under a `"SLiM"`
+  key (so that other programs' metadata can coexist, with the user's own under `"user_metadata"`);
+  each mutation's type, origin and effects in its row of the mutation table; and each individual's
+  pedigree, age, sex and the user's *tags* (values the user attaches to it) in its row of the
+  individual table. So state held by the simulator (kind D) is saved in the metadata of the
+  current individuals, as proposed above. One gap: the parameters of a mutation type aren't saved,
+  so a script that resumes must define them again.
+- **What every genome has is stored once.** When a mutation is fixed, SLiM removes it from every
+  genome and stores it once, as a *substitution*. An annotation that every current genome has could
+  be stored once in the same way, which may save much of the memory of annotations that are mostly
+  fixed.
+
+## Tests and benchmarks
+
+The helpers are worth having only if they are tested, as a simulation that resumes with wrong
+features is silently wrong:
+
+- **A round trip:** simulate, save to a file, load, work out the features again, and compare them
+  with the simulator's own record for every current genome. They must be identical.
+- **Resuming:** continuing from the loaded file gives the same result as continuing the
+  simulation in memory, with the same random number generator.
+- **After simplification,** both restricted and full, as these remove nodes between the
+  anchors and the current genomes.
+- **Sampling** in proportion to rates, against known distributions, including rates per locus and
+  per position.
+- **Peak memory and time per birth,** measured separately for passing annotations down, placing
+  mutations, placing crossovers, look-ups and simplification, varying genome length, density of
+  features, rates of events, depth of ancestry and fragmentation, compared with the existing `Loci`
+  simulator: replacing it should have a clear benefit, and no unexplained slowdown.
+
+The first three are the tests that {ref}`sec_design_performance` asks of any cache: a record kept
+between calls gives the same results as working it out again.
+
+## Open questions
+
+- **The anchors must survive simplification.** The grand MRCA is a root, so it is always kept.
+  Founders from a tree sequence are removed by full simplification, so the anchors would be the
+  repeat ancestors (also roots), or nodes that simplification is told to keep ({issue}`244`).
+- **Duplicated features.** A pass from the oldest nodes finds every copy, but stabbing finds one.
+  A record for each genome must say how copies are counted: `Loci` assumes one of each locus.
+- **What to call the simulator's key** in the top-level metadata, and how to version it, so that
+  a file saved by an older simulator is recognised (as SLiM does, under its `"SLiM"` key).
+- **When does rejection sampling stop being competitive,** as the density of features and the rate
+  of mutation increase? Is sharing blocks of annotations between genomes worth its extra complexity?
+
+## Steps
+
+1. The helper for carrying an annotation through iedges (step 1 of
+   {ref}`sec_design_annotations`), used by the simulator as it runs in place of `_child_loci()`,
+   and one that works out the features of given genomes by passing them down from the oldest
+   nodes.
+2. The microsatellite simulator saves the annotations on its anchors and its parameters in the
+   top-level metadata, and `run_from_graph()` works out the founders' loci when they aren't given.
+3. The tests above.
+4. Replace `Loci` with annotations once they are shown to be as fast and as compact, measured with
+   `evaluation/performance.py`.
+5. Later, transposable elements with an index of active copies, once there is a simulator of them.

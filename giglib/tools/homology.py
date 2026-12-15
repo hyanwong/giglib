@@ -218,7 +218,7 @@ def longest_paths(blocks, *, max_gap):
     ``u`` that it spans, from the start of its first block to the end of its last,
     including the gaps between blocks (which are limited in both genomes, but only
     measured in ``u``). So what lies in a gap doesn't matter, and a walk along a chain can
-    skip over it (see :ref:`sec_design_finding_homology`). Unlike :func:`chains`, which
+    skip over it (see :ref:`sec_design_recombination_stabbing`). Unlike :func:`chains`, which
     divides the blocks greedily into chains, every chain through a block counts, so the
     result for a block depends only on the blocks it can be linked to, directly or through
     others, not on which chains other blocks are put in (see

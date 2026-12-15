@@ -236,7 +236,7 @@ The extrapolation is only a rough guide: it fits a small range of sizes, and ass
 effects of population size and depth multiply. The genomes are short (10 kb) and have no
 structural variants, so each sampled crossover is allowed at its first proposal: with
 structural variants, or longer chains of homology to check, sampling costs more (see
-{ref}`sec_design_finding_homology`).
+{ref}`sec_design_recombination_stabbing`).
 
 (sec_design_storage_language)=
 

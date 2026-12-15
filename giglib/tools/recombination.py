@@ -11,7 +11,7 @@ own.
 - :func:`random_crossover`: choose one of the allowed places uniformly.
 - :func:`sample_crossover`: choose a crossover by proposing breaks and checking the
   homology near each, rather than finding all the homology (see
-  :ref:`sec_design_finding_homology`).
+  :ref:`sec_design_recombination_stabbing`).
 - :class:`RecombinationRates`: the rates of breaks, from recombination maps stored on *map
   nodes* and found by tracing (see :ref:`sec_design_recombination_map_nodes`), so that
   crossovers can be placed in proportion to them, rather than uniformly.
@@ -204,7 +204,7 @@ def sample_crossover(
     homology in mode ``"first_mrca"``, so if the region's allelic copy in ``v`` meets ``u``
     at a recent ancestor, an older (paralogous) copy isn't homologous to it, but the guess
     can still lead to that copy. This needs the guess to fall in a long enough older copy,
-    and didn't happen in simulations with many duplications (see :ref:`sec_design_finding_homology`).
+    and didn't happen in simulations with many duplications (see :ref:`sec_design_recombination_stabbing`).
 
     With ``rates``, breaks are chosen in proportion to their rates in ``u``, by *thinning*:
     each proposed break is also accepted only with probability ``r / r_max``, where ``r``

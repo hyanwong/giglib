@@ -2,8 +2,13 @@
 
 # Simulations
 
-The `giglib.tools.simulation` package has some simple simulators, which produce GIGs. They are used in the tests, and are a starting point for simulating
-structural variants (see {ref}`sec_usage_simulations`). Each simulator has a page of its own:
+```{eval-rst}
+.. py:module:: giglib.tools.simulation
+```
+
+The experimental `giglib.tools.simulation` package has some simple simulators that record their
+genealogies as GIGs. They are used in the tests, and are a starting point for simulating
+structural variants. Each simulator has a page of its own:
 
 - {ref}`sec_tools_simulation_no_recombination`: forward in time, with no recombination.
 - {ref}`sec_tools_simulation_one_break`: forward in time, with one crossover per meiosis,
@@ -21,9 +26,12 @@ structural variants (see {ref}`sec_usage_simulations`). Each simulator has a pag
 
 The rules a simulator uses (e.g. where crossovers can happen, between which copies of a
 duplicated region) are its own *policy*, built on the *mechanism* provided by _giglib_ (see
-the {ref}`homology design note <sec_design_homology>`). Each simulator's page says which rules it uses.
+the {ref}`homology design note <sec_design_homology>`). Each simulator's page says which rules
+it uses.
 
-Code shared by several simulators is described on this page, below.
+This page describes what the forward-time simulators have in common, and why some variation
+can be simulated backward in time instead. It then describes what limits a realistic
+simulation, and how to start one from a realistic population.
 
 ## Forward-time simulators
 
@@ -48,11 +56,77 @@ sequence therefore needs a finite time for it (e.g.
 population's real ancestry instead.
 
 ```{eval-rst}
-.. automodule:: giglib.tools.simulation
-
 .. automodule:: giglib.tools.simulation.dtwf
   :members:
 ```
+
+## Backward-time simulators
+
+Changes in the length of genomes, such as indels, don't affect where crossovers can happen (as
+long as homology is chained across small gaps, see the
+{ref}`homology design note <sec_design_homology>`), so the genealogy doesn't depend on them
+({issue}`93`). So a GIG with indels can be simulated much faster backward in time: simulate the
+genealogy, e.g. with msprime, add the indels as mutations, and convert the resulting tree
+sequence with the {ref}`indels tool <sec_tools_indels>`. This only gives changes that fit in a
+multiple sequence alignment (substitutions, insertions and deletions, including changes in the
+number of repeats at microsatellites). The
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_backward>` works this way,
+as does the {ref}`indels simulator <sec_tools_simulation_indels_backward>`, which can add small
+indels to its output.
+
+Other structural variants (e.g. inversions, duplications, copies of TEs) can also be laid on a
+backward genealogy, if crossovers never happen within or next to them, so that they don't affect
+the genealogy, as in [MSpangepop](https://github.com/inrae/MSpangepop) (see
+{ref}`sec_design_recombination_colinear`). Interactions between structural variants and
+recombination, such as unequal crossing-over, or the suppression of crossovers within heterozygous
+inversions, need the forward-time simulators.
+
+(sec_tools_simulation_realistic)=
+
+## Realistic simulations
+
+The simulators here are small, but are meant to lead to simulations of whole chromosomes in
+realistic populations. Two things matter most for that: which features of a genome need to be
+tracked as it runs, and where the simulation starts.
+
+(sec_tools_simulation_constraints)=
+
+### What limits a realistic simulation
+
+Most of a genome needs no special treatment: it is inherited through iedges, and simplification
+keeps the graph small. The real constraint is features that are both **numerous and scattered**,
+and that have **a process of their own which needs to know where each copy is**, in every genome.
+Microsatellites are the main example: tens of thousands per chromosome, each slipping at its own
+rate, which can depend on its number of units. Keeping track of every one in every genome, as the
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` does, takes memory
+in proportion to loci × genomes: about 8 GB for 10,000 diploids with 25,000 microsatellites on a
+50 Mb chromosome (see the {ref}`simulators design note <sec_design_simulators>`, which also
+describes how a simulation could be saved and resumed without saving them).
+
+Different kinds of feature can be handled in different ways:
+
+- **Numerous, scattered and atomic** features, such as microsatellites, can be added *after* the
+  forward simulation if tracking them takes too much memory, as long as their changes in length
+  don't affect recombination, selection or other mutations. Their positions needn't even be
+  chosen until then: place each one in the founders, and lay its changes on the final,
+  simplified graph, in a single pass down the genealogy from the founders. Genomes during the
+  simulation then lack the changes in length, but these can be converted into real insertions
+  and deletions at the end, giving the correct lengths. This is how the backward-time
+  simulators work (above), and how variation can be added after a forward simulation from
+  identical founders (below), but only while genomes are colinear: doing it after structural
+  variants in a forward simulation needs a tool that doesn't exist yet ({issue}`399`).
+- **Numerous but mostly inactive** features, such as transposable elements (Alu elements are
+  about 10% of the human genome, and LTR retrotransposons most of the maize genome), need little
+  tracking: inactive copies are just sequence in the graph. Only the few copies that can still
+  transpose need to be known, either by keeping a record of them in each genome, or by tracing
+  down from each one's origin every generation. Both give the same result, so the choice is
+  between memory and time.
+- **Few, localised** features, such as centromeres, rDNA arrays and large satellite arrays, can
+  be tracked explicitly, as there are only a few per genome, with their own recombination rates
+  given by {ref}`map nodes <sec_design_recombination_map_nodes>`. Their many identical repeat
+  units make homology costly to find, so keep their rate at zero where possible, and see the
+  {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` for advice on
+  choosing their repeat unit.
 
 (sec_tools_simulation_realistic_start)=
 
@@ -121,24 +195,3 @@ levels of variation. There are two ways to avoid it, and a third starting point 
    {ref}`single-origin simulator <sec_tools_simulation_single_origin>`, in which every position
    is homologous to every other: the hardest case for finding homology, and for placing
    crossovers allelically.
-
-## Backward-time simulators
-
-Changes in the length of genomes, such as indels, don't affect where crossovers can happen
-(as long as homology is chained across small gaps, see the {ref}`homology design note <sec_design_homology>`), so the
-genealogy doesn't depend on them ({issue}`93`). So a GIG with indels can be simulated much
-faster backward in time: simulate the genealogy, e.g. with msprime, add the indels as
-mutations, and convert the resulting tree sequence with the
-{ref}`indels tool <sec_tools_indels>`. This only gives changes that fit in a multiple
-sequence alignment (substitutions, insertions and deletions, including changes in the
-number of repeats at microsatellites). The
-{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_backward>` works this way,
-as does the {ref}`indels simulator <sec_tools_simulation_indels_backward>`, which can add small
-indels to its output.
-
-Other structural variants (e.g. inversions, duplications, copies of TEs) can also be laid on a
-backward genealogy, if crossovers never happen within or next to them, so that they don't affect
-the genealogy, as in [MSpangepop](https://github.com/inrae/MSpangepop) (see
-{ref}`sec_design_recombination_colinear`). Interactions between structural variants and
-recombination, such as unequal crossing-over, or the suppression of crossovers within heterozygous
-inversions, need the forward-time simulators.

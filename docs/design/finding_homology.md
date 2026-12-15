@@ -15,13 +15,12 @@ kernelspec:
 
 # Finding homology quickly
 
-**Status: Proposed**, except searching from a guess, blocks from the spans of lineages, and
-placing crossovers with them, which are **Implemented** ({meth}`~giglib.Tables.find_homology_block`
-and {meth}`~giglib.Tables.lineage`, after a prototype in {pr}`305`; and
-{func}`~giglib.tools.recombination.sample_crossover`, see
-{ref}`below <sec_design_finding_homology_crossovers>`). Ideas for finding what is homologous to a position or window of one genome
-without tracing the whole of another, gathered here so that they can be compared, by experiment, at
-chromosome scale. Related: {issue}`102` (placing crossovers by sampling), {issue}`140` (the
+**Status: Proposed**, except searching from a guess and blocks from the spans of lineages, which
+are **Implemented** ({meth}`~giglib.Tables.find_homology_block` and {meth}`~giglib.Tables.lineage`,
+after a prototype in {pr}`305`). Ideas for finding what is homologous to a position or window of one
+genome without tracing the whole of another, gathered here so that they can be compared, by
+experiment, at chromosome scale. How crossovers are placed with them is in the
+{ref}`recombination note <sec_design_recombination_stabbing>`. Related: {issue}`102` (placing crossovers by sampling), {issue}`140` (the
 homology index), {issue}`294` (realistic, chromosome-scale simulations),
 {ref}`sec_design_homology`, {ref}`sec_design_recombination_sampling`,
 {ref}`sec_design_homology_index`, {ref}`sec_design_performance`.
@@ -29,7 +28,8 @@ homology index), {issue}`294` (realistic, chromosome-scale simulations),
 ## Summary
 
 - **The question** is usually local: "what in `v` is homologous to position `x` (or a window around
-  it) of `u`?", e.g. to place a crossover. But {meth}`~giglib.Tables.find_homology` traces the
+  it) of `u`?", e.g. to test a proposed crossover, or to find where a feature of one genome is in
+  another (see {ref}`sec_design_finding_homology_uses`). But {meth}`~giglib.Tables.find_homology` traces the
   whole of `v`, as which of its positions are homologous to `x` isn't known in advance, so its cost
   grows with the length of `v` (and the depth of the graph), however small the question.
 - **Allelic homology is easy to see:** in a {func}`homology plot <giglib.tools.viz.plot_homology>`
@@ -53,6 +53,24 @@ homology index), {issue}`294` (realistic, chromosome-scale simulations),
 | Caching traced lineages (below) | yes | yes | none: built where queries are made | a homologue near the guess |
 | Landmarks (see {ref}`sec_design_homology_index_simulations`) | yes | yes | a few positions per genome, at birth | a window of `v`, then traced |
 | The homology index ({ref}`sec_design_homology_index`) | yes | yes | a map per genome, at birth | all homologues, by lookup |
+
+(sec_design_finding_homology_uses)=
+
+## Uses
+
+Searching from a guess is a general way to locate a position of one genome in another. So far it
+has two uses:
+
+- **Placing crossovers:** a proposed break of `u` is located in `v`, and the chain of homology
+  through it is walked, to test whether a crossover is allowed there
+  ({func}`~giglib.tools.recombination.sample_crossover`; see
+  {ref}`sec_design_recombination_stabbing`).
+- **Finding features on demand:** a feature's position in an anchor genome (e.g. a microsatellite
+  in a founder) is located in another genome, using the position itself as the guess, and its
+  extent is then measured by tracing ({ref}`sec_design_simulators_on_demand`). This was checked
+  against a simulator's own record of its loci, but isn't part of _giglib_.
+
+(sec_design_finding_homology_search)=
 
 ## Searching from a guess, in both genomes
 
@@ -161,7 +179,8 @@ guess, so it usually takes one step. So whether a long enough chain of blocks ru
 (see {ref}`sec_design_recombination_sampling`) can be found by walking along the chain from the
 block containing the break, in both directions, until `L` positions are covered or a gap of more
 than `g` is reached. This takes one search per block within `L` of the break (a few, if blocks are
-a few kb), and is local in both genomes.
+a few kb), and is local in both genomes. How the walk handles gaps, repeats and inversions is
+described with {ref}`placing crossovers <sec_design_recombination_stabbing>`.
 
 **Bisection, as a fall-back.** Along an allelic chain, homologous positions are in the same order
 in both genomes, so the sign of `a_x - a_y` says on which side of `y` the homologue is. Bisecting on
@@ -211,310 +230,17 @@ ancestor that they share.
   updated at birth (see {ref}`sec_design_homology_index_simulations`), give a window of `v` with
   no search. They belong to a simulator or a tool, not to the GIG, which stays reference-free.
 
-## What changes
+## What a search finds
 
 Searching from a guess finds *a* homologue along the chain that the guess starts on, not
 necessarily the *closest* one, which can be elsewhere (e.g. a recent copy of the region, in `v`).
-So it is a different rule from the one used to place crossovers
-({ref}`sec_design_recombination_sampling`), under which whether a crossover is allowed depends
-only on the closest homologues. The choices are:
+So, for each use:
 
-1. **Accept a rule that follows the chain,** arguably closer to allelic homology, and measure how
-   often it differs from the closest-homologue rule.
-2. **Use the search only to propose,** and keep the exact test, tracing `v` widely only where the
-   proposal is uncertain.
-
-(sec_design_finding_homology_crossovers)=
-
-## Placing crossovers by stabbing, as implemented
-
-{func}`~giglib.tools.recombination.sample_crossover` ({pr}`314`) places a crossover between genomes
-`u` and `v` by the rules of {func}`~giglib.tools.recombination.allowed_crossovers` (in a long
-enough colinear chain of homology, in the same orientation, outside excluded regions), checking
-only the homology near a proposed break, rather than listing every allowed crossover.
-
-**Where the homology to chain comes from.** The chains can be built from homology found in four
-ways, from the most global to the most local:
-
-1. **All the homology** (`mode="all"`, as a {func}`homology plot <giglib.tools.viz.plot_homology>`
-   draws by default), including the remote homology between paralogous copies. Not used, as the
-   chaining would then have to tell allelic chains from paralogous ones.
-2. **The homology through each lineage's first MRCA, over the whole of both genomes**
-   ({func}`~giglib.tools.recombination.allowed_crossovers`, with `find_homology` in its default
-   mode, `"first_mrca"`): chain all the blocks ({func}`~giglib.tools.homology.longest_paths`), list
-   every allowed break, and choose one uniformly. Its cost grows with the lengths of both genomes
-   (about 2.4 s per meiosis at 50 Mb). This is the fall-back of `sample_crossover`.
-3. **A window of `u`, against the whole of `v`** (`find_homology` with `u_left` and `u_right`,
-   {pr}`271`): local in `u` only, so its cost still grows with the length of `v`. Not used to place
-   crossovers.
-4. **Stabs in both genomes** (`sample_crossover`, below): each stab is a search from a guess, as
-   above, so the cost is local in both genomes (about 1 ms per meiosis at 50 Mb, whatever the
-   genomes' lengths).
-
-**The algorithm:**
-
-1. **Propose** a break `b` of `u` (between its positions `b - 1` and `b`) uniformly, and reject it
-   straight away, before any tracing, if either position is excluded (e.g. in a microsatellite or
-   a centromere).
-2. **Stab** it: {meth}`~giglib.Tables.find_homology_block` finds the block of homology containing
-   `b`, searching from a guess in `v` in proportion to the genomes' lengths (as described above).
-   Reject the break if no block is found, if the block is reversed, if `b - 1` isn't in the same
-   block (or in a block just before it with the same map), or if the break in `v` is excluded.
-3. **Walk along the chain** from that block, in both directions, usually one stab per block. The
-   next block must be colinear with the last: the same orientation, after it in both genomes, with
-   gaps of at most `max_gap` in each. What lies in a gap doesn't matter, as a chain's length is the
-   stretch of `u` it spans (from the start of its first block to the end of its last, including
-   the gaps), so the walk first stabs at the far end of the largest gap allowed, `max_gap` past the
-   end of the last block, with its offset as the guess. That finds the next block if it is longer
-   than `max_gap` (as most are), and skips anything shorter in between, such as a microsatellite
-   whose length differs, in one stab. Otherwise, the gap is searched from its start, skipping
-   blocks that aren't colinear (e.g. a paralogous repeat unit, where `u` has more units of a
-   microsatellite than `v`). As more than one block can come next, and the first found may lead
-   nowhere when another leads further, this is a depth-first search, following each block at most
-   once (how far a block reaches doesn't depend on how it was reached); it only backtracks at dead
-   ends, so usually costs the same as a single walk. Accept the break once the chain spans
-   `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
-   `u` only (the genome whose break is proposed), so a chain can span a slightly different length
-   of `v`, and swapping the genomes can change which breaks are allowed, so which is `u` is a
-   choice for the caller.
-4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
-   crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
-   when most of `u` is excluded).
-
-For example, here genomes `u` and `v` differ by a deletion of 3 positions (at 30 in `v`), an
-extra repeat unit of 4 positions in `v` (a copy of the unit before it, at 60), and an inversion
-(from 85 in `u`). This homology plot shows the stabs made by `sample_crossover` for a break at 45,
-with `max_gap` of 6 and `min_chain_length` of 70: each is a point at the position of `u` stabbed
-and the guess in `v` (a cross if the block found is reversed, so can't continue the chain), and the
-blocks found are shaded:
-
-1. The stab at the break, from the guess in proportion to the genomes' lengths, finds the block
-   containing it, from 33 to 64 of `u`.
-2. Walking right, the stab `max_gap` past the block's end, guessing the same offset, finds the
-   next block, skipping the extra repeat unit (the short line above the diagonal) in one stab. The
-   guess is corrected by the unit's length.
-3. The next stab finds only the inversion, which can't continue the chain, and so does
-4. the search of the gap from its start, so the chain ends on the right, at 85.
-5. Backtracking, the search of the first block's gap finds the second block again, which has
-   already been followed (a cheap stab, as it reuses the lineages traced before).
-6. Walking left, one stab past the deletion finds the block from 0 to 30, so the chain spans 0 to
-   85 of `u` (the arrow): at least `min_chain_length`, so a crossover is allowed at the break.
-
-```{code-cell}
-:tags: [hide-input]
-
-from giglib.tools import recombination
-
-tables = gigl.Tables()
-A = tables.nodes.add_row(1)
-u = tables.nodes.add_row(0)
-v = tables.nodes.add_row(0)
-tables.iedges.add_row(u, A, child_right=120)
-# v differs from A (and u) by a deletion of A's 30-33, an extra copy of A's 60-64 after it, and an
-# inversion of A's 85-100, as (child_left, child_right, parent_left, parent_right)
-for child_left, child_right, parent_left, parent_right in [
-    (0, 30, 0, 30), (30, 61, 33, 64), (61, 65, 60, 64), (65, 86, 64, 85), (86, 101, 100, 85), (101, 121, 100, 120)
-]:
-    tables.iedges.add_row(
-        v, A, child_left=child_left, child_right=child_right, parent_left=parent_left, parent_right=parent_right
-    )
-tables.sort()
-tables.validate()
-
-
-class RecordStabs:
-    # The tables, recording each stab (each call of find_homology_block) and the block it finds
-    def __init__(self, tables):
-        self.tables, self.stabs = tables, []
-
-    def find_homology_block(self, u, v, position, **kwargs):
-        block = self.tables.find_homology_block(u, v, position, **kwargs)
-        self.stabs.append((position, kwargs["guess"], block))
-        return block
-
-
-class ProposeBreak:
-    # A stand-in for a random number generator, always proposing the same break
-    def __init__(self, at):
-        self.at = at
-
-    def integers(self, low, high):
-        return self.at
-
-
-recorded = RecordStabs(tables)
-crossover = recombination.sample_crossover(
-    recorded, u, v, ProposeBreak(45), u_length=120, v_length=121, min_chain_length=70, max_gap=6
-)
-print("Breaks in u and v:", crossover)
-# (the stabs described in the text, so that the build fails if they change)
-assert [x for x, _, _ in recorded.stabs] == [45, 70, 91, 85, 64, 26]
-assert crossover == (45, 42)
-
-fig, ax = plt.subplots(figsize=(6.5, 6.5))
-viz.plot_homology(tables.copy().graph(), u, v, mode="first_mrca", ax=ax, cmap="Greys", linewidth=1.5)
-ax.figure.axes[-1].remove()  # (no colour bar: all the homology is through A)
-ax.axvline(45, color="tab:red", linestyle=":", linewidth=1)
-ax.annotate("break", (45, 121), color="tab:red", ha="center", va="bottom")
-shaded = set()
-for i, (x, guess, block) in enumerate(recorded.stabs, start=1):
-    usable = block is not None and not block.is_reversed
-    if usable and block not in shaded:
-        shaded.add(block)
-        ax.plot([block.u.left, block.u.right], [block.v.left, block.v.right], color="tab:orange", linewidth=6, alpha=0.5)
-    ax.plot(x, guess, "o" if usable else "x", color="tab:blue", markersize=6)
-    ax.annotate(str(i), (x, guess), xytext=(-10, 4), textcoords="offset points", color="tab:blue")
-ax.annotate("", (0, -6), (85, -6), arrowprops=dict(arrowstyle="<->", color="tab:orange"))
-ax.annotate("the chain", (42, -6), xytext=(0, 3), textcoords="offset points", color="tab:orange", ha="center")
-ax.set_xlim(0, 120)
-ax.set_ylim(-10, 121)
-ax.set_xlabel("position in u")
-ax.set_ylabel("position in v")
-plt.show()
-```
-
-**Breaks in repeats that aren't excluded.** Excluded regions are rejected before any tracing, but
-a break can fall in a repeat that the caller hasn't excluded:
-
-- **In a microsatellite,** whose repeat units are homologous to each other as far as the GIG records
-  them as copies: units gained by expansion are copies of a unit, and
-  {func}`giglib.tools.indels.from_tree_sequence` makes all the units of a microsatellite copies of
-  one unit of a repeat ancestor, but the units of founders with no such history (e.g. those of
-  `run()` in the microsatellite simulator) are distinct positions, so a stab among them behaves as
-  in any other sequence. Where units are copies, the stab finds whichever unit the search reaches
-  from the guess: the allelic one, or one shifted by a whole number of units. As for any break, it
-  is accepted if a chain of colinear blocks through that block, with gaps of at most `max_gap` in
-  each genome, spans `min_chain_length` positions of `u`: e.g. through the flanks either side (as
-  when the walk skips microsatellites), if the shifted block is within `max_gap` of each flank in
-  both genomes, or within the array alone, if it is long enough. With a shifted
-  unit, the break in `v` is shifted by whole units too, and the child's array has a different
-  number of units from either parent's: an *unequal crossover*. The GIG records this correctly,
-  and it is a real mechanism (the centromere of the microsatellite simulator stands in for it on
-  purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
-  of their mutation model. A simulator that keeps its own record of each microsatellite's units
-  (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
-  update it: that simulator maps each parent's loci into the child, joining the two pieces of a
-  locus that a crossover cuts. If no such chain is long enough,
-  the break is rejected.
-- **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
-  goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes
-  up from the allelic site, so mapping back down the guess's path soon leaves an iedge, and the
-  search steps outwards a span at a time. Either it gives up (after `max_steps`), and the break is
-  rejected, or it finds `v`'s copy of the source element, which is ectopic (see below). Rejecting
-  the break is right, as `v` has nothing allelic there. If the element (with any colinear blocks
-  next to it) is shorter than `min_chain_length`, listing wouldn't allow a break there either, so
-  a search that gives up doesn't bias where crossovers go. But if it is longer, listing allows an
-  ectopic crossover there, which a search that gives up misses, so sampling favours other breaks:
-  the bias described below.
-
-**Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
-{ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
-can find a homologue in another copy, elsewhere in `v`; but the sequence either side of a copy
-elsewhere is unrelated, so its colinear chain is only about as long as the element, and with
-`min_chain_length` much longer than an element, the break is rejected. Long segmental duplications
-pass this test, as they do when listing (both are long colinear chains): telling them apart needs
-other information (see {ref}`sec_design_homology`).
-
-**Choosing `min_chain_length`.** So it should be longer than the longest stretch of paralogous
-sequence in the genome, not just than the homology a crossover needs (a few hundred positions to
-about 1 kb). That is the longest run of adjacent copies, in the same order, rather than the longest
-single copy, as the walk joins colinear blocks within `max_gap` of each other: two adjacent 10 kb
-copies of a TE (e.g. a tandem pair, or one nested in another) form a 20 kb chain with two adjacent
-copies elsewhere. In genomes full of LTR retrotransposons, such as maize, single copies are up to
-about 10 to 20 kb long, so `min_chain_length` would be about 20 kb or more (more where copies are
-often adjacent), rather than the 1 kb used so far. (A rule needing
-colinear, allelic sequence on both sides of a break, rather than a total length, would express this
-more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
-more: the walk takes about one stab per block, and blocks end wherever the coordinates of `u` and
-`v` shift (e.g. at a microsatellite that differs) or a lineage's iedge ends (at a recombination
-breakpoint), so it grows in proportion to `min_chain_length`. Measured at 10 Mb (10 diploids from
-msprime, a microsatellite every 2 kb, `evaluation/chain_length.py`), the blocks walked are about
-1 kb long, about 60% of them continuing with the same offset (ending at a recombination breakpoint
-rather than a shift), and a crossover takes:
-
-| `min_chain_length` | Stabs | Time |
-|---|---|---|
-| 1 kb | 1.3 | 0.24 ms |
-| 10 kb | 8.2 | 0.54 ms |
-| 20 kb | 16.5 | 0.96 ms |
-| 100 kb | 85 | 4.3 ms |
-
-Before chains were measured by their span, and the walk stabbed at the far end of a gap first
-({pr}`350`), it took twice as many stabs (33 at 20 kb, 180 at 100 kb), about half of them to step
-past paralogous repeat units one at a time, and 2.5 times as long.
-
-with almost every proposed break accepted (1.02 proposals per crossover). Before {pr}`324`, the walk
-ended at the first block that wasn't colinear, usually a paralogous repeat unit within a
-microsatellite, so long chains were rarely found: 20 kb took 3.4 proposals per crossover, and 100 kb
-took 47, falling back to listing in 31% of crossovers (0.4 s each). A longer chain still rejects
-more breaks where chains are broken by large insertions (e.g. TEs present in only one genome),
-which means more proposals, and more often the fall-back.
-
-**Differences from listing every allowed crossover:**
-
-- **Which homologue:** the stab finds *a* homologue along the chain the guess starts on, not
-  necessarily the one `allowed_crossovers` would use (it finds homology in mode `"first_mrca"`): if
-  the guess falls in an older, paralogous copy of a region, while the allelic copy meets `u` more
-  recently, a crossover can be placed in the older copy, which listing wouldn't allow (an example
-  is a test of {func}`~giglib.tools.recombination.sample_crossover`). This didn't happen in 1,600
-  sampled crossovers, in simulations with many duplications.
-- **Overlapping blocks** in `v` (e.g. at copy-number variants) aren't followed by the search,
-  rather than being trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
-  as greedy chains could ({issue}`313`).
-- **Several offsets** at one break (a region with several copies in `v`) give the one found from the
-  guess, rather than any of them.
-
-**When a search fails, and the limits used.** Two limits are not principled: a search from a guess
-gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
-rejections. In the measurements so far, a search from the proportional guess takes 1.05 to 1.2
-steps on average, and at most 3 (in 3,000 searches, at 1, 5 and 50 Mb), so the first limit is
-almost never reached; it was only reached from guesses 10 kb away, where stepping outwards a span
-at a time is slow. But a failed search isn't neutral: a break whose search *gives up* is rejected as
-if no crossover were allowed there, which would bias crossovers away from places where searching is
-hard (e.g. next to large indels or rearrangements), and the fall-back only follows 100 rejections in
-a row, so doesn't correct it. Two things to do:
-
-1. **A principled stopping rule,** rather than a count: stop stepping when a step doesn't bring the
-   guess closer (or repeats one), and then fall back to a search that can't fail, such as bisection
-   between the last two guesses (as above), or the exact search without a guess (which traces all
-   of `v`, but only for the rare breaks that need it). A failed search would then mean "no
-   homologue", not "ran out of tries".
-2. **A test of the distribution,** not just that each crossover is allowed: compare the breaks
-   chosen with the uniform distribution over the breaks `allowed_crossovers` allows (e.g. a
-   chi-squared test), in simulations with indels and duplications, and count how often stabbing
-   fails because a search gave up, which should be about never.
-
-**Cost** ({pr}`314`, {pr}`319`): about 1 ms per meiosis at 50 Mb, whatever the population size,
-against about 2.4 s when listing; a stab costs about 0.1 ms, so with `min_chain_length` of 1,000
-a break takes about 1.4 stabs (see above for longer chains).
-
-**Faster still,** roughly in order of payoff:
-
-- **Reuse lineages within a meiosis** (done, {pr}`332`): the stabs of a walk trace lineages near
-  each other, which share most of their steps. Each step of a lineage records the span over which
-  every iedge below it is shared, so the steps of the last lineage whose spans contain a new
-  position are still valid, and only the rest is traced (the `cache` of
-  {meth}`~giglib.Tables.find_homology_block`, one per crossover in the sampler). At 10 Mb (20
-  diploids, 50 generations forward from msprime founders, then simplified), a crossover took 0.37
-  rather than 0.76 ms for chains of 20 kb, and 1.78 rather than 4.70 ms for 100 kb. What remains
-  per stab grows with the length of the lineage (each reused step's position, and the lookup of
-  the nodes shared with the other lineage, are rebuilt): keeping those between stabs would make a
-  stab's cost depend only on the iedges that change.
-- **Better guesses:** the offset at a parent's previous crossover, or landmarks kept by the
-  simulator, would make the first guess exact more often (it already almost always is).
-- **A compiled lineage:** most of the remaining cost is a Python step per node.
-- **The homology index, or caching by span across meioses,** if lineages get deep (e.g. in long
-  simulations that aren't simplified often).
-- **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
-- **Cheaper long chains,** if `min_chain_length` is large: cross blocks with the same offset in one
-  step, by finding where the next shift or the end of a lineage's iedge is, rather than stabbing
-  each block (about 60% of blocks end at recombination breakpoints, not at shifts, so this would
-  take about 40% as many stabs; knowing that the offset continues needs the ancestry above the
-  breakpoint, so this needs something like the homology index); or stab only at the
-  ends of the chain (`min_chain_length / 2` either side of the break) and accept if both are
-  colinear with the break, with offsets differing by no more than the gaps allowed between them,
-  plus a few stabs in between to catch an inversion or a paralogous insertion. The second takes a
-  constant number of stabs, but can miss a short interruption between them.
+- **Crossovers:** it is a slightly different rule from listing every allowed crossover, which uses
+  the homology through each position's first MRCA. How the two differ, and how often, is in
+  {ref}`sec_design_recombination_stabbing`.
+- **Features:** it finds one copy of a feature, so a feature duplicated in a genome is found once
+  (see {ref}`sec_design_simulators_on_demand`).
 
 ## Experiments
 
@@ -522,14 +248,8 @@ a break takes about 1.4 stabs (see above for longer chains).
    block in 99.6 to 100% of searches, never a wrong one, in about 1.1 steps and 0.1 ms, at 1 to 50 Mb;
    lineages of about 6 nodes; blocks of about 2 kb.
 2. **Bisection:** not needed so far, as stepping rarely fails from the proportional guess.
-3. **Walking along the chain** (done, {pr}`314`): about 1 ms per meiosis; every sampled crossover
-   allowed by `allowed_crossovers` (1,600 crossovers).
-4. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
-   allowed breaks, and how often searches give up (see above).
-5. **The cost of a longer chain** (done, {pr}`324`, `evaluation/chain_length.py`): in proportion to
-   `min_chain_length`, about 0.85 stabs per kb since {pr}`350` (1.7 before; see above); about 60%
-   of the blocks walked end at recombination breakpoints, so crossing same-offset blocks in one
-   step would save most of the rest.
+
+The experiments on placing crossovers by stabbing are in {ref}`sec_design_recombination_stabbing`.
 
 **Simulations to test them on**, from what exists now to what would need building:
 
