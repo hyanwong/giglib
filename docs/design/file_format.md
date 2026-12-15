@@ -148,7 +148,8 @@ saves its tables should save early, to find out.
 These affect how the arrays are stored, but not what a file contains, so they can change
 without changing the format version:
 
-- a path is written as a **zip store**: a single file, convenient to share, but which can't be
+- a path is written as a **zip store**: a single file (with the extension `.gig` by convention,
+  rather than `.zip`, so that it is recognised as a GIG), convenient to share, but which can't be
   appended to. Any other Zarr store can be passed instead, e.g. a `zarr.storage.LocalStore`
   for a directory;
 - arrays are split into **chunks** of up to 2{sup}`20` values, compressed with zarr's default
