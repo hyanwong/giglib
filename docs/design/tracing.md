@@ -28,7 +28,7 @@ flags, and {ref}`validated rows <sec_validation_validated_rows>`),
   follows a single path. Each step finds the iedge above the current node that contains the
   position, and maps the position through it into the parent.
 - **A step needs the iedges above a node, in order.** The iedges table keeps an index of the rows
-  of each child (`IEdgeTable._id_range_for_child`), updated as each row is added, and within
+  of each child (`IEdgeTable._child_start` and `_child_end`), updated as each row is added, and within
   those rows the iedge containing a position is found by binary search of their `child_left`
   values.
 - **The index is only meaningful if each child's iedges are adjacent, and ordered**, which the
@@ -90,12 +90,13 @@ for i, ie in enumerate(tables.iedges):
     print(f"{i:>3}  {names[ie.child]:>5}  {names[ie.parent]:>6}  {ie.child_left:>10}  {ie.child_right:>11}")
 ```
 
-The index maps each child, and each of its chromosomes, to the range of its rows (from its first
-row to one past its last), so the rows above `C` are found without searching the table:
+The index gives the first row of each child and one past its last, so the rows above `C` are
+found without searching the table (the rows on one chromosome are then found within them, see
+{ref}`sec_design_indexes`):
 
 ```{code-cell}
-index = tables.iedges._id_range_for_child  # {child: {chromosome: [start, end]}}
-print({names[child]: ranges for child, ranges in index.items()})
+starts, ends = tables.iedges._child_start, tables.iedges._child_end  # arrays indexed by node ID
+print({names[u]: (int(starts[u]), int(ends[u])) for u in names if u < len(ends) and ends[u] > 0})
 ```
 
 To find the parent of `C` at position 45, a binary search of the `child_left` values of `C`'s rows
@@ -105,7 +106,7 @@ if not, the position is in a gap between iedges, and has no parent (e.g. new mat
 This is what {meth}`~giglib.tables.IEdgeTable.id_for_child_at` does:
 
 ```{code-cell}
-start, end = tables.iedges._id_range_for_child[C][0]
+start, end = tables.iedges._range_for_child(C, 0)  # C's rows on chromosome 0
 lefts = tables.iedges.child_left[start:end]
 row = start + np.searchsorted(lefts, 45, side="right") - 1  # binary search
 print("row", row, "contains 45:", tables.iedges.child_left[row] <= 45 < tables.iedges.child_right[row])
@@ -169,5 +170,3 @@ needed less often during a simulation (see {ref}`sec_design_indexes`).
   binary search. Should the combination include them, so that all tracing has the same
   requirements? (Every valid GIG has them, so this would only affect tables used before full
   validation.)
-- How the index itself could be simpler (flat arrays rather than nested dicts) is an open question
-  of {ref}`sec_design_indexes`.

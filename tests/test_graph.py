@@ -54,7 +54,12 @@ class TestConstructor:
         tables = gigl.Tables()
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         tables.nodes.add_row(1, flags=gigl.NODE_IS_SAMPLE)
-        tables.iedges.add_row(-1, 1, child_left=0, child_right=1, parent_left=1, parent_right=0)
+        # A negative child ID can't be indexed, so is refused when the row is added
+        with pytest.raises(ValueError, match="child IDs must be non-negative"):
+            tables.iedges.add_row(-1, 1, child_left=0, child_right=1, parent_left=1, parent_right=0)
+        assert len(tables.iedges) == 0
+        # A negative parent ID is found by validation
+        tables.iedges.add_row(0, -1, child_left=0, child_right=1, parent_left=1, parent_right=0)
         with pytest.raises(ValueError, match="negative"):
             tables.graph()
 
