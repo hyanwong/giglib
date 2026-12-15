@@ -677,6 +677,69 @@ bookkeeping and Python's overheads make this a substantial piece of work, so it 
 benchmarked before it is adopted, and efficient structures such as `Loci` kept while alternatives
 are investigated, rather than assuming that a general annotation must replace them straight away.
 
+(sec_design_annotations_on_demand)=
+
+### Finding a feature from the graph, on demand
+
+**Status: Investigated** ({issue}`399`, step 3): a prototype, not part of _giglib_.
+
+Mutations on features are rare compared with the features: with a slippage rate of $10^{-4}$ per
+microsatellite, a generation of 20,000 genomes with 25,000 microsatellites each has about 50,000
+events among 500 million microsatellites. So instead of keeping every feature of every genome (as
+`Loci` does), the simulator could choose the events first, then find only the features that mutate:
+
+1. **Choose the events:** draw their number, e.g. from a Poisson distribution with mean (genomes
+   × features × the highest rate), and for each, a genome and a feature (e.g. "the 7,301st
+   microsatellite of the founders").
+2. **Find the feature in that genome,** as finding a block of homology from a guess does
+   ({meth}`~giglib.Tables.find_homology_block`): a *reference* genome whose features are known
+   (e.g. a founder, or the grand MRCA of identical founders) plays the part of `u`, the start of the
+   feature in it is the position of `u`, and the genome is `v`. A guess at the same position of `v`
+   is traced up and corrected until it is homologous. Where the feature then extends is found by
+   tracing: a position is in it if its lineage ends in the feature's *origin* (the feature's
+   interval of the grand MRCA, or its repeat ancestor), and the spans of the traces cover several
+   positions at a time.
+3. **Accept or reject the event:** a feature that has been deleted in that lineage isn't found, and
+   rates that depend on its size (e.g. its number of repeat units) are applied by accepting with
+   probability (rate / highest rate).
+
+A check on the forward microsatellite simulator found the same start and number of units as `Loci`
+for every one of 2,000 random (genome, microsatellite) pairs, in each of three cases: from identical
+founders (10 kb, 10 diploids, 20 generations), with and without full simplification every 5
+generations (170 and 411 µs per query), and from msprime founders (5 Mb, 50 diploids, 2,500
+microsatellites, 5 generations; 490 µs per query). At about 0.2 to 0.5 ms per query, in random order,
+50,000 events would take 10 to 25 s per generation in Python; ordering the queries by genome and
+position would let them share more of their traces.
+
+What it needs:
+
+- **A reference genome, kept by simplification,** whose features are known: only one set of
+  features (e.g. of one founder), not one for each founder, as the reference needn't be an ancestor
+  of the genome, only share some ancestry with it. The grand MRCA of identical founders is a root,
+  so is always kept; a founder from a tree sequence is removed by full simplification unless kept
+  (e.g. as a sample). The reference must have each feature (e.g. at least one unit of each
+  microsatellite), or another reference is needed for those it lacks.
+- **Copies are found once:** the guess finds one copy of a feature, so if a feature has been
+  duplicated (e.g. by a segmental duplication), its copies share one feature's rate. This is rare
+  for microsatellites, so may be an acceptable approximation, but not for features that are often
+  copied, such as transposable elements, which are better found by propagating down from their
+  origins (which needs an index of iedges by parent, {issue}`392`).
+
+**Compared with propagating down.** Finding the features of the new generation by propagating
+them down from their origins each generation carries every feature down every iedge below it,
+which is at least (nodes in the graph) × (features) per generation, more than `Loci`'s
+bookkeeping (and keeping its result between generations gives `Loci` back). Finding features on
+demand pays per event instead, so is cheaper when events are rare compared with features, as for
+microsatellites. Propagating down is better when the features are few and all are needed (e.g.
+choosing among the competent copies of a transposable element, pruned where competence is lost),
+when every copy must be found, or when every feature of every genome is wanted at once.
+
+**Assessment.** This replaces memory that grows with (genomes × features) by time that grows with
+the number of events and the depth of the graph, and lets a simulation be resumed from the GIG and
+one reference. But it is more machinery than `Loci`, and slower, for a saving that only matters at
+large scales, so `Loci` is kept for now, and this is an option for when its memory becomes the
+limit.
+
 ## Biological examples
 
 ### Microsatellites
@@ -731,7 +794,8 @@ effects).
 simulator state (`Loci`), recorded alongside the GIG, so continuing a simulation from a GIG with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
 needs a separate `loci` argument. As annotations, they would give copy number, and could be resumed
-from the GIG alone.
+from the GIG alone. Finding them from the graph only when they mutate is an alternative (see
+{ref}`sec_design_annotations_on_demand`).
 
 ### Centromeres and recombination
 
