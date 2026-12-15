@@ -432,14 +432,15 @@ raises an error naming the row, and no file is written.
 (sec_usage_simulations)=
 ### Simulations
 
-Some simple forward-time simulators are provided in the experimental
-{ref}`giglib.tools.simulation <sec_tools_simulation>` module. They are based on a relatively simple extension
-of the boilerplate forward-simulation code in the _tskit_ [forward-time simulation tutorial](https://tskit.dev/tutorials/forward_sims.html). The important
-difference is that the {meth}`~giglib.Tables.find_homology` method is used to locate breakpoints
-for recombination. Currently only forward simulation code is provided. Nevertheless, it is conceptually
-general enough to form the basis of a pangenome simulator (this would however require
-substantial effort in fixing reasonable parameters before realistic-looking pangenomes
-could be created).
+Some simple simulators, forward and backward in time, are provided in the experimental
+{ref}`giglib.tools.simulation <sec_tools_simulation>` package, whose page describes each of them,
+what limits a realistic simulation, and how to start one from a realistic population. The
+forward-time simulators extend the code in the _tskit_
+[forward-time simulation tutorial](https://tskit.dev/tutorials/forward_sims.html). The important
+difference is that crossovers are placed at homologous positions in the two parents, using the
+{ref}`recombination tools <sec_tools_recombination>`, which are built on
+{meth}`~giglib.Tables.find_homology`. In principle they could be the basis of a pangenome
+simulator, though choosing parameters that give realistic pangenomes would take substantial effort.
 
 For examples of using the simulation code directly, see
 [this comment](https://github.com/hyanwong/giglib/issues/86#issuecomment-1970029273)

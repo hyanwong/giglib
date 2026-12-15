@@ -731,7 +731,8 @@ effects).
 simulator state (`Loci`), recorded alongside the GIG, so continuing a simulation from a GIG with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
 needs a separate `loci` argument. As annotations, they would give copy number, and could be resumed
-from the GIG alone.
+from the GIG alone. How simulators could track them, and resume without saving them, is in
+{ref}`sec_design_simulators`.
 
 ### Centromeres and recombination
 
@@ -868,7 +869,8 @@ parameters) can go in the metadata for the tables as a whole, {attr}`~giglib.Tab
 _tskit_'s top-level metadata, {issue}`375`), under a key of the simulator's own, which is kept when
 the tables are copied (e.g. by {meth}`~giglib.Graph.dump_tables`) and simplified. For reconstructable annotations, this is a cache of what tracing would give (and tests
 can compare the two), which could be left out to keep the output small, at the cost of tracing when
-resuming. For values held only by the simulator (kind D), it is the only record, so must be written.
+resuming. For values held only by the simulator (kind D), it is the only record, so must be written
+(see {ref}`sec_design_simulators` for how simulators would do this).
 There is no need to keep the whole history of such values just to resume, and conversely, keeping
 the current genomes' values doesn't make past ones recoverable.
 
