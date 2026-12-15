@@ -25,6 +25,43 @@ the {ref}`homology design note <sec_design_homology>`). Each simulator's page sa
 
 Code shared by several simulators is described on this page, below.
 
+(sec_tools_simulation_constraints)=
+
+## What limits a realistic simulation
+
+Most of a genome needs no special treatment: it is inherited through iedges, and simplification
+keeps the graph small. The real constraint is features that are both **numerous and scattered**,
+and that have **a process of their own which needs to know where each copy is**, in every genome.
+Microsatellites are the main example: tens of thousands per chromosome, each slipping at its own
+rate, which can depend on its number of units. Keeping track of every one in every genome, as the
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` does, takes memory
+in proportion to loci × genomes: about 8 GB for 10,000 diploids with 25,000 microsatellites on a
+50 Mb chromosome (see the {ref}`annotations design note <sec_design_annotations>`).
+
+Different kinds of feature can be handled in different ways:
+
+- **Numerous, scattered and atomic** features, such as microsatellites, can be added *after* the
+  forward simulation if tracking them takes too much memory, as long as their changes in length
+  don't affect recombination, selection or other mutations. Their positions needn't even be
+  chosen until then: place each one in the founders, and lay its changes on the final,
+  simplified graph, in a single pass down the genealogy from the founders. Genomes during the
+  simulation then lack the changes in length, but these can be converted into real insertions
+  and deletions at the end, giving the correct lengths. This is how the backward-time
+  simulators work (below). Doing it after structural variants in a forward simulation needs a
+  tool that doesn't exist yet ({issue}`399`).
+- **Numerous but mostly inactive** features, such as transposable elements (Alu elements are
+  about 10% of the human genome, and LTR retrotransposons most of the maize genome), need little
+  tracking: inactive copies are just sequence in the graph. Only the few copies that can still
+  transpose need to be known, either by keeping a record of them in each genome, or by tracing
+  down from each one's origin every generation. Both give the same result, so the choice is
+  between memory and time.
+- **Few, localised** features, such as centromeres, rDNA arrays and large satellite arrays, can
+  be tracked explicitly, as there are only a few per genome, with their own recombination rates
+  given by {ref}`map nodes <sec_design_recombination_map_nodes>`. Their many identical repeat
+  units make homology costly to find, so keep their rate at zero where possible, and see the
+  {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` for advice on
+  choosing their repeat unit.
+
 ## Forward-time simulators
 
 Most of the forward-time simulators are discrete-time Wright-Fisher models of a diploid
