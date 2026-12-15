@@ -141,6 +141,8 @@ def _weighted_crossover(allowed, rng, rates, u):
     """
     As :func:`random_crossover`, but choosing a break in proportion to its rate in ``u``
     """
+    if rates.max_rate == 0:
+        return None  # every rate is zero
     runs = []  # (left, right, offset) for runs of breaks with the same rate
     weights = []
     lineages = {}

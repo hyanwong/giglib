@@ -496,6 +496,13 @@ class TestCrossoversWithRates:
         # Unless chains are cut
         assert set(sampled_with_rates(tables, rates, 3, max_tries=0, chains_cut_by_zero_rate=True)) == {None}
 
+    def test_every_rate_zero(self):
+        # Including the default rate: no crossover, after max_tries too
+        tables = with_map(two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]), [0])
+        rates = recombination.RecombinationRates(tables, default_rate=0)
+        assert rates.max_rate == 0
+        assert sampled_with_rates(tables, rates, 3, max_tries=0) == [None] * 3
+
     def test_huge_rates(self):
         # Weights are relative to the highest rate, so don't overflow
         tables = with_map(two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]), [1e308])
