@@ -143,3 +143,13 @@ before cleverness.
   have yet. Rebuilding takes time O(E log E) for E iedges; keeping it up to date between rebuilds
   (e.g. a sorted index plus the rows added since, or a linked list of each parent's iedges) should
   wait until rebuilding shows up in measurements.
+- **Faster lookups on genomes with several chromosomes.** A node's rows on a chromosome are found
+  with no search only if all its rows are on that chromosome. With several chromosomes, each child
+  has iedges on all of them, so every lookup by chromosome is a binary search (about 3 µs, slower
+  than the dicts that the flat arrays replaced). A `_RowRanges` for each chromosome, in a dict keyed
+  by chromosome, would avoid the search, but would be kept alongside the arrays for whole nodes
+  (which are needed for lookups over all chromosomes, e.g. `ids_for_child(u)`, and before the rows
+  are sorted), so adding rows would update both. Each chromosome's arrays would cost 16 bytes per
+  node, which suits the iedges (most nodes have rows on every chromosome) better than the mutations
+  (most nodes have none on most chromosomes). The benchmarks so far simulate one chromosome, so the
+  first step is a case with several, to see whether the search costs time in a real run.
