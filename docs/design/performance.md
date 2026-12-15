@@ -137,6 +137,19 @@ which grows with the depth of the graph (see {ref}`sec_design_storage_target`). 
    homology a lookup, is deferred while this is enough.
 2. **A compiled core** ({ref}`sec_design_storage_core`, {issue}`138`), for the constant costs of
    Python: tens of microseconds per meiosis, mostly adding rows and simplifying.
+3. **Meioses in parallel.** Within a generation of a Wright–Fisher simulation, each child's
+   crossovers depend only on its parents' ancestry, recorded in earlier generations, so the
+   searches could run in parallel on many cores (e.g. 192, for large simulations), with a generation
+   in two phases: find every child's crossovers (and other events), reading but not changing the
+   tables, then add all the new rows. This needs searches that change no shared state (no index or
+   cache built lazily during a search), and a random number generator for each child (e.g. spawned
+   from the run's seed), so that the results don't depend on the number of workers. The simulators
+   don't split a generation like this yet: they add each child genome's rows, and validate them,
+   before searching for the next, with one generator for the run. In Python, the global
+   interpreter lock stops threads from helping, and processes need the tables shared between them,
+   so this is best done with the compiled core, whose threads could share the tables. The gain is at
+   most the number of cores, less the serial parts (adding rows, simplifying), so it multiplies the
+   gain from compiling, rather than replacing it.
 
 ## Practice
 

@@ -55,6 +55,12 @@ python evaluation/performance.py --quick           # a quick performance smoke t
   incremental algorithms and caches: reuse only what the data show is still valid, give the same
   results as recomputing (tested against it), and discard anything kept between calls when
   existing rows change (using the records kept for validity).
+- **Keep the meioses of a generation independent,** so that they can later run in parallel
+  (on up to hundreds of cores; see "What remains" in `docs/design/performance.md`): finding a
+  child's crossovers and other events should only read the parents' ancestry, change no shared
+  state (e.g. no index or cache built lazily during a search), and not depend on the other
+  children of the same generation. Don't add methods that need the children to be processed one
+  after another.
 - Apply DRY carefully: share logic when it makes the code clearer and keeps rules in one place,
   but avoid over-abstraction or generic frameworks that obscure intent.
 - Write readable, explicit code with simple control flow and minimal "magic"; prefer
