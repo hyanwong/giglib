@@ -3,8 +3,9 @@
 # Design notes
 
 These notes record design decisions for _giglib_, and the reasoning behind them. They are
-intended for developers and expert users, and are a place to refer back to when implementing or
-reviewing features.
+intended for developers, and anyone interested in how _giglib_ works inside, and are a place to
+refer back to when implementing or reviewing features. **You don't need to read them to use
+_giglib_**: {ref}`sec_concepts` and {ref}`sec_usage` cover what you need.
 
 Each note starts with a **status**:
 

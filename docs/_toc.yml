@@ -1,49 +1,53 @@
 format: jb-book
 root: index
-chapters:
-- file: concepts
-- file: installation
-- file: usage
-- file: examples
-- file: validation
-#  sections:
-#  - file: basic_use
-#  - file: simulators
-#  - file: tskit_comparisons
-- file: api
-  sections:
-  - file: python-api
-- file: tools
-  sections:
-  - file: tools/indels
-  - file: tools/homology
-  - file: tools/features
-  - file: tools/viz
-  - file: tools/recombination
-  - file: tools/simulations
+parts:
+- caption: User guide
+  chapters:
+  - file: concepts
+  - file: installation
+  - file: usage
+  - file: examples
+  - file: validation
+  #  sections:
+  #  - file: basic_use
+  #  - file: simulators
+  #  - file: tskit_comparisons
+  - file: api
     sections:
-    - file: tools/simulations/no_recombination
-    - file: tools/simulations/one_break_inversions
-    - file: tools/simulations/microsatellites_forward
-    - file: tools/simulations/microsatellites_backward
-    - file: tools/simulations/indels_backward
-    - file: tools/simulations/single_origin
-- file: design
-  sections:
-  - file: design/storage
-  - file: design/file_format
-  - file: design/tracing
-  - file: design/indexes
-  - file: design/performance
-  - file: design/mutations
-  - file: design/insertions
-  - file: design/simplification
-  - file: design/homology
-  - file: design/finding_homology
-  - file: design/recombination
-  - file: design/annotations
-  - file: design/visualisation
-  - file: design/deferred
+    - file: python-api
+  - file: tools
     sections:
-    - file: design/homology_index
-#- file: CHANGELOG
+    - file: tools/indels
+    - file: tools/homology
+    - file: tools/features
+    - file: tools/viz
+    - file: tools/recombination
+    - file: tools/simulations
+      sections:
+      - file: tools/simulations/no_recombination
+      - file: tools/simulations/one_break_inversions
+      - file: tools/simulations/microsatellites_forward
+      - file: tools/simulations/microsatellites_backward
+      - file: tools/simulations/indels_backward
+      - file: tools/simulations/single_origin
+- caption: For developers
+  chapters:
+  - file: design
+    sections:
+    - file: design/storage
+    - file: design/file_format
+    - file: design/tracing
+    - file: design/indexes
+    - file: design/performance
+    - file: design/mutations
+    - file: design/insertions
+    - file: design/simplification
+    - file: design/homology
+    - file: design/finding_homology
+    - file: design/recombination
+    - file: design/annotations
+    - file: design/visualisation
+    - file: design/deferred
+      sections:
+      - file: design/homology_index
+  #- file: CHANGELOG
