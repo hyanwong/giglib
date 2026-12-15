@@ -76,6 +76,11 @@ MRCAs, it has no single MRCA or time to the MRCA (TMRCA): it keeps the MRCA of e
 sub-intervals (as a list of intervals of `u`, each with its MRCA node and time), so that a rule
 that depends on the TMRCA can use its value at a particular position.
 
+A block found by searching from a guess ({meth}`~giglib.Tables.find_homology_block`) is a part of
+such a block: the stretch reached through the same iedges, and so through one MRCA (see
+{ref}`sec_design_finding_homology_search`). Adjacent parts with the same map make up the maximal
+block.
+
 ## Why single blocks aren't enough
 
 A first idea is to allow a crossover only well inside a *long* block. That separates TE copies
@@ -181,7 +186,17 @@ Given the blocks between `u` and `v`, sorted by their position in `u`:
 1. Link each block to the next block that is on the same pair of chromosomes, in the same
    orientation, and starts at most `g` positions after it ends, in both genomes (going forwards in
    `v` for a block in the same orientation, or backwards for a reversed one).
-2. A chain is a maximal run of linked blocks. Its length is the total length of its blocks.
+2. A chain is a maximal run of linked blocks.
+
+A chain's length can be measured in two ways, which differ where there are gaps:
+
+- **Its homologous length:** the total length of its blocks. Choosing among several possible
+  chains (below) uses this, as the chain with the most homology.
+- **Its span in `u`:** from the start of its first block to the end of its last, in `u`, including
+  the gaps. Whether a crossover is allowed (`min_chain_length`, or `L`) uses this, in both
+  {func}`~giglib.tools.recombination.allowed_crossovers` and
+  {func}`~giglib.tools.recombination.sample_crossover` (since {pr}`350`), so what lies in a gap
+  doesn't matter (see {ref}`sec_design_recombination_stabbing`).
 
 When there are several candidates for the next block (e.g. near a tandem duplication, where both
 copies are close by), there are several possible chains through the blocks. As in genome

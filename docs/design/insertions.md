@@ -2,7 +2,7 @@
 
 # Inserted material
 
-**Status: Decided** (see {ref}`sec_design_insertions_decision`), apart from the remaining open
+**Status: Accepted** (see {ref}`sec_design_insertions_decision`), apart from the remaining open
 questions. Discussion: {issue}`178`, and the indels tool ({issue}`139`, {pr}`175`, {issue}`194`),
 which raised the question. Related: {issue}`158` (sequence lengths), {issue}`126` (pseudo-roots),
 {ref}`sec_design_mutations`, {ref}`sec_design_simplification`.
@@ -97,7 +97,10 @@ Further considerations (written when source nodes were proposed):
 ## Decision
 
 Inserted material of new or unknown origin is represented by **local roots**: positions of a node
-that have no parent, although the node has parents at other positions (option a). Insertions of
+that have no parent, although the node has parents at other positions (option a). The converse
+doesn't hold: a local root can also be a position whose earlier ancestry simply isn't recorded
+(e.g. the top of a genealogy that starts part-way back), so a local root is not, on its own,
+evidence of an insertion. Insertions of
 known origin (duplications, transpositions, unequal crossing-over, or foreign DNA from a known
 donor, as in option d) are iedges from their source, as before.
 

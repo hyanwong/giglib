@@ -168,8 +168,11 @@ plt.show()
 mapped back to the start genome, is a stretch of it that goes the same way, with the same map.
 Intersecting these up to `A` gives the *span* of the lineage: the interval of `u` around `x` (its
 "local tree") that reaches `A` through the same iedges, and likewise in `v` around the homologue.
-Mapped into `A`'s coordinates, the overlap of the two spans is a whole block of homology (an interval
-of `u`, an interval of `v`, and one map between them), for one extra intersection per step. Only the
+Mapped into `A`'s coordinates, the overlap of the two spans is a block of homology (an interval
+of `u`, an interval of `v`, and one map between them), for one extra intersection per step. It is
+the part of a maximal block ({ref}`sec_design_homology`) reached through these iedges, so it can be
+shorter: the next part, with the same map but through other iedges, is found by walking along the
+chain. Only the
 iedges below `A` limit it, so a span ends at the nearest breakpoint (a recombination, or an indel)
 between `x` and its MRCA with `v`: roughly 1 / (`r` × the time to the MRCA), a few kb for human-like
 rates, or less where indels are dense.
