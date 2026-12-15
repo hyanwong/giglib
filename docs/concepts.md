@@ -125,6 +125,15 @@ position can be traced back through the iedges to its position in each ancestor:
 **homologous** if they trace back to the same position in a common ancestor. This is homology by
 descent, recorded in the graph, rather than similarity of sequence.
 
+As each position has a single parent position, the lineages of positions form trees, but trees of
+*positions*, not of genomes. The nodes of such a **position tree** are positions (a node, a
+chromosome and a position), so two positions of the same genome can be in the same tree (e.g. the
+two copies of a duplicated region, which meet where the region was copied), and a genome can be a
+branch point of the tree for some of its positions but not for others. This is the main difference
+from the local trees of a tree sequence, whose nodes are whole genomes, and is why homology is not
+a one-to-one map between genomes, and why {meth}`~giglib.Tables.simplify` keeps or bypasses a node
+region by region ({ref}`sec_design_simplification`).
+
 Homology is easiest to see in a *homology plot* (akin to a dot plot, which shows the similarity of
 two sequences, rather than their homology by descent), which draws each homologous segment of two
 genomes as a line, at its position in one genome (horizontally) and in the other (vertically).

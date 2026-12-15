@@ -28,5 +28,36 @@ explains how to run them and compare runs, and has a table of findings, each lin
 request that acted on it. The rules behind these decisions, and where they are applied, are in
 {ref}`sec_design_performance`.
 
-```{tableofcontents}
-```
+The notes, grouped by what they are about:
+
+**What a GIG records**
+
+- {ref}`sec_design_mutations`: mutations and states, and how they move when nodes are removed.
+- {ref}`sec_design_insertions`: how inserted material of new or unknown origin is represented.
+
+**Ancestry and homology**
+
+- {ref}`sec_design_simplification`: what simplification keeps (the branch points of the position
+  tree), and its options.
+- {ref}`sec_design_homology`: what homology is, as recorded by a GIG, and what each mechanism finds.
+- {ref}`sec_design_finding_homology`: finding homology locally, without tracing whole genomes.
+
+**Uses in simulations**
+
+- {ref}`sec_design_annotations`: facts attached to positions and inherited by descent.
+- {ref}`sec_design_simulators`: how simulators track features, and save and resume.
+- {ref}`sec_design_recombination`: where crossovers may happen, how they are placed, and
+  recombination maps.
+
+**Implementation**
+
+- {ref}`sec_design_storage`: how the tables are stored, and the target scale.
+- {ref}`sec_design_file_format`: saving and loading.
+- {ref}`sec_design_tracing`: tracing a position up the graph.
+- {ref}`sec_design_indexes`: the indexes of the tables (not to be confused with the homology index).
+- {ref}`sec_design_performance`: the rules for performance, and what remains.
+- {ref}`sec_design_visualisation`: drawing genomes and their homology.
+
+**Deferred**
+
+- {ref}`sec_design_homology_index`: a cache of homologous positions, kept up to date at each birth.

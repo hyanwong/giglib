@@ -16,7 +16,7 @@ kernelspec:
 # Homology
 
 **Status: Partly implemented.** Homology, as recorded by a GIG, and the mechanisms _giglib_ can
-provide for finding it: {meth}`~giglib.Tables.find_homology` (with its three modes, and for a
+provide for finding it: {meth}`~giglib.Tables.find_homology` (with its modes, and for a
 genome with itself), and homology blocks, chains and random homologous positions in
 {mod}`giglib.tools.homology`. How simulators can use it to restrict recombination is in the companion note,
 {ref}`sec_design_recombination`. Chains are a *heuristic*: a testable starting point, not a
@@ -41,6 +41,23 @@ pair).
   _giglib_'s model. But _giglib_ can provide reference-free *mechanisms* that make the common
   rules easy and fast to implement: finding the homology between two genomes, chaining it, and
   caches or indexes such as the homology index.
+
+## What each mechanism finds
+
+| Mechanism | Finds | Status |
+|---|---|---|
+| {meth}`~giglib.Tables.find_homology`, `mode="all"` | all the recorded homology between two genomes (or a window of `u`) | Implemented |
+| {meth}`~giglib.Tables.find_homology`, `mode="first_mrca"` (the default) | the homology through each lineage's first MRCA, so can miss older homology of duplicated regions | Implemented |
+| {meth}`~giglib.Tables.find_homology`, `mode="closest_homologues"` (or `"closest_homologues_of_u"`) | for each position, its homologues with the most recent MRCA | Implemented |
+| {meth}`~giglib.Tables.lineage` | the positions of one position in each of its ancestors | Implemented |
+| {meth}`~giglib.Tables.find_homology_block` | *a* block of homology near a guess, by a local search ({ref}`sec_design_finding_homology`) | Implemented |
+| {func}`~giglib.tools.homology.chains`, {func}`~giglib.tools.homology.longest_paths` | chains of blocks across small gaps (below) | Implemented, in the tools |
+| The homology index ({ref}`sec_design_homology_index`) | homologous positions by lookup | Deferred |
+
+Only the first is exhaustive. The others answer narrower questions, so a search that finds no
+homology (e.g. a local search that gives up) does not show that there is none, and homology
+recorded in a GIG may miss homology that exists biologically but isn't recorded (e.g. between
+founders treated as unrelated).
 
 ## Homology in a GIG
 
