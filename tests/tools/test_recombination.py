@@ -55,6 +55,27 @@ class TestRandomCrossover:
         lefts = [recombination.random_crossover([(0, 2, 0), (100, 110, 0)], rng)[0] for _ in range(1000)]
         assert 0.05 < np.mean([x == 1 for x in lefts]) < 0.15
 
+    def test_uniform_over_breaks_not_offsets(self):
+        # Breaks 1 to 9 are allowed with offset 0, and breaks 6 to 9 also with offset 100
+        # (e.g. a region with two copies in v): each break is equally likely, and at a break
+        # with two offsets, each offset is equally likely
+        rng = np.random.default_rng(1)
+        crossovers = [recombination.random_crossover([(0, 10, 0), (5, 10, 100)], rng) for _ in range(9000)]
+        u_breaks = [u_break for u_break, _ in crossovers]
+        assert 0.42 < np.mean([u_break >= 6 for u_break in u_breaks]) < 0.47  # 4 of 9 breaks
+        offsets = [v_break - u_break for u_break, v_break in crossovers if u_break >= 6]
+        assert 0.47 < np.mean([offset == 100 for offset in offsets]) < 0.53
+
+    def test_nested_stretches(self):
+        # Stretch i is (0, i + 3) with offset 10 * i, so its breaks are 1 to i + 2: offset
+        # 10 * i is allowed only at breaks up to i + 2
+        allowed = [(0, i + 3, 10 * i) for i in range(9)]
+        rng = np.random.default_rng(1)
+        for _ in range(200):
+            u_break, v_break = recombination.random_crossover(allowed, rng)
+            assert 1 <= u_break <= 10
+            assert u_break <= (v_break - u_break) // 10 + 2
+
     def test_nowhere_allowed(self):
         rng = np.random.default_rng(1)
         assert recombination.random_crossover([], rng) is None

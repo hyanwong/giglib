@@ -103,8 +103,10 @@ between the whole of `u` and the whole of `v` (in mode `"first_mrca"`), and list
 offset `d`, such that both positions are in a block through which a chain at least `L` long passes
 (the longest path through it, see below), in the same orientation, with map `x → x + d`. The break
 in `v` is then at `b + d`.
-{func}`~giglib.tools.recombination.random_crossover` chooses one of these, uniformly, or in
-proportion to `u`'s rate if there is a map (below). Its cost grows with the lengths of both
+{func}`~giglib.tools.recombination.random_crossover` chooses a break `b` uniformly, or in
+proportion to `u`'s rate if there is a map (below), and then one of its allowed offsets
+uniformly, so each crossover `(b, d)` has a chance proportional to `1 / |D(b)|` (see "The
+distribution", below). Its cost grows with the lengths of both
 genomes, and with the depth of the graph, however few crossovers are needed, so it is now the
 exact reference for tests, and the fall-back of sampling, rather than the simulators' default.
 
@@ -355,7 +357,8 @@ which means more proposals, and more often the fall-back.
   rather than being trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
   as greedy chains could ({issue}`313`).
 - **Several offsets** at one break (a region with several copies in `v`) give the one found from the
-  guess, rather than any of them.
+  guess, rather than one chosen uniformly. Each break is equally likely in both, so only the choice
+  among its offsets differs.
 
 **When a search fails, and the limits used.** Two limits are not principled: a search from a guess
 gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
@@ -578,12 +581,15 @@ have been refused without widening.
 4. If `D(b)` is empty, choose again (from step 1). Otherwise choose `d` from `D(b)`, and cross over
    between `b` in `u` and `b + d` in `v`.
 
-**The distribution.** The chance of each crossover `(b, d)` is then proportional to `1 / |D(b)|`,
-where the current method gives every allowed crossover the same chance. The two agree wherever a
-break has at most one allowed offset, i.e. except where `u`'s region is in more than one long
-chain in `v`, as in copy-number variants and long segmental duplications. To match exactly,
-accept `b` with probability `|D(b)| / M`, for a bound `M` on `|D(b)|`, and then choose `d`
-uniformly. Which of these is more realistic is a policy question. With weights `1 / |D(b)|`,
+**The distribution.** The chance of each crossover `(b, d)` is then proportional to `1 / |D(b)|`:
+each break of `u` is equally likely (or in proportion to its rate), however many offsets it has.
+**Decided** for listing too ({func}`~giglib.tools.recombination.random_crossover`), which
+before gave every allowed crossover `(b, d)` the same chance, making a break more likely the more
+copies of its region `v` has (in copy-number variants and long segmental duplications). A
+crossover happens at a place in `u`, so the number of copies in `v` shouldn't make it more
+likely. Stabbing has the same chance for each break, but takes the offset its search finds,
+rather than choosing one uniformly (see {ref}`sec_design_recombination_stabbing`). With weights
+`1 / |D(b)|`,
 choosing `b` in `u` makes the method asymmetric. So does the rule itself: a chain's length is
 the stretch of `u` it spans (including its gaps), which can differ from the stretch of `v` it
 spans, so swapping `u` and `v` can change which crossovers are allowed (e.g. a chain spanning 23
@@ -623,8 +629,8 @@ but large for genomes with little long homology (e.g. the short genomes early in
 {ref}`single-origin simulation <sec_tools_simulation_single_origin>`), and if `p = 0` the
 sampling never ends. So after `T` unsuccessful choices, fall back to finding every allowed
 crossover, by the same rule (closest homology, and every path through a block) applied to the
-whole genomes, and choose one with the same weights as the sampling: in proportion to
-`1 / |D(b)|`, or uniformly if `b` is accepted with probability `|D(b)| / M`. This is still exact:
+whole genomes, and choose one with the same weights as the sampling, in proportion to
+`1 / |D(b)|` (as {func}`~giglib.tools.recombination.random_crossover` does). This is still exact:
 either way, the crossover is drawn from the same distribution over the allowed crossovers, and
 there is no crossover only if none is allowed.
 
@@ -776,8 +782,7 @@ rearrangements than the other.
    a pair of positions as allelic or paralogous in a simulation (e.g. from whether their MRCA is
    where their lineages split, or where a region was copied).
 
-**Open questions:** whether to weight crossovers by `1 / |D(b)|` or uniformly (above: the exact,
-uniform weights also let the roles of `u` and `v` be chosen for speed); whether,
+**Open questions:** whether,
 where a break is in several long chains, the longest should be preferred (which would need the
 window widened until the competing paths are resolved); and good values of `T`.
 
@@ -857,7 +862,7 @@ total of its rate, rather than by its number of breaks. With sampling
    lower of the two, and `r_v` is the lower).
 
 Each crossover `(b, d)` is then chosen with probability proportional to its combined rate, times
-the weight it would have without a map (`1 / |D(b)|`, or 1). The fall-back after `T` unsuccessful
+the weight it would have without a map (`1 / |D(b)|`). The fall-back after `T` unsuccessful
 choices uses the same weights, so is still exact. **As implemented**, only `u`'s rate is used
 (steps 1 and 2, with no step 3), so the combined rate is `u`'s: this is the same wherever the two
 genomes' maps agree, as they do while maps are only on lineage ends that both share.

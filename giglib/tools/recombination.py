@@ -8,7 +8,8 @@ own.
 - :func:`allowed_crossovers`: where a crossover between two genomes is allowed: within long
   chains of homology (as a stand-in for allelic homology), in the same orientation in both
   genomes, and outside excluded regions (e.g. centromeres).
-- :func:`random_crossover`: choose one of the allowed places uniformly.
+- :func:`random_crossover`: choose one of the allowed crossovers: a break uniformly, then one
+  of its allowed offsets.
 - :func:`sample_crossover`: choose a crossover by proposing breaks and checking the
   homology near each, rather than finding all the homology (see
   :ref:`sec_design_recombination_stabbing`).
@@ -112,9 +113,12 @@ def _nonzero_rate_stretches(tables, u, rates):
 
 def random_crossover(allowed, rng, *, rates=None, u=None):
     """
-    Choose a crossover uniformly from all the allowed breaks, as returned by
-    :func:`allowed_crossovers` (a stretch of n positions has n - 1 breaks between them),
-    or, with ``rates``, in proportion to the rates of the breaks of ``u``.
+    Choose a crossover from the allowed breaks, as returned by :func:`allowed_crossovers`
+    (a stretch of n positions has n - 1 breaks between them): a break of ``u`` uniformly,
+    or, with ``rates``, in proportion to its rate in ``u``, and then one of the offsets
+    allowed at that break, uniformly. So a break with several allowed offsets in ``v``
+    (e.g. in a region with several copies in ``v``) is no more likely than a break with
+    one, as when sampling (:func:`sample_crossover`).
 
     :param list allowed: The allowed stretches, as ``(left, right, offset)`` tuples
     :param rng: A numpy random number generator, e.g. made by ``numpy.random.default_rng()``
@@ -128,36 +132,46 @@ def random_crossover(allowed, rng, *, rates=None, u=None):
     if rates is not None:
         if u is None:
             raise ValueError("The genome u is needed to find the rates of its breaks")
-        return _weighted_crossover(allowed, rng, rates, u)
-    num_breaks = np.array([right - left - 1 for left, right, _ in allowed], dtype=float)
-    if num_breaks.sum() == 0:
-        return None
-    left, right, offset = allowed[rng.choice(len(allowed), p=num_breaks / num_breaks.sum())]
-    u_break = left + 1 + int(rng.integers(right - left - 1))
-    return u_break, u_break + offset
-
-
-def _weighted_crossover(allowed, rng, rates, u):
-    """
-    As :func:`random_crossover`, but choosing a break in proportion to its rate in ``u``
-    """
-    if rates.max_rate == 0:
-        return None  # every rate is zero
-    runs = []  # (left, right, offset) for runs of breaks with the same rate
+        if rates.max_rate == 0:
+            return None  # every rate is zero
+    runs = []  # (left, right): breaks left to right - 1
     weights = []
     lineages = {}
-    for left, right, offset in allowed:
-        # The breaks of a stretch are left + 1 to right - 1
-        for run_left, run_right, rate in rates._break_rates(u, left + 1, right, lineages):
-            runs.append((run_left, run_right, offset))
+    for left, right in _allowed_breaks(allowed):
+        if rates is None:
+            runs.append((left, right))
+            weights.append(right - left)
+            continue
+        for run_left, run_right, rate in rates._break_rates(u, left, right, lineages):
+            runs.append((run_left, run_right))
             # (relative to the highest rate, so that a weight can't overflow)
             weights.append((run_right - run_left) * (rate / rates.max_rate))
     weights = np.array(weights, dtype=float)
     if weights.sum() == 0:
         return None
-    left, right, offset = runs[rng.choice(len(runs), p=weights / weights.sum())]
+    left, right = runs[rng.choice(len(runs), p=weights / weights.sum())]
     u_break = left + int(rng.integers(right - left))
+    # The offsets allowed at this break (the breaks of a stretch (left, right) are left + 1
+    # to right - 1)
+    offsets = sorted({offset for left, right, offset in allowed if left < u_break < right})
+    offset = offsets[int(rng.integers(len(offsets)))]
     return u_break, u_break + offset
+
+
+def _allowed_breaks(allowed):
+    """
+    The allowed breaks of ``u``, as ``(left, right)`` tuples in order, each for the breaks
+    ``left`` to ``right - 1``, merging the breaks of overlapping stretches
+    """
+    # The breaks of a stretch (left, right) are left + 1 to right - 1
+    breaks = sorted((left + 1, right) for left, right, _ in allowed if right - left > 1)
+    merged = []
+    for left, right in breaks:
+        if merged and left <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], right)
+        else:
+            merged.append([left, right])
+    return [(left, right) for left, right in merged]
 
 
 def sample_crossover(
