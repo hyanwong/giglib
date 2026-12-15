@@ -81,26 +81,11 @@ list of values per row. These are listed in the table class's `_extra_names`.
 
 ### Indexes
 
-Tables and graphs maintain indexes, to avoid scanning whole tables:
-
-- **Iedges for each child** (`IEdgeTable._id_range_for_child`): a dict mapping each child to a
-  dict of `{chromosome: [start, end]}` row ranges. It is updated as each row is added (this is
-  only meaningful if iedges are grouped by child, which the validity flags record), and rebuilt
-  by `Tables.sort()`. It is used by `ids_for_child()` and many algorithms (see
-  {ref}`sec_design_tracing`, for how it is used to trace up the graph, and why it can be trusted
-  for the validated rows).
-- **Mutations for each node** (`MutationTable._id_range_for_node`): the equivalent for
-  mutations. It is updated as each row is added, with an internal flag
-  (`_node_ranges_valid`) recording whether mutations are still grouped by node, and ordered
-  by chromosome then position within each node. It is rebuilt when rows are reordered or
-  removed (e.g. by sorting), when copying, and (as a safeguard against edits through the
-  internal arrays) when a `Graph` is created. It is used by `ids_for_node()`, and when
-  decoding alleles (via `_range_for_node()`, which avoids creating an array of IDs).
-- **Iedges for each parent** (`Graph._iedge_map_sorted_by_parent` and
-  `Graph._id_range_for_parent`): a permutation of the iedges sorted by parent, and the ranges
-  for each parent and chromosome. These are only built when a `Graph` is created, so there is
-  not yet an equivalent at the tables level.
-- **Sample IDs** are cached when a `Graph` is created.
+Tables and graphs maintain indexes, to avoid scanning whole tables: of the iedges for each child
+(kept by the tables, for tracing up the graph), of the mutations for each node (kept by the
+tables), of the iedges for each parent (only built when a `Graph` is created, for tracing down),
+and of the sample IDs (cached when a `Graph` is created). How each is kept up to date, and when it
+can be trusted, is in {ref}`sec_design_indexes`.
 
 ### Validity flags
 
@@ -173,7 +158,7 @@ independent of the storage.
   arrays in March 2024, and has not been reimplemented. A skipped test (`test_add_rows` in
   `tests/test_tables.py`) records the intended behaviour.
 - **Row and `Graph` objects are created on every access.**
-- **The parent index only exists on a `Graph`.**
+- **The parent index only exists on a `Graph`** (see {ref}`sec_design_indexes`).
 - **Sequence lengths are not stored**, but derived: a genome's known length is the furthest
   position given by the iedges above or below it, or by the mutations above it (see
   {meth}`~giglib.Graph.sequence_length`). So positions at the end of a genome that nothing
@@ -282,7 +267,7 @@ Keep the public contract above fixed, and replace the storage behind it graduall
   have Rust bindings) and its `kastore` file format, extending them for iedges and chromosomes,
   or to write a bespoke core from scratch?
 - Should the indexes currently built when a `Graph` is created (e.g. the parent index) be
-  maintained by the tables instead?
+  maintained, or built on demand, by the tables instead? See {ref}`sec_design_indexes` and {issue}`392`.
 - Should bulk addition (`add_rows()`) be added to the current numpy storage, or wait for the
   core? For nodes and individuals it is simple (grow once, assign whole columns). For iedges,
   validation already works on blocks of new rows (see {ref}`sec_validation_incremental`), but the
