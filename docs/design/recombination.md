@@ -78,8 +78,9 @@ part of a TE.
 
 ## Placing crossovers by sampling
 
-**Status: Proposed** ({issue}`102`), **but implemented differently:** rather than tracing a window
-of `u` against the whole of `v`, as below,
+**Status: Implemented** by stabbing ({issue}`102`); the window design below is **Superseded**,
+kept as the exact alternative. Rather than tracing a window of `u` against the whole of `v`, as
+below,
 {func}`~giglib.tools.recombination.sample_crossover` *stabs* a proposed break with
 {meth}`~giglib.Tables.find_homology_block`, which searches for its homologue locally, from a guess
 in `v` ({ref}`sec_design_finding_homology_search`), and walks along the chain of blocks from
@@ -89,8 +90,8 @@ Each proposal is local in both genomes, so its cost doesn't grow with their leng
 allowed crossover, which does). But it follows the chain the guess starts on, rather than finding
 every offset `D(b)` of a break, so it differs from the rule below where a region of `u` has several
 copies in `v`, and can even use a copy that the current rule wouldn't allow, through an older
-ancestor than the region's allelic copy (this didn't happen in simulations with many duplications). The window design is kept as the
-exact alternative. How to place a crossover by the rules above without finding all the homology
+ancestor than the region's allelic copy (this didn't happen in simulations with many duplications).
+How to place a crossover by the rules above without finding all the homology
 between the two genomes, which takes most of the time of the simulators that place crossovers by
 homology (see the comparison with _tskit_ in the
 [evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)).
@@ -421,8 +422,8 @@ a break takes about 1.4 stabs (see above for longer chains).
 
 ### A rule that only depends on the homology near a break
 
-The rest of this section is the window design: proposed, and kept as the exact alternative to
-stabbing.
+The rest of this section is the window design: **Superseded** by stabbing, and kept as the exact
+alternative.
 
 The current rule depends on the whole genomes in two ways, which a local search can't reproduce:
 
@@ -784,7 +785,7 @@ window widened until the competing paths are resolved); and good values of `T`.
 
 ## Recombination maps (e.g. centromeres)
 
-**Status: Proposed; step 1 (below) implemented. Step 2 is proposed as map nodes
+**Status: Implemented in the tools:** step 1 (below), and step 2 as map nodes
 ({ref}`below <sec_design_recombination_map_nodes>`).** Some rules apply to *regions*: e.g. crossovers
 are suppressed within a centromere, though gene conversion is allowed there ({issue}`186`), and
 crossover rates vary along a genome. Without a reference, a recombination map is an {ref}`inherited annotation

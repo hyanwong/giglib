@@ -161,7 +161,7 @@ Choosing the events first, and then finding each chosen feature by tracing, is a
 
 ### Finding a feature on demand
 
-**Status: Investigated** ({issue}`399`): a prototype, not part of _giglib_.
+**Status: Proposed** ({issue}`399`), with a prototype that isn't part of _giglib_.
 
 Mutations of features are rare compared with the features: with a slippage rate of $10^{-4}$ per
 microsatellite, a generation of 20,000 genomes with 25,000 microsatellites each has about 50,000

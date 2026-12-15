@@ -12,6 +12,8 @@ Each note starts with a **status**:
 - **Proposed**: under discussion, and may change substantially
 - **Accepted**: agreed, but not (fully) implemented yet. The code may not match the note.
 - **Implemented**: the note describes what the code does
+- **Superseded**: replaced by another design, but kept (e.g. as an exact reference, or because
+  it may be useful again). The note says what replaced it.
 - **Deferred**: worked out (and perhaps tried), but not needed for now. The note says why, and what
   would bring it back. Deferred notes are listed at the end, under
   {ref}`sec_design_deferred`.

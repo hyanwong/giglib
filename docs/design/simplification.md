@@ -3,12 +3,13 @@
 # Simplification
 
 **Status: Implemented** ({pr}`241`). {meth}`~giglib.Tables.simplify` keeps the branch points of
-the position tree, region by region, with the algorithm below, and the ends of lineages. Options
-to keep more nodes (by flags, and non-coalescent regions) are proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
+the position tree, region by region, with the algorithm below, and the ends of lineages. The
+options `keep` and `iedges_only` are implemented ({ref}`sec_design_simplification_options`);
+further options (e.g. keeping nodes by flags) are proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
 simplification, is proposed in {ref}`sec_design_simplification_incremental`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
 Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, which
-composes iedges in the same way), {ref}`sec_design_mutations` (which requires simplification to keep duplication nodes),
+composes iedges in the same way), {ref}`sec_design_mutations` (how mutations are moved when nodes are removed),
 {ref}`sec_design_storage` (cached indexes), {issue}`158` (reference lengths).
 
 This note also records **where the discussion has reached** (see
