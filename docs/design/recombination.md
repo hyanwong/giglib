@@ -15,12 +15,16 @@ kernelspec:
 
 # Recombination
 
-**Status: Proposed.** How simulators can use homology (see the {ref}`homology design note <sec_design_homology>`) to restrict
-recombination in plausible ways. The rules here are simulator approximations, to be tested
+**Status: Proposed; parts implemented** in {ref}`giglib.tools.recombination <sec_tools_recombination>`
+(placing crossovers by sampling, and recombination maps on map nodes). How simulators can use
+homology (see the {ref}`homology design note <sec_design_homology>`) to restrict recombination in
+plausible ways. The rules here are simulator approximations, to be tested
 ({issue}`202`), and are *policy* for each simulator to choose, built on the *mechanism* that
 _giglib_ provides. Related: {issue}`121` (transposable element simulations), {issue}`83` (stopping
 "weird" crossovers), {issue}`186` (gene conversion versus crossovers), {issue}`102` and {issue}`86`
-(faster breakpoints).
+(faster breakpoints). Recombination is one of the processes of a simulator (see
+{ref}`sec_design_simulators`), but has a note of its own, as it depends on the details of
+homology.
 
 ## Summary
 
@@ -78,7 +82,8 @@ part of a TE.
 of `u` against the whole of `v`, as below,
 {func}`~giglib.tools.recombination.sample_crossover` *stabs* a proposed break with
 {meth}`~giglib.Tables.find_homology_block`, which searches for its homologue locally, from a guess
-in `v`, and walks along the chain of blocks from there (see {ref}`sec_design_finding_homology`).
+in `v` ({ref}`sec_design_finding_homology_search`), and walks along the chain of blocks from
+there ({ref}`below <sec_design_recombination_stabbing>`).
 Each proposal is local in both genomes, so its cost doesn't grow with their length (though if
 `max_tries` proposals are rejected, e.g. when most of `u` is excluded, it falls back to listing every
 allowed crossover, which does). But it follows the chain the guess starts on, rather than finding
@@ -91,15 +96,16 @@ homology (see the comparison with _tskit_ in the
 [evaluation findings](https://github.com/hyanwong/giglib/blob/main/evaluation/README.md)).
 Experiments are needed to decide whether it works (listed at the end).
 
-**The current method.** {func}`~giglib.tools.recombination.allowed_crossovers` finds the homology
+**Listing.** {func}`~giglib.tools.recombination.allowed_crossovers` finds the homology
 between the whole of `u` and the whole of `v` (in mode `"first_mrca"`), and lists every allowed
 *crossover*: a pair `(b, d)` of a break `b` of `u` (between its positions `b - 1` and `b`) and an
 offset `d`, such that both positions are in a block through which a chain at least `L` long passes
 (the longest path through it, see below), in the same orientation, with map `x → x + d`. The break
 in `v` is then at `b + d`.
-{func}`~giglib.tools.recombination.random_crossover` chooses one of these uniformly. Its cost
-grows with the lengths of both genomes, and with the depth of the graph, however few
-crossovers are needed.
+{func}`~giglib.tools.recombination.random_crossover` chooses one of these, uniformly, or in
+proportion to `u`'s rate if there is a map (below). Its cost grows with the lengths of both
+genomes, and with the depth of the graph, however few crossovers are needed, so it is now the
+exact reference for tests, and the fall-back of sampling, rather than the simulators' default.
 
 **The idea.** Choose a break `b` of `u` first, then find out whether a crossover is allowed there,
 by looking only at the homology near `b`, and choose again if not (rejection sampling). The
@@ -108,7 +114,315 @@ on how far the chain through it extends, and in principle on the gaps along it. 
 avoids fixing a window: it widens the window until the answer is known, and is defined so that
 the answer does not depend on the window.
 
+(sec_design_recombination_stabbing)=
+
+### Stabbing, as implemented
+
+{func}`~giglib.tools.recombination.sample_crossover` ({pr}`314`) places a crossover between genomes
+`u` and `v` by the rules of {func}`~giglib.tools.recombination.allowed_crossovers` (in a long
+enough colinear chain of homology, in the same orientation, outside excluded regions), checking
+only the homology near a proposed break, rather than listing every allowed crossover.
+
+**Where the homology to chain comes from.** The chains can be built from homology found in four
+ways, from the most global to the most local:
+
+1. **All the homology** (`mode="all"`, as a {func}`homology plot <giglib.tools.viz.plot_homology>`
+   draws by default), including the remote homology between paralogous copies. Not used, as the
+   chaining would then have to tell allelic chains from paralogous ones.
+2. **The homology through each lineage's first MRCA, over the whole of both genomes**
+   ({func}`~giglib.tools.recombination.allowed_crossovers`, with `find_homology` in its default
+   mode, `"first_mrca"`): chain all the blocks ({func}`~giglib.tools.homology.longest_paths`), list
+   every allowed break, and choose one uniformly. Its cost grows with the lengths of both genomes
+   (about 2.4 s per meiosis at 50 Mb). This is the fall-back of `sample_crossover`.
+3. **A window of `u`, against the whole of `v`** (`find_homology` with `u_left` and `u_right`,
+   {pr}`271`): local in `u` only, so its cost still grows with the length of `v`. Not used to place
+   crossovers.
+4. **Stabs in both genomes** (`sample_crossover`, below): each stab is a search from a guess
+   ({ref}`sec_design_finding_homology_search`), so the cost is local in both genomes (about 1 ms per meiosis at 50 Mb, whatever the
+   genomes' lengths).
+
+**The algorithm:**
+
+1. **Propose** a break `b` of `u` (between its positions `b - 1` and `b`) uniformly, and reject it
+   straight away, before any tracing, if either position is excluded (e.g. in a microsatellite or
+   a centromere).
+2. **Stab** it: {meth}`~giglib.Tables.find_homology_block` finds the block of homology containing
+   `b`, searching from a guess in `v` in proportion to the genomes' lengths ({ref}`sec_design_finding_homology_search`).
+   Reject the break if no block is found, if the block is reversed, if `b - 1` isn't in the same
+   block (or in a block just before it with the same map), or if the break in `v` is excluded.
+3. **Walk along the chain** from that block, in both directions, usually one stab per block. The
+   next block must be colinear with the last: the same orientation, after it in both genomes, with
+   gaps of at most `max_gap` in each. What lies in a gap doesn't matter, as a chain's length is the
+   stretch of `u` it spans (from the start of its first block to the end of its last, including
+   the gaps), so the walk first stabs at the far end of the largest gap allowed, `max_gap` past the
+   end of the last block, with its offset as the guess. That finds the next block if it is longer
+   than `max_gap` (as most are), and skips anything shorter in between, such as a microsatellite
+   whose length differs, in one stab. Otherwise, the gap is searched from its start, skipping
+   blocks that aren't colinear (e.g. a paralogous repeat unit, where `u` has more units of a
+   microsatellite than `v`). As more than one block can come next, and the first found may lead
+   nowhere when another leads further, this is a depth-first search, following each block at most
+   once (how far a block reaches doesn't depend on how it was reached); it only backtracks at dead
+   ends, so usually costs the same as a single walk. Accept the break once the chain spans
+   `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
+   `u` only (the genome whose break is proposed), so a chain can span a slightly different length
+   of `v`, and swapping the genomes can change which breaks are allowed, so which is `u` is a
+   choice for the caller.
+4. **Fall back** after `max_tries` (by default 100) rejections in a row to listing every allowed
+   crossover, and choosing one uniformly, so that a crossover is found if one is allowed (e.g.
+   when most of `u` is excluded).
+
+For example, here genomes `u` and `v` differ by a deletion of 3 positions (at 30 in `v`), an
+extra repeat unit of 4 positions in `v` (a copy of the unit before it, at 60), and an inversion
+(from 85 in `u`). This homology plot shows the stabs made by `sample_crossover` for a break at 45,
+with `max_gap` of 6 and `min_chain_length` of 70: each is a point at the position of `u` stabbed
+and the guess in `v` (a cross if the block found is reversed, so can't continue the chain), and the
+blocks found are shaded:
+
+1. The stab at the break, from the guess in proportion to the genomes' lengths, finds the block
+   containing it, from 33 to 64 of `u`.
+2. Walking right, the stab `max_gap` past the block's end, guessing the same offset, finds the
+   next block, skipping the extra repeat unit (the short line above the diagonal) in one stab. The
+   guess is corrected by the unit's length.
+3. The next stab finds only the inversion, which can't continue the chain, and so does
+4. the search of the gap from its start, so the chain ends on the right, at 85.
+5. Backtracking, the search of the first block's gap finds the second block again, which has
+   already been followed (a cheap stab, as it reuses the lineages traced before).
+6. Walking left, one stab past the deletion finds the block from 0 to 30, so the chain spans 0 to
+   85 of `u` (the arrow): at least `min_chain_length`, so a crossover is allowed at the break.
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+from giglib.tools import recombination, viz
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(1)
+u = tables.nodes.add_row(0)
+v = tables.nodes.add_row(0)
+tables.iedges.add_row(u, A, child_right=120)
+# v differs from A (and u) by a deletion of A's 30-33, an extra copy of A's 60-64 after it, and an
+# inversion of A's 85-100, as (child_left, child_right, parent_left, parent_right)
+for child_left, child_right, parent_left, parent_right in [
+    (0, 30, 0, 30), (30, 61, 33, 64), (61, 65, 60, 64), (65, 86, 64, 85), (86, 101, 100, 85), (101, 121, 100, 120)
+]:
+    tables.iedges.add_row(
+        v, A, child_left=child_left, child_right=child_right, parent_left=parent_left, parent_right=parent_right
+    )
+tables.sort()
+tables.validate()
+
+
+class RecordStabs:
+    # The tables, recording each stab (each call of find_homology_block) and the block it finds
+    def __init__(self, tables):
+        self.tables, self.stabs = tables, []
+
+    def find_homology_block(self, u, v, position, **kwargs):
+        block = self.tables.find_homology_block(u, v, position, **kwargs)
+        self.stabs.append((position, kwargs["guess"], block))
+        return block
+
+
+class ProposeBreak:
+    # A stand-in for a random number generator, always proposing the same break
+    def __init__(self, at):
+        self.at = at
+
+    def integers(self, low, high):
+        return self.at
+
+
+recorded = RecordStabs(tables)
+crossover = recombination.sample_crossover(
+    recorded, u, v, ProposeBreak(45), u_length=120, v_length=121, min_chain_length=70, max_gap=6
+)
+print("Breaks in u and v:", crossover)
+# (the stabs described in the text, so that the build fails if they change)
+assert [x for x, _, _ in recorded.stabs] == [45, 70, 91, 85, 64, 26]
+assert crossover == (45, 42)
+
+fig, ax = plt.subplots(figsize=(6.5, 6.5))
+viz.plot_homology(tables.copy().graph(), u, v, mode="first_mrca", ax=ax, cmap="Greys", linewidth=1.5)
+ax.figure.axes[-1].remove()  # (no colour bar: all the homology is through A)
+ax.axvline(45, color="tab:red", linestyle=":", linewidth=1)
+ax.annotate("break", (45, 121), color="tab:red", ha="center", va="bottom")
+shaded = set()
+for i, (x, guess, block) in enumerate(recorded.stabs, start=1):
+    usable = block is not None and not block.is_reversed
+    if usable and block not in shaded:
+        shaded.add(block)
+        ax.plot([block.u.left, block.u.right], [block.v.left, block.v.right], color="tab:orange", linewidth=6, alpha=0.5)
+    ax.plot(x, guess, "o" if usable else "x", color="tab:blue", markersize=6)
+    ax.annotate(str(i), (x, guess), xytext=(-10, 4), textcoords="offset points", color="tab:blue")
+ax.annotate("", (0, -6), (85, -6), arrowprops=dict(arrowstyle="<->", color="tab:orange"))
+ax.annotate("the chain", (42, -6), xytext=(0, 3), textcoords="offset points", color="tab:orange", ha="center")
+ax.set_xlim(0, 120)
+ax.set_ylim(-10, 121)
+ax.set_xlabel("position in u")
+ax.set_ylabel("position in v")
+plt.show()
+```
+
+**Breaks in repeats that aren't excluded.** Excluded regions are rejected before any tracing, but
+a break can fall in a repeat that the caller hasn't excluded:
+
+- **In a microsatellite,** whose repeat units are homologous to each other as far as the GIG records
+  them as copies: units gained by expansion are copies of a unit, and
+  {func}`giglib.tools.indels.from_tree_sequence` makes all the units of a microsatellite copies of
+  one unit of a repeat ancestor, but the units of founders with no such history (e.g. those of
+  `run()` in the microsatellite simulator) are distinct positions, so a stab among them behaves as
+  in any other sequence. Where units are copies, the stab finds whichever unit the search reaches
+  from the guess: the allelic one, or one shifted by a whole number of units. As for any break, it
+  is accepted if a chain of colinear blocks through that block, with gaps of at most `max_gap` in
+  each genome, spans `min_chain_length` positions of `u`: e.g. through the flanks either side (as
+  when the walk skips microsatellites), if the shifted block is within `max_gap` of each flank in
+  both genomes, or within the array alone, if it is long enough. With a shifted
+  unit, the break in `v` is shifted by whole units too, and the child's array has a different
+  number of units from either parent's: an *unequal crossover*. The GIG records this correctly,
+  and it is a real mechanism (the centromere of the microsatellite simulator stands in for it on
+  purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
+  of their mutation model. A simulator that keeps its own record of each microsatellite's units
+  (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
+  update it: that simulator maps each parent's loci into the child, joining the two pieces of a
+  locus that a crossover cuts. If no such chain is long enough,
+  the break is rejected.
+- **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
+  goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes
+  up from the allelic site, so mapping back down the guess's path soon leaves an iedge, and the
+  search steps outwards a span at a time. Either it gives up (after `max_steps`), and the break is
+  rejected, or it finds `v`'s copy of the source element, which is ectopic (see below). Rejecting
+  the break is right, as `v` has nothing allelic there. If the element (with any colinear blocks
+  next to it) is shorter than `min_chain_length`, listing wouldn't allow a break there either, so
+  a search that gives up doesn't bias where crossovers go. But if it is longer, listing allows an
+  ectopic crossover there, which a search that gives up misses, so sampling favours other breaks:
+  the bias described below.
+
+**Avoiding ectopic crossovers.** The walk in step 3 is what keeps crossovers allelic, as
+{ref}`sec_design_recombination_rules` recommends. A stab within a copy of a transposable element
+can find a homologue in another copy, elsewhere in `v`; but the sequence either side of a copy
+elsewhere is unrelated, so its colinear chain is only about as long as the element, and with
+`min_chain_length` much longer than an element, the break is rejected. Long segmental duplications
+pass this test, as they do when listing (both are long colinear chains): telling them apart needs
+other information (see {ref}`sec_design_homology`).
+
+**Choosing `min_chain_length`.** So it should be longer than the longest stretch of paralogous
+sequence in the genome, not just than the homology a crossover needs (a few hundred positions to
+about 1 kb). That is the longest run of adjacent copies, in the same order, rather than the longest
+single copy, as the walk joins colinear blocks within `max_gap` of each other: two adjacent 10 kb
+copies of a TE (e.g. a tandem pair, or one nested in another) form a 20 kb chain with two adjacent
+copies elsewhere. In genomes full of LTR retrotransposons, such as maize, single copies are up to
+about 10 to 20 kb long, so `min_chain_length` would be about 20 kb or more (more where copies are
+often adjacent), rather than the 1 kb used so far. (A rule needing
+colinear, allelic sequence on both sides of a break, rather than a total length, would express this
+more directly, but needs the walk to go a set distance in each direction.) A longer chain costs
+more: the walk takes about one stab per block, and blocks end wherever the coordinates of `u` and
+`v` shift (e.g. at a microsatellite that differs) or a lineage's iedge ends (at a recombination
+breakpoint), so it grows in proportion to `min_chain_length`. Measured at 10 Mb (10 diploids from
+msprime, a microsatellite every 2 kb, `evaluation/chain_length.py`), the blocks walked are about
+1 kb long, about 60% of them continuing with the same offset (ending at a recombination breakpoint
+rather than a shift), and a crossover takes:
+
+| `min_chain_length` | Stabs | Time |
+|---|---|---|
+| 1 kb | 1.3 | 0.24 ms |
+| 10 kb | 8.2 | 0.54 ms |
+| 20 kb | 16.5 | 0.96 ms |
+| 100 kb | 85 | 4.3 ms |
+
+Almost every proposed break was accepted (1.02 proposals per crossover). Before chains were
+measured by their span, and the walk stabbed at the far end of a gap first ({pr}`350`), it took
+twice as many stabs (33 at 20 kb, 180 at 100 kb), about half of them to step past paralogous
+repeat units one at a time, and 2.5 times as long. Before {pr}`324`, the walk
+ended at the first block that wasn't colinear, usually a paralogous repeat unit within a
+microsatellite, so long chains were rarely found: 20 kb took 3.4 proposals per crossover, and 100 kb
+took 47, falling back to listing in 31% of crossovers (0.4 s each). A longer chain still rejects
+more breaks where chains are broken by large insertions (e.g. TEs present in only one genome),
+which means more proposals, and more often the fall-back.
+
+**Differences from listing every allowed crossover:**
+
+- **Which homologue:** the stab finds *a* homologue along the chain the guess starts on, not
+  necessarily the one `allowed_crossovers` would use (it finds homology in mode `"first_mrca"`): if
+  the guess falls in an older, paralogous copy of a region, while the allelic copy meets `u` more
+  recently, a crossover can be placed in the older copy, which listing wouldn't allow (an example
+  is a test of {func}`~giglib.tools.recombination.sample_crossover`). This didn't happen in 1,600
+  sampled crossovers, in simulations with many duplications.
+- **Overlapping blocks** in `v` (e.g. at copy-number variants) aren't followed by the search,
+  rather than being trimmed; and the longest paths of `allowed_crossovers` don't follow a block cut short at its end,
+  as greedy chains could ({issue}`313`).
+- **Several offsets** at one break (a region with several copies in `v`) give the one found from the
+  guess, rather than any of them.
+
+**When a search fails, and the limits used.** Two limits are not principled: a search from a guess
+gives up after `max_steps` (20) guesses, and the sampler falls back after `max_tries` (100)
+rejections. In the measurements so far, a search from the proportional guess takes 1.05 to 1.2
+steps on average, and at most 3 (in 3,000 searches, at 1, 5 and 50 Mb), so the first limit is
+almost never reached; it was only reached from guesses 10 kb away, where stepping outwards a span
+at a time is slow. But a failed search isn't neutral: a break whose search *gives up* is rejected as
+if no crossover were allowed there, which would bias crossovers away from places where searching is
+hard (e.g. next to large indels or rearrangements), and the fall-back only follows 100 rejections in
+a row, so doesn't correct it. Two things to do:
+
+1. **A principled stopping rule,** rather than a count: stop stepping when a step doesn't bring the
+   guess closer (or repeats one), and then fall back to a search that can't fail, such as bisection
+   between the last two guesses ({ref}`sec_design_finding_homology_search`), or the exact search without a guess (which traces all
+   of `v`, but only for the rare breaks that need it). A failed search would then mean "no
+   homologue", not "ran out of tries".
+2. **A test of the distribution,** not just that each crossover is allowed: compare the breaks
+   chosen with the uniform distribution over the breaks `allowed_crossovers` allows (e.g. a
+   chi-squared test), in simulations with indels and duplications, and count how often stabbing
+   fails because a search gave up, which should be about never.
+
+**Cost** ({pr}`314`, {pr}`319`): about 1 ms per meiosis at 50 Mb, whatever the population size,
+against about 2.4 s when listing; a stab costs about 0.1 ms, so with `min_chain_length` of 1,000
+a break takes about 1.4 stabs (see above for longer chains).
+
+**Faster still,** roughly in order of payoff:
+
+- **Reuse lineages within a meiosis** (done, {pr}`332`): the stabs of a walk trace lineages near
+  each other, which share most of their steps. Each step of a lineage records the span over which
+  every iedge below it is shared, so the steps of the last lineage whose spans contain a new
+  position are still valid, and only the rest is traced (the `cache` of
+  {meth}`~giglib.Tables.find_homology_block`, one per crossover in the sampler). At 10 Mb (20
+  diploids, 50 generations forward from msprime founders, then simplified), a crossover took 0.37
+  rather than 0.76 ms for chains of 20 kb, and 1.78 rather than 4.70 ms for 100 kb. What remains
+  per stab grows with the length of the lineage (each reused step's position, and the lookup of
+  the nodes shared with the other lineage, are rebuilt): keeping those between stabs would make a
+  stab's cost depend only on the iedges that change.
+- **Better guesses:** the offset at a parent's previous crossover, or landmarks kept by the
+  simulator, would make the first guess exact more often (it already almost always is).
+- **A compiled lineage:** most of the remaining cost is a Python step per node.
+- **The homology index, or caching by span across meioses,** if lineages get deep (e.g. in long
+  simulations that aren't simplified often).
+- **Bisection,** only if guesses far from the truth become common (e.g. after many rearrangements).
+- **Cheaper long chains,** if `min_chain_length` is large: cross blocks with the same offset in one
+  step, by finding where the next shift or the end of a lineage's iedge is, rather than stabbing
+  each block (about 60% of blocks end at recombination breakpoints, not at shifts, so this would
+  take about 40% as many stabs; knowing that the offset continues needs the ancestry above the
+  breakpoint, so this needs something like the homology index); or stab only at the
+  ends of the chain (`min_chain_length / 2` either side of the break) and accept if both are
+  colinear with the break, with offsets differing by no more than the gaps allowed between them,
+  plus a few stabs in between to catch an inversion or a paralogous insertion. The second takes a
+  constant number of stabs, but can miss a short interruption between them.
+
+**Experiments:**
+
+1. **Walking along the chain** (done, {pr}`314`): about 1 ms per meiosis; every sampled crossover
+   allowed by `allowed_crossovers` (1,600 crossovers).
+2. **The distribution of crossovers** (to do): sampled breaks against the uniform distribution over
+   allowed breaks, and how often searches give up (see above).
+3. **The cost of a longer chain** (done, {pr}`324`, `evaluation/chain_length.py`): in proportion to
+   `min_chain_length`, about 0.85 stabs per kb since {pr}`350` (1.7 before; see above); about 60%
+   of the blocks walked end at recombination breakpoints, so crossing same-offset blocks in one
+   step would save most of the rest.
+
 ### A rule that only depends on the homology near a break
+
+The rest of this section is the window design: proposed, and kept as the exact alternative to
+stabbing.
 
 The current rule depends on the whole genomes in two ways, which a local search can't reproduce:
 
@@ -253,9 +567,10 @@ have been refused without widening.
 
 1. Choose a break `b` of `u` uniformly (or in proportion to a recombination rate: see
    {ref}`sec_design_recombination_maps`).
-2. If `b` is in a region of `u` excluded from crossovers (e.g. its centromere), choose again (from
-   step 1), *before* any tracing. Otherwise, each such break would cost a trace, and the
-   fraction `p` of allowed breaks would include the excluded regions.
+2. If `b` is in a region of `u` excluded from crossovers, choose again (from step 1), *before*
+   any homology is searched for. With a map, this is a break of rate zero, which costs one trace
+   to find its rate (see {ref}`sec_design_recombination_maps`); a region given as excluded
+   (`u_excluded`) costs none.
 3. Find the offsets `D(b)` for which `(b, d)` is allowed, as above, which also checks that
    `b + d` is outside the excluded regions of `v` (this needs the offset, so can only be checked
    after tracing).
@@ -484,8 +799,8 @@ them to place crossovers.
 between two genomes is rare, so can be slower.
 
 1. **A centromere, as a map with two breaks** (done, then replaced by step 2 for the centromere,
-   {issue}`399`): rate zero within it, and uniform elsewhere,
-   which is an excluded region (below), so needs no change to placing crossovers. Real centromeres
+   {issue}`399`; the measurements below are of this step): rate zero within it, and uniform
+   elsewhere, which is an excluded region (below), so needs no change to placing crossovers. Real centromeres
    are arrays of thousands of satellite repeats of about 150 to 200 bp (in humans, 171 bp
    alpha satellite, in higher-order repeats, in arrays of about 0.3 to 5 Mb), so the centromere is
    an array of repeat units, tracked in each genome like a microsatellite (an offset from a
@@ -498,8 +813,8 @@ between two genomes is rare, so can be slower.
    only traced if `max_tries` breaks are rejected in a row and the sampler falls back to
    `allowed_crossovers`. Its thousands of homologous units ({issue}`308`) only cost time when
    finding all the homology between two genomes, whose arrays pair unit by unit wherever their
-   numbers of units differ, as `allowed_crossovers` does: in every meiosis when crossovers aren't
-   sampled (the default), and in that fallback. Measured with arrays of 3,000 units of 171 bp
+   numbers of units differ, as `allowed_crossovers` does: in every meiosis when crossovers weren't
+   sampled (then the default), and in that fallback. Measured with arrays of 3,000 units of 171 bp
    that had drifted to 2,955 to 3,068 units (100 diploids, 10 Mb, 20 generations from msprime
    founders): sampling crossovers took the same time as without a centromere (2.1 ms per
    meiosis), and listing them 14% longer (1.04 rather than 0.91 s), as `first_mrca` mostly stops
@@ -517,17 +832,18 @@ between two genomes is rare, so can be slower.
 
 **Excluded regions are rate zero.** The `u_excluded` and `v_excluded` regions of
 {func}`~giglib.tools.recombination.allowed_crossovers` are the special case of a map that is 0 in
-the excluded regions and 1 elsewhere, so a map could replace them, giving one mechanism instead of
-two. Choosing breaks in proportion to `u`'s rate (below) then never chooses a break in `u`'s
-excluded regions, as checking them before tracing does now.
+the excluded regions and 1 elsewhere, so a map can replace them, giving one mechanism instead of
+two; the forward microsatellite simulator now uses a map for its centromere, and no excluded
+regions. Choosing breaks in proportion to `u`'s rate (below) never chooses a break in `u`'s
+regions of rate zero.
 
 **Combining the two parents' rates.** A crossover between `b` in `u` and `b + d` in `v` has a rate
 in each genome. The combined rate could be the lower of the two (so a region that is cold in
 either parent stays cold), their mean, or one parent's. These agree where `u` and `v` have the same
 rate at allelic breaks (e.g. a centromere in both), and differ only where their maps differ.
 
-**Placing crossovers with a map.** With the current method, each allowed stretch is weighted by the
-total of its combined rate, rather than by its number of breaks. With sampling
+**Placing crossovers with a map.** When listing, each allowed stretch is weighted by the
+total of its rate, rather than by its number of breaks. With sampling
 ({ref}`sec_design_recombination_sampling`):
 
 1. Choose the break `b` of `u` in proportion to `u`'s rate, rather than uniformly: e.g. by
@@ -541,7 +857,9 @@ total of its combined rate, rather than by its number of breaks. With sampling
 
 Each crossover `(b, d)` is then chosen with probability proportional to its combined rate, times
 the weight it would have without a map (`1 / |D(b)|`, or 1). The fall-back after `T` unsuccessful
-choices uses the same weights, so is still exact.
+choices uses the same weights, so is still exact. **As implemented**, only `u`'s rate is used
+(steps 1 and 2, with no step 3), so the combined rate is `u`'s: this is the same wherever the two
+genomes' maps agree, as they do while maps are only on lineage ends that both share.
 
 **Open questions:**
 
@@ -614,16 +932,17 @@ with a map that it reaches: allowing a map to cover only part of a genome ("not 
 leave the length of a trace unbounded. As the map belongs to a node, not to positions,
 simplification never needs to edit it.
 
-**The flag** would be a core flag, `giglib.NODE_HAS_RECOMBINATION_RATE`, bit 10 (1024) of the node
+**The flag** is a core flag, `giglib.NODE_HAS_RECOMBINATION_RATE`, bit 10 (1024) of the node
 flags, the first of the bits 10-15 used by the core of _giglib_ (see the rules for node flags
 in {ref}`sec_usage_consistency`). Storing a rate on an ancestor, inherited by descent, and looking
 it up by tracing, are mechanism rather than policy, like mutations and
 {meth}`~giglib.Graph.allele_at`: the core could have a method such as
 `gig.recombination_rate_at(u, position, chromosome=...)`, giving the rate of a base (and so of
 the break after it, below). What stays in the tools, as a simulator's policy, is how the rates are
-used: thinning, and combining the two parents' rates. As a core flag, these nodes can be kept by {meth}`~giglib.Tables.simplify` by default,
-as samples are, rather than only when the caller remembers to ask ({issue}`244`, and see
-{issue}`353`); dropping them would silently lose the maps. A bit in 10-15 also can't arrive with a
+used: thinning, and combining the two parents' rates. As a core flag, these nodes could be kept
+by {meth}`~giglib.Tables.simplify` by default, as samples are, rather than only when the caller
+remembers to ask ({issue}`244`, and see {issue}`353`), so that maps could go on nodes that aren't
+lineage ends; for now, maps are only on lineage ends, which simplification keeps anyway. A bit in 10-15 also can't arrive with a
 tree sequence from another program, as bits 16-31 can, since flags are copied unchanged when
 converting.
 
@@ -740,7 +1059,15 @@ known for a region of `u` (e.g. zero in a centromere whose place the simulator a
 breaks can be proposed in that region at rate `B(b)` rather than `r_max`, and accepted with
 probability `r(b) / B(b)`: the bound must be used for both, or breaks in regions with different
 bounds would be accepted at the wrong relative rates. A zero bound proposes no breaks, so breaks
-known to be cold are never traced, as now.
+known to be cold are never traced (as `u_excluded` does). Such bounds aren't implemented: every
+proposal is traced.
+
+**Why rejection sampling works here.** Every break has a rate, so every proposal is eligible, and
+the fraction accepted is the mean rate divided by `r_max`: nearly one for a uniform map, or one
+with a cold centromere, so rejections are rare and cheap. This is unlike choosing which of a set of
+sparse features mutates (see {ref}`sec_design_simulators`), where most uniformly proposed
+positions are in no feature at all. It works less well for maps with strong hotspots, where the
+acceptance rate falls (below).
 
 Where `u` and `v` have no map node below their MRCA, their homologous breaks trace to the same
 break of the same map node, so have the same rate, and the question of combining their rates
@@ -826,7 +1153,7 @@ So it is a useful restricted test case:
 | Heterozygous inversion | A reversed block | Breaks the chain if longer than `g` in either genome (otherwise the chain can continue past it); crossovers within it are excluded either way, by requiring the same orientation as the allelic chain |
 | Large heterozygous insertion or deletion | A step longer than `g` | Breaks the chain, so fewer crossovers nearby |
 | Different chromosome numbers (e.g. after a fusion) | One chromosome's chain continues on two chromosomes of the other | Crossovers within each part of the chain; the rule for linking blocks across chromosomes needs deciding |
-| A centromere (or other region where crossovers are suppressed) | Allelic chains through it, as elsewhere | Crossovers suppressed by an annotation inherited from the founders; gene conversion allowed |
+| A centromere (or other region where crossovers are suppressed) | Allelic chains through it, as elsewhere | Crossovers suppressed by a map inherited from its repeat ancestor (or the founders); gene conversion allowed |
 | Bacterial genomes of very different sizes | Local blocks, possibly few long chains | Recombination is mostly gene conversion (replacing a homologous tract), so needs only blocks |
 
 ## Open questions

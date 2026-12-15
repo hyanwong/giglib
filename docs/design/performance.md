@@ -126,7 +126,7 @@ subtle errors, so:
 
 At 50 Mb (case `genome_length`), every step is linear in the length of the genome, and placing
 crossovers by stabbing proposed breaks ({func}`~giglib.tools.recombination.sample_crossover`,
-{ref}`sec_design_finding_homology`) makes a generation take about half a second rather than tens
+{ref}`sec_design_recombination_stabbing`) makes a generation take about half a second rather than tens
 of seconds, as it no longer finds the homology of the whole genome. What remains is mostly
 bookkeeping that grows with the number of loci, and in a large population, the cost of tracing,
 which grows with the depth of the graph (see {ref}`sec_design_storage_target`). In order:

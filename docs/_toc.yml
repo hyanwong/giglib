@@ -44,9 +44,9 @@ parts:
     - file: design/simplification
     - file: design/homology
     - file: design/finding_homology
-    - file: design/recombination
     - file: design/annotations
     - file: design/simulators
+    - file: design/recombination
     - file: design/visualisation
     - file: design/deferred
       sections:

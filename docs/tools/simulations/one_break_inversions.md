@@ -30,7 +30,7 @@ results are identical to those of a simple _tskit_ forward simulator (which the 
 There are much faster ways, which only look at the homology near a proposed break
 ({func}`~giglib.tools.recombination.sample_crossover`, used by the
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` by default;
-see the {ref}`design note on finding homology <sec_design_finding_homology>`).
+see {ref}`sec_design_recombination_stabbing`).
 
 The first generation has a common ancestor, at time +inf, through which its genomes are
 homologous (see {ref}`sec_tools_simulation`), so converting the result to a tree sequence needs
