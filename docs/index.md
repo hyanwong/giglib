@@ -22,7 +22,8 @@ that may have undergone genomic restructuring (i.e. it stores
 genetic ancestry with structural variation).
 You can think of a genetic inheritance graph (GIG) as a **pangenome** with a genealogy: like a
 pangenome graph, it represents many genomes that differ in structure, with no single reference
-genome, but it also records how each genome was inherited.
+genome, but it also records how each genome was inherited. If you are familiar with
+[tskit](https://tskit.dev), _giglib_ extends the same approach to genomes that rearrange.
 
 The library is a work-in-progress, and is not yet officially released.
 
