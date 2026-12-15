@@ -393,7 +393,8 @@ a break can fall in a repeat that the caller hasn't excluded:
   purpose), but it would change microsatellites' lengths at a rate set by the crossover rate, on top
   of their mutation model. A simulator that keeps its own record of each microsatellite's units
   (e.g. {class}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim`) must
-  exclude them, as its record assumes that crossovers are allelic. If no such chain is long enough,
+  update it: that simulator maps each parent's loci into the child, joining the two pieces of a
+  locus that a crossover cuts. If no such chain is long enough,
   the break is rejected.
 - **In a recent copy of a transposable element that `v` lacks at that site.** The copy's lineage
   goes up through the transposition to its source, elsewhere in an ancestor, while the guess's goes

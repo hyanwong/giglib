@@ -28,13 +28,15 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     Crossovers are only placed in *chains* of homology between the two parental genomes
     that span at least ``min_chain_length`` positions (of the parent the break is proposed
     in), whose blocks are separated by gaps of at most ``max_gap`` positions (see
-    :ref:`sec_design_homology`), and never inside a
-    microsatellite. So crossovers are allelic, however many repeat units the parents
-    carry. The simulator records where the microsatellites are in each genome (in
-    :attr:`loci`), as it is what creates them.
+    :ref:`sec_design_homology`). Crossovers can fall inside a microsatellite, where the
+    two parents' breaks can be at different repeat units (an *unequal crossover*), which
+    changes the child's number of units, as well as slippage. The simulator records where
+    the microsatellites are in each genome (in :attr:`loci`), mapping each parent's loci
+    into the child at each crossover, so that slippage can choose which to change (see
+    :issue:`399`, which plans to find them from the graph instead).
 
-    A *centromere* can also be given: a long array of repeat units, which (like the
-    microsatellites) is excluded from crossovers, but changes by several units at a time,
+    A *centromere* can also be given: a long array of repeat units, which has its own rate
+    of crossovers (``centromere_recombination_rate``, 0 by default), and changes by several units at a time,
     as a stand-in for the unequal exchange and gene conversion by which real centromeric
     arrays evolve. With probability ``centromere_rate`` per meiosis, a run of ``k``
     consecutive units, starting at a random unit, is either copied (a tandem duplication,
@@ -62,11 +64,23 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         meiosis (default: 0)
     :param float centromere_mean_units: The mean number of units copied or deleted when
         the centromere changes (default: 1)
-    :param bool sample_crossovers: If True, place each crossover by proposing breaks and
-        checking the homology near each
-        (:func:`~giglib.tools.recombination.sample_crossover`), rather than by finding all
-        the homology between the parents and choosing from every allowed crossover
-        (:func:`~giglib.tools.recombination.allowed_crossovers`), which is the default
+    :param float centromere_recombination_rate: The rate of crossovers in the centromere,
+        relative to the rest of the genome (whose rate is 1: only relative rates matter, as
+        there is one crossover per meiosis). Every unit of the centromere traces up to the
+        same unit of a root (the grand MRCA, or the centromere's repeat ancestor), which is
+        given this rate in a recombination map when the founders are made (making it a *map
+        node*, see :class:`~giglib.tools.recombination.RecombinationRates`), so every copy
+        of the unit inherits it, however the array expands or contracts. Continuing a GIG
+        uses the maps it has instead (see :meth:`run_from_graph`) (default: 0, for no
+        crossovers in the centromere)
+    :param bool sample_crossovers: If True (default), place each crossover by proposing
+        breaks and checking the homology near each
+        (:func:`~giglib.tools.recombination.sample_crossover`). If False, find all the
+        homology between the parents and choose from every allowed crossover
+        (:func:`~giglib.tools.recombination.allowed_crossovers`): exact, and a reference for
+        sampling, but much slower as the ancestry grows, and with a centromere whose
+        ``centromere_recombination_rate`` isn't zero (as the homology between all its
+        units is then found)
     :param int simplify_interval: If given, simplify the tables every this many
         generations, with a horizon at the founders, so that their ancestry isn't traced
         again each time (see
@@ -90,7 +104,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         centromere=None,
         centromere_rate=0,
         centromere_mean_units=1,
-        sample_crossovers=False,
+        centromere_recombination_rate=0,
+        sample_crossovers=True,
         skip_validate=False,
         initial_sizes=None,
         simplify_interval=None,
@@ -124,6 +139,10 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.min_chain_length = min_chain_length
         self.max_gap = max_gap
         self.sample_crossovers = sample_crossovers
+        if not centromere_recombination_rate >= 0:
+            raise ValueError("centromere_recombination_rate must be non-negative")
+        self.centromere_recombination_rate = centromere_recombination_rate
+        self._rates = None  # (tables, their RecombinationRates, or None if no map nodes)
         self._set_loci_order(self._founder_loci)
         # For each node, its loci as arrays in order: the offset of each from its reference
         # start (self._reference, shared by all genomes), and its number of units (see Loci)
@@ -144,6 +163,11 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         nums = np.array([num for _, _, num in in_order], dtype=np.int32)
         self._loci = {u: (offsets, nums) for nodes in pop.values() for u in nodes}
         self._loci_snapshot = None
+        if self.has_centromere:
+            # Every genome is a copy of the grand MRCA, so the centromere's units all trace
+            # to its unit at the centromere's position, the only lineage end
+            self._centromere_map(self.tables, self.grand_mrca, self._founder_loci[-1][0], seq_lens[0])
+        self._rates = None
         return pop
 
     def _remap_nodes(self, node_map, current):
@@ -153,7 +177,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self._loci_snapshot = None
 
     def _set_loci_order(self, founder_loci):
-        # Every genome has the same loci, in the same order along it (crossovers are allelic),
+        # Every genome has the same loci, in the same order along it (a crossover in a locus
+        # joins the two parents' pieces of it into one),
         # with the same unit lengths: so the unit lengths, and which locus is the centromere
         # (the last of founder_loci, if any), are kept once, for all genomes
         in_order = sorted(founder_loci)
@@ -166,7 +191,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         The microsatellites (and centromere, if any) of each genome of the simulation, as
         :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start, unit_length, num_units)``
         tuples, in order along genome ``u``. Every genome has the same loci, in the same
-        order (as crossovers are allelic), so the ``i``-th locus of each genome is the same
+        order (a crossover in a locus joins the two parents' pieces of it into one), so the
+        ``i``-th locus of each genome is the same
         locus, and :attr:`Loci.centromere` says which, if any, is the centromere. To
         continue a simulation with :meth:`run_from_graph`, give it the loci of the last
         generation (the founders must be at time 0), e.g.
@@ -226,6 +252,22 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         gig, (samples, unit_lengths, reference, offsets, num_units) = (
             indels._from_tree_sequence_with_microsatellite_loci(ts, microsatellites)
         )
+        if self.has_centromere:
+            # The centromere's units all trace to its repeat ancestor, whose genome is one
+            # unit; and every lineage must end at a map node, as msprime's roots (and roots
+            # of inserted positions) do. (Repeat ancestors are at time +inf, and their
+            # metadata gives the position of their microsatellite.)
+            tables = gig.dump_tables()
+            position = self._founder_loci[-1][0]
+            (ancestor,) = (
+                u
+                for u in np.flatnonzero(np.isinf(tables.nodes.time)).tolist()
+                if isinstance(m := tables.nodes[u].metadata, dict)
+                and m.get("microsatellite", {}).get("position") == position
+            )
+            self._centromere_map(tables, ancestor, 0, self._founder_loci[-1][1])
+            recombination.flag_lineage_ends(tables)
+            gig = tables.graph()
         loci = Loci._from_offsets(
             unit_lengths,
             reference,
@@ -270,6 +312,12 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         given to the constructor are ignored (though ``centromere_rate`` and
         ``centromere_mean_units`` are used).
 
+        Recombination rates are those of the GIG's map nodes (see
+        :class:`~giglib.tools.recombination.RecombinationRates`), e.g. as an earlier
+        simulation with a centromere made them, so ``centromere_recombination_rate`` is
+        ignored too. If the GIG has map nodes, every lineage must end at one, or placing a
+        crossover raises an error; if it has none, the rates are uniform.
+
         :param giglib.Graph gig: The population to start from
         :param Loci loci: The microsatellites of each founder, in its coordinates
         :param int gens: The number of generations to simulate
@@ -295,6 +343,17 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise ValueError("This simulator only supports a single chromosome (0)")
         self.tables = gig.dump_tables()
         self.tables.time_units = "generations"
+        # Simplification keeps the nodes where lineages end, but may bypass other nodes, so
+        # maps are only supported on roots (nodes with no parent), as this simulator makes
+        flags = self.tables.nodes.flags
+        for u in np.flatnonzero(flags & gigl.NODE_HAS_RECOMBINATION_RATE).tolist():
+            metadata = self.tables.nodes[u].metadata
+            has_map = isinstance(metadata, dict) and "recombination_rate" in metadata
+            if has_map and len(self.tables.iedges.ids_for_child(u)) > 0:
+                raise ValueError(
+                    f"Map node {u} has a recombination map but also a parent: maps are only supported on roots, "
+                    "as simplification can remove other nodes"
+                )
         self.rng = np.random.default_rng(random_seed)
         self.grand_mrca = None  # the founders' ancestry is in the GIG
         genomes = {}  # each founder's nodes
@@ -311,9 +370,38 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self._reference = loci._reference
         self._loci = {u: loci._genomes[u] for u in founders}
         self._loci_snapshot = None
+        self._rates = None
         if num_diploids is None:
             num_diploids = len(self.pop)
         return self.run_more(num_diploids, gens)
+
+    def _centromere_map(self, tables, node, position, end):
+        """
+        Make ``node`` of ``tables`` a map node, whose map gives its unit at ``position`` (the unit that
+        every unit of the centromere traces to) the centromere's rate, and its other
+        positions, up to ``end``, the default rate (1)
+        """
+        unit = self._founder_loci[-1][1]
+        breaks = sorted({0, position, position + unit, end})
+        rates = [self.centromere_recombination_rate if left == position else 1 for left in breaks[:-1]]
+        row = tables.nodes[node]
+        metadata = row.metadata if isinstance(row.metadata, dict) else {}
+        metadata = {**metadata, "recombination_rate": [{"position": breaks, "rate": rates}]}
+        flags = row.flags | gigl.NODE_HAS_RECOMBINATION_RATE
+        tables.nodes[node] = row._replace(flags=flags, metadata=metadata)
+
+    def _recombination_rates(self):
+        """
+        The rates of the breaks of the genomes, from the maps of their map nodes, or None
+        for uniform rates if the GIG has no map nodes (e.g. with no centromere)
+        """
+        # (Kept for these tables: a map node stays one, and new nodes aren't map nodes)
+        if self._rates is None or self._rates[0] is not self.tables:
+            rates = None
+            if np.any(self.tables.nodes.flags & gigl.NODE_HAS_RECOMBINATION_RATE):
+                rates = recombination.RecombinationRates(self.tables, default_rate=1)
+            self._rates = (self.tables, rates)
+        return self._rates[1]
 
     def add_founder_iedges(self, u, chromosome, length):
         """
@@ -347,10 +435,12 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
         crossover, and return the two breaks (each between two positions), using the rules
         of :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
-        homology, in the same orientation in both, and not in a microsatellite of either.
-        One is chosen uniformly from all the allowed breaks, or, with ``sample_crossovers``,
-        by proposing breaks of ``focal_parent`` uniformly until one is allowed
-        (:func:`~giglib.tools.recombination.sample_crossover`). The rules aren't symmetrical
+        homology, and in the same orientation in both.
+        One is chosen by proposing breaks of ``focal_parent`` uniformly until one is allowed
+        (:func:`~giglib.tools.recombination.sample_crossover`), or, without
+        ``sample_crossovers``, uniformly from all the allowed breaks; with a centromere,
+        either way, in proportion to the rates of the breaks of ``focal_parent`` (see
+        ``centromere_recombination_rate``). The rules aren't symmetrical
         (a chain's length is the stretch of ``focal_parent`` it spans), so swapping the two
         can change which crossovers are allowed: the caller chooses which is focal (in a
         simulation, the first of the parent's genomes, which are given in a random order).
@@ -365,8 +455,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0),
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
-                u_excluded=self._loci_intervals(focal_parent),
-                v_excluded=self._loci_intervals(other_parent),
+                rates=self._recombination_rates(),
             )
         else:
             allowed = recombination.allowed_crossovers(
@@ -375,21 +464,46 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 other_parent,
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
-                u_excluded=self._loci_intervals(focal_parent),
-                v_excluded=self._loci_intervals(other_parent),
+                rates=self._recombination_rates(),
             )
-            breaks = recombination.random_crossover(allowed, self.rng)
+            breaks = recombination.random_crossover(
+                allowed, self.rng, rates=self._recombination_rates(), u=focal_parent
+            )
         if breaks is None:
             raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         return breaks
 
-    def _loci_intervals(self, u):
-        # The loci are in order and don't overlap, so their intervals are already normalised
-        # (as sample_crossover needs). They are given as a view of the arrays, rather than
-        # as a list of tuples, which would be rebuilt for every crossover
-        offsets, nums = self._loci[u]
-        starts = self._reference + offsets
-        return _Intervals(starts, starts + self._units * nums)
+    def _child_loci(self, left_parent, left_break, right_parent, right_break):
+        """
+        The loci of a child made of ``left_parent`` up to ``left_break`` and then
+        ``right_parent`` from ``right_break``, as arrays of the start of each (in the child's
+        coordinates) and its number of units, before any mutations. Each parent's loci are
+        mapped into the child: the parts before the left parent's break, and after the right
+        parent's. A locus cut by the crossover has a piece from each parent, which join into
+        one array: of a different number of units from either parent's, if their breaks are
+        at different units (an unequal crossover). An AssertionError is raised if the result
+        isn't a valid set of loci (e.g. a locus lost, or inherited twice).
+        """
+        units = self._units
+        left_offsets, left_nums = self._loci[left_parent]
+        right_offsets, right_nums = self._loci[right_parent]
+        left_starts = self._reference + left_offsets
+        right_starts = self._reference + right_offsets
+        shift = left_break - right_break  # from the right parent's coordinates to the child's
+        # The piece of each locus that each parent gives the child (empty if none)
+        from_left = (left_starts, np.minimum(left_starts + units * left_nums, left_break))
+        from_right = (np.maximum(right_starts, right_break) + shift, right_starts + units * right_nums + shift)
+        in_left, in_right = from_left[1] > from_left[0], from_right[1] > from_right[0]
+        if not np.all(in_left | in_right):
+            raise AssertionError("A crossover lost a locus")
+        if np.any(in_left & in_right & (from_left[1] != from_right[0])):
+            raise AssertionError("A locus was inherited from both parents, in pieces that aren't adjacent")
+        starts = np.where(in_left, from_left[0], from_right[0])
+        ends = np.where(in_right, from_right[1], from_left[1])
+        lengths = ends - starts
+        if np.any(lengths % units) or np.any(starts[1:] < ends[:-1]):
+            raise AssertionError("A crossover gave a locus that isn't a whole number of units, or loci out of order")
+        return starts, lengths // units
 
     def add_inheritance_paths(self, child, parent_nodes, _):
         # The first parental genome is the focal one for the crossover (see find_crossover):
@@ -409,17 +523,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             for segment in ([left_parent, 0, left_break], [right_parent, right_break, right_length - right_break])
             if segment[2] > 0
         ]
-        # The loci before the break come from the left parent, and those after it from the
-        # right parent (shifted to the child's coordinates). Crossovers are allelic, so both
-        # parents have the same number of loci before their breaks
-        left_offsets, left_nums = self._loci[left_parent]
-        right_offsets, right_nums = self._loci[right_parent]
-        left_starts, right_starts = self._reference + left_offsets, self._reference + right_offsets
-        k = int(np.searchsorted(left_starts, left_break))
-        if k != int(np.searchsorted(right_starts, right_break)):
-            raise AssertionError("A crossover was not allelic: each microsatellite must be inherited once")
-        starts = np.concatenate((left_starts[:k], right_starts[k:] - right_break + left_break))
-        nums = np.concatenate((left_nums[:k], right_nums[k:]))
+        starts, nums = self._child_loci(left_parent, left_break, right_parent, right_break)
         # Mutations: the number of microsatellites that change is drawn at once (rather than
         # testing each), and only those are visited, in order along the genome, with the
         # centromere (which changes with its own probability)
@@ -442,7 +546,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             shift += num_change * unit
         # Each locus moves by the changes in length of the loci before it
         starts += np.cumsum(changes) - changes
-        self._loci[child] = (indels._as_int32(starts - self._reference), nums)
+        self._loci[child] = (indels._as_int32(starts - self._reference), indels._as_int32(nums))
         self._loci_snapshot = None
         child_left = 0
         for parent, parent_start, length in _merge_segments(segments):
@@ -556,25 +660,6 @@ def _merge_segments(segments):
         else:
             merged.append([parent, parent_start, length])
     return merged
-
-
-class _Intervals(collections.abc.Sequence):
-    """
-    A read-only set of intervals (as in :mod:`giglib.intervals`), as a view of arrays of
-    their left and right ends, so that it can be searched (e.g. by bisection) without
-    making a list of tuples
-    """
-
-    def __init__(self, lefts, rights):
-        self._lefts, self._rights = lefts, rights
-
-    def __len__(self):
-        return len(self._lefts)
-
-    def __getitem__(self, index):
-        if isinstance(index, slice):
-            return list(zip(self._lefts[index].tolist(), self._rights[index].tolist()))
-        return int(self._lefts[index]), int(self._rights[index])
 
 
 class Loci(collections.abc.Mapping):

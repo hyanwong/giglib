@@ -57,7 +57,7 @@ class Block(collections.namedtuple("Block", "u_left, u_right, u_chromosome, v_le
         return self.v_left > self.v_right
 
 
-def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
+def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0, u_left=0, u_right=None):
     """
     Return the homology blocks between a chromosome of genome ``u`` and a chromosome of
     genome ``v``, sorted by their position in ``u``. Homology is found with
@@ -72,10 +72,16 @@ def homology_blocks(tables, u, v, *, u_chromosome=0, v_chromosome=0):
     :param int v: The second genome (node ID)
     :param int u_chromosome: The chromosome of ``u`` (default 0)
     :param int v_chromosome: The chromosome of ``v`` (default 0)
+    :param int u_left: Only find homology for the positions of ``u`` from this one
+        (default 0)
+    :param int u_right: Only find homology for the positions of ``u`` before this one
+        (default: None, for the end of the chromosome)
     :return: A list of :class:`Block` objects
     :rtype: list(Block)
     """
-    homology = tables.find_homology(u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome)
+    homology = tables.find_homology(
+        u, v, u_chromosome=u_chromosome, v_chromosome=v_chromosome, u_left=u_left, u_right=u_right
+    )
     pieces = {(h.u.left, h.u.right, h.v.left, h.v.right) for h in homology}
     blocks = []
     # The indexes of the blocks (in order) that end at each position of u, with each map,

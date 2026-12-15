@@ -47,6 +47,15 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
     :func:`giglib.is_unknown_time`, not ``==``.
 
 .. autofunction:: giglib.is_unknown_time
+
+.. py:data:: NODE_HAS_RECOMBINATION_RATE
+    :module: giglib
+
+    The node flag (bit 10, 1024) of a *map node*, whose metadata can have a recombination
+    map, which its descendants inherit, and which is found by tracing a position up to the
+    nearest map node with a map; a map node with no map marks a node where lineages end,
+    which gives them a default rate (see :ref:`sec_design_recombination_map_nodes`). The tools use it to
+    place crossovers (see :class:`giglib.tools.recombination.RecombinationRates`).
 ```
 
 (sec_python_api_files)=
