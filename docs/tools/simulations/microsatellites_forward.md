@@ -28,7 +28,11 @@ Its rules are:
   homology is recorded, as for slippage; a contraction deletes the last repeat.
 - Each meiosis has one crossover, placed in a chain of homology between the parent genomes
   that spans at least `min_chain_length` positions, with gaps of at most `max_gap` between its blocks,
-  and never inside a microsatellite (or the centromere, if there is one).
+  and inside the centromere, if there is one, only at its own rate (below). A crossover can fall inside a microsatellite,
+  where the parents' breaks can be at different repeats (an unequal crossover), changing the
+  child's number of repeats. The simulator records where each genome's microsatellites are, so
+  that slippage can choose which to change ({issue}`399` plans to find them from the graph
+  instead).
 
 ```{code-cell}
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
@@ -89,14 +93,24 @@ fig.legend(handles=handles, title="microsatellite", loc="upper left", bbox_to_an
 
 ## A centromere
 
-A centromere can also be given: a long array of repeat units, which is excluded from crossovers
-(like the microsatellites), but changes by several units at a time (a tandem duplication or a
+A centromere can also be given: a long array of repeat units, which has its own rate of
+crossovers, relative to the rest of the genome (`centromere_recombination_rate`, 0 by default, so
+no crossovers), and changes by several units at a time (a tandem duplication or a
 deletion of a run of units), as a stand-in for the unequal exchange and gene conversion by which
 real centromeric arrays evolve. In the founders, every unit is a copy of the same unit of their
 common ancestor, so all the units are homologous to each other, and the homology between two
 centromeres is a grid of records, one for each pair of units: the hardest case for finding
 homology ({issue}`202`). The simulator tracks where the centromere is in each genome, which is
 the same as defining it on the founders and inheriting it (see {ref}`sec_design_annotations`).
+
+The centromere's rate is given in a recombination map on the unit that all its units trace to
+(see {ref}`sec_design_recombination_maps`), and only matters through how crossovers are placed.
+With a long array of homologous units, keep the default rate of zero unless crossovers in the
+array are needed: a break in it is then never allowed, and choosing from all the allowed
+crossovers (`sample_crossovers=False`) doesn't find the homology between its units. With a
+non-zero rate, only sampling crossovers (the default) is practical for a long array, as all that
+homology has to be found otherwise (in a test from identical founders, with 400 units at a rate of
+0.1, about 130 s per generation, against 0.01 s by sampling).
 
 ```{code-cell}
 # A centromere of 10 units of 10 positions, at positions 200-300 of genomes of 400

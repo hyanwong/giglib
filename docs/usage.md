@@ -174,8 +174,8 @@ compatibility with _tskit_. In particular:
   - Bits 0-9 mean the same as in _tskit_.
   - Bits 10-15 are for the core of _giglib_, used from bit 10 (1024) upwards. They are in the
     range that _tskit_ reserves, but _tskit_ uses its bits from 0 upwards, so is very unlikely
-    ever to use these, and, unlike bits 16-31, they can't arrive with another program's flags. None are defined yet; the first is likely to be
-    `NODE_HAS_RECOMBINATION_RATE` (see {ref}`sec_design_recombination_map_nodes`).
+    ever to use these, and, unlike bits 16-31, they can't arrive with another program's flags. So far, only bit 10 is defined:
+    {data}`~giglib.NODE_HAS_RECOMBINATION_RATE` (see {ref}`sec_design_recombination_map_nodes`).
   - Bits 16-31 are for `giglib.tools` and other applications. The tools avoid the bits that other
     programs are known to use, and list the bits they use in {ref}`sec_tools`.
 - **Positions and chromosomes** A position always comes before the chromosome it refers to, and

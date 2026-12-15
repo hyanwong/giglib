@@ -483,7 +483,8 @@ them to place crossovers.
 **Steps.** What matters most is that placing crossovers stays fast; finding all the homology
 between two genomes is rare, so can be slower.
 
-1. **A centromere, as a map with two breaks** (done): rate zero within it, and uniform elsewhere,
+1. **A centromere, as a map with two breaks** (done, then replaced by step 2 for the centromere,
+   {issue}`399`): rate zero within it, and uniform elsewhere,
    which is an excluded region (below), so needs no change to placing crossovers. Real centromeres
    are arrays of thousands of satellite repeats of about 150 to 200 bp (in humans, 171 bp
    alpha satellite, in higher-order repeats, in arrays of about 0.3 to 5 Mb), so the centromere is
@@ -505,7 +506,8 @@ between two genomes is rare, so can be slower.
    at allelic ancestors; but finding all the homology between two genomes took 8 times as long
    with `mode="closest_homologues"` (41 rather than 5 s) and 15 times with `mode="all"` (116
    rather than 7.7 s, with 9.7 rather than 0.66 million segments, mostly pairs of units).
-2. **Maps on map nodes:** piecewise constant maps, stored in the metadata of flagged nodes (e.g.
+2. **Maps on map nodes** (done for the centromere of the forward microsatellite simulator,
+   {issue}`399`): piecewise constant maps, stored in the metadata of flagged nodes (e.g.
    the grand MRCA), and found by tracing each proposed break up to the nearest such node, rather
    than carried down to every genome ({ref}`below <sec_design_recombination_map_nodes>`). The
    excluded regions then become the parts of the map with rate zero.
@@ -555,24 +557,42 @@ choices uses the same weights, so is still exact.
 
 ### Map nodes: rates found by tracing
 
-**Status: Proposed.** Rather than give every genome a copy of its map, the map can be stored once,
+**Status: Implemented in the tools** ({class}`~giglib.tools.recombination.RecombinationRates`,
+{func}`~giglib.tools.recombination.flag_lineage_ends`), and used by the
+{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` for the rate
+of its centromere ({issue}`399`); **proposed** for the rest (a method in the core, and
+simplification keeping map nodes that aren't roots). Rather than give every genome a copy of its map, the map can be stored once,
 on an ancestor, and the rate at a break found by tracing the break up to that ancestor, as
 {meth}`~giglib.Graph.allele_at` finds an allele by tracing up to the nearest mutation.
 
 **Map nodes.** A node with a flag (here called a *map node*) carries a recombination map in its
-metadata. A proposed break is traced up until it reaches a map node, and its rate is looked up in
-that node's map, at the break it has been traced to. By default, the only map node is the grand
-MRCA at time +inf (see {ref}`sec_tools_simulation`), but it need not be:
+metadata. A proposed break is traced up until it reaches a map node with a map, and its rate is
+looked up in that node's map, at the break it has been traced to. A map node with no map only
+marks a node where lineages can end (below). For example:
 
-- **Founders:** a simulation continued from a tree sequence (e.g. with
-  {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`)
-  has no grand MRCA, so the simulator flags its founders as map nodes (they share coordinates),
-  and traces stop there rather than going back through the history from the tree sequence. With
-  no map in their metadata, they have the simulator's default rate (below), so flagging them is
-  all that is needed.
+- **Lineage ends:** every node with positions that have no parent (a root, or a node that is a
+  root for only part of its genome, e.g. the msprime roots of founders from a tree sequence, or
+  nodes with inserted positions) is a map node, most with no map, so lineages that end there
+  have the default rate. The simulator flags them all when it makes the founders (e.g. when
+  converting a tree sequence), in one pass over the iedges
+  ({func}`~giglib.tools.recombination.flag_lineage_ends`); a GIG that is continued already has
+  them. A lineage that ends at a node that isn't a map node raises an error, which catches e.g.
+  flags lost by simplification or by an edit.
 - **Repeat ancestors:** the repeat units of a centromeric array trace to the array's own repeat
-  ancestor, not the grand MRCA. Making it a map node with rate zero makes every unit cold, however
-  much the array expands or contracts: suppression of recombination is inherited, as above.
+  ancestor (or, from identical founders, to one unit of the grand MRCA), which is a root. Giving
+  that unit a rate in the root's map gives every unit that rate, however much the array expands
+  or contracts: suppression of recombination is inherited, as above. This is how the forward
+  microsatellite simulator gives its centromere a rate (`centromere_recombination_rate`, 0 by
+  default), in place of excluding it from crossovers. In real genomes, recombination is also
+  suppressed around the centromere, over megabases of pericentromeric sequence beyond the array
+  itself. The simulator doesn't model that, but could: from identical founders the centromere's
+  map is on the grand MRCA, which covers the whole genome, so the map could give the flanks a
+  gradient of rates as well as the array its own rate. From a tree sequence, the flanks trace
+  to msprime's roots instead (the repeat ancestor covers only one unit), so each of those roots
+  would need a map for the part of the flanks it covers. Rules that only allow crossovers in
+  long chains of homology (e.g. `min_chain_length`) can also reduce crossovers next to the
+  array, where the homology is fragmented, but that is a side effect, not a model of the
+  suppression.
 - **Hotspots in copied elements:** in many mammals, including humans, crossovers cluster at
   hotspots where the protein PRDM9 binds a DNA motif, and many copies of such a motif are in
   repeated elements (e.g. the THE1A and THE1B retrotransposons in humans; Myers et al. 2008). The
@@ -590,7 +610,7 @@ MRCA at time +inf (see {ref}`sec_tools_simulation`), but it need not be:
   rates as tracing further: a cache, of the kind allowed by {ref}`sec_design_performance`.
 
 A map node's map covers the whole of its genome, so a trace can always stop at the first map node
-it reaches: allowing a map to cover only part of a genome ("not known here, keep going") would
+with a map that it reaches: allowing a map to cover only part of a genome ("not known here, keep going") would
 leave the length of a trace unbounded. As the map belongs to a node, not to positions,
 simplification never needs to edit it.
 
@@ -642,9 +662,12 @@ chromosome 0 has a cold region from 4000 to 4300, and whose chromosome 1 has a u
 ```
 
 **A map node with no map** (no `"recombination_rate"` key in its metadata, which may hold other
-things) has the simulator's default: a uniform rate, the simulator's `recombination_rate` argument,
-on every chromosome. Most map nodes, such as founders, then need only the flag, and a map is only
-stored where rates vary. Only a missing key means the default: a key whose value is malformed
+things) doesn't stop a trace: a trace passes through it, and if the lineage ends there, without
+reaching a map node with a map, the break has the simulator's default rate (e.g. its
+`recombination_rate` argument, or 1 for relative rates). So lineage ends need only the flag, and a
+map is only stored where rates vary. (If it did stop a trace, a flagged root for part of its
+genome would hide the maps of the nodes above it elsewhere, e.g. the msprime root at the
+centromere's position, below the centromere's repeat ancestor.) Only a missing key means the default: a key whose value is malformed
 raises an error, so that a mistake isn't silently replaced by the default. The default is a
 setting of the simulator, like its mutation rates, rather than something stored in the GIG
 (_giglib_'s core doesn't model recombination). A simulator that needs to resume a run with the same
@@ -665,6 +688,26 @@ needs to know about them. A simulator can keep the few map nodes' maps as arrays
 quickly (e.g. with `np.searchsorted`), and use the metadata as the lasting record, which is saved,
 simplified and resumed from. The metadata has no schema for now, and could later have one, as in
 _tskit_.
+
+**Regions of rate zero, and the two ways of placing a crossover.** Sampling
+({func}`~giglib.tools.recombination.sample_crossover`) checks a proposed break's rate before its
+homology, so a break in a region of rate zero (e.g. a centromere) costs one trace. Choosing from
+all the allowed crossovers ({func}`~giglib.tools.recombination.allowed_crossovers`, "listing")
+instead finds all the homology first, which can be very costly in a repeat array: from identical
+founders, every unit of a centromere is homologous to every unit of the other genome's, and in a
+test with a 400-unit centromere (1 Mb, 10 diploids) listing took about 100 s per generation,
+against 0.02 s for sampling. So with `rates`, listing only finds homology for the stretches of `u`
+between breaks of rate zero, and a chain of homology is measured within such a stretch, so is cut
+by a region of rate zero. That changes which breaks are allowed only next to such a region (within
+`min_chain_length`), where a chain is long enough only by running through it: arguably not
+evidence of homology for crossing over, as nothing in the region can recombine. Sampling measures
+chains through such regions by default, which needs no more tracing, so the two can differ there;
+with `chains_cut_by_zero_rate=True` (intended only for testing) it cuts them too (tracing the rates within `min_chain_length`
+of an accepted break), and allows exactly the same breaks as listing, which is how listing, with
+the rates found in full, serves as an exact reference in tests. Where a region has a small but
+non-zero rate, its homology can't be skipped, so listing still pays for it (about 130 s per
+generation in the same test, at a rate of 0.1): with a centromere of non-zero rate, only sampling
+is practical, and is what needs testing at scale.
 
 **The rate of a break is the rate of the base before it.** A crossover happens at a break, between
 positions `b - 1` and `b`, but its rate is taken to be the rate of the base `b - 1`, found by
@@ -712,7 +755,14 @@ break of the same map node, so have the same rate, and the question of combining
   simplified fully every 10), an accepted proposal cost nothing extra, as the homology search
   traces `u` to its root anyway and reuses that trace: about 0.6 ms per meiosis with no map, a
   uniform map, or a map with a cold tenth of the genome. So uniform rates can stay the default,
-  needing no map node, and maps without hotspots are cheap.
+  needing no map node, and maps without hotspots are cheap. The trace is shared: the rate is
+  found by tracing `u`, and the homology search for an accepted break reuses that trace (through
+  the cache of `Tables._lineage`), tracing only `v`. A map node is usually older than `u`'s MRCA
+  with `v`, but needn't be (e.g. a change in one lineage), and for now the rate trace always goes
+  to the end of `u`'s lineage. Since the acceptance threshold is drawn before tracing, a
+  rejection could instead be decided at the first map node with a map, without tracing further
+  (and an acceptance carry on from there): this saves nothing while maps are only on lineage
+  ends, so is left until maps are put on younger nodes.
 - **The acceptance rate** is the mean rate divided by `r_max`: nearly one for a centromere, but
   small for maps with hotspots (e.g. 100 times the background rate), each rejected proposal
   costing a trace. In the same prototype, with 1% of the genome at 100 times the background rate
@@ -726,12 +776,14 @@ break of the same map node, so have the same rate, and the question of combining
 - **The fall-back, weighted by rate**, traces every run of `u`'s allowed breaks that reaches the
   map node through the same iedges: in the prototype, 3 to 4 times as long as listing them
   uniformly (17 to 21 rather than 4.6 ms per meiosis).
-- **What if no map node is reached** (e.g. a root that isn't one)? This shouldn't happen if the
-  simulator flags every founder (or the grand MRCA) as a map node, which is cheap, as a map node
-  with no map has the default rate (above), and if simplification keeps map nodes. So reaching a
-  root that isn't a map node raises an error, as a sign of a bug, rather than quietly using the
-  default. (Checking in advance that every lineage reaches a map node would mean tracing
-  everything.)
+- **What if no map node is reached** (e.g. a root that isn't one)? Settled: every lineage end is
+  flagged when the founders are made (above), and simplification keeps every node where a
+  lineage ends (as _tskit_'s `keep_input_roots=True` does), with its flags and metadata, and
+  doesn't give it a parent, so a lineage that ends at a node that isn't a map node raises an
+  error, as a sign of a bug, rather than quietly using the default. So for now, with maps only
+  on lineage ends, simplification needs no option to keep map nodes. A map on a node that isn't
+  a lineage end (e.g. a change in one lineage, or a checkpoint) would need one: a kept node's
+  map is in its own coordinates, so simplification must keep the node itself, not bypass it.
 
 (sec_design_recombination_colinear)=
 

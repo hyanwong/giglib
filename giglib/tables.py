@@ -31,6 +31,7 @@ _BITS = types.SimpleNamespace(
     **{name: int(flag) for name, flag in ValidFlags.__members__.items()}
 )  # unique versions of node tables (see NodeTable._changed)
 NODE_IS_SAMPLE = Const.NODE_IS_SAMPLE  # alias for tskit.NODE_IS_SAMPLE
+NODE_HAS_RECOMBINATION_RATE = Const.NODE_HAS_RECOMBINATION_RATE
 
 
 class _UnpackableAsKeywords:
@@ -1396,7 +1397,12 @@ class NodeTable(BaseExtraTable):
         ``nodes[u] = nodes[u]._replace(flags=NODE_IS_SAMPLE)``. As for _tskit_'s tables.
         If the node's time changes, the requirements that depend on node times are
         checked again by the next :meth:`~giglib.Tables.validate` (see
-        :ref:`sec_validation`).
+        :ref:`sec_validation`). Changing whether a node is a map node
+        (:data:`~giglib.NODE_HAS_RECOMBINATION_RATE`), or replacing any row of a map node,
+        also counts as changing the table, so that maps read from it are read again.
+        Metadata is stored as given, not copied, so it should be changed by replacing the
+        row with new metadata, not by changing the stored object in place (which can't be
+        seen as a change).
 
         :param int index: The ID of the row to replace
         :param NodeTableRow row: The new row
@@ -1407,10 +1413,15 @@ class NodeTable(BaseExtraTable):
         # Converted in full before anything is changed, so that if any field can't be
         # stored (e.g. an individual ID too large for the column), the row is unchanged
         new = np.array((row.time, row.flags, row.individual), dtype=self._data.dtype)
-        time_changed = new["time"] != self._data[index]["time"]
+        old_flags = self._data[index]["flags"]
+        changed = new["time"] != self._data[index]["time"]
+        # (A map node's metadata is not compared with the old, which may be the same object,
+        # changed in place)
+        if (old_flags | new["flags"]) & NODE_HAS_RECOMBINATION_RATE:
+            changed = True
         self._data[index] = new
         self._extra_data[index] = [row.metadata]
-        if time_changed:
+        if changed:
             self._changed()
 
     def filter(self, flags=None, time=None, *, candidates=None):

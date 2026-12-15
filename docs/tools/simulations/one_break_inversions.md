@@ -29,8 +29,8 @@ grows as their ancestry does). It is kept as a reference: without structural var
 results are identical to those of a simple _tskit_ forward simulator (which the tests check).
 There are much faster ways, which only look at the homology near a proposed break
 ({func}`~giglib.tools.recombination.sample_crossover`, used by the
-{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` with
-`sample_crossovers=True`; see the {ref}`design note on finding homology <sec_design_finding_homology>`).
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>` by default;
+see the {ref}`design note on finding homology <sec_design_finding_homology>`).
 
 The first generation has a common ancestor, at time +inf, through which its genomes are
 homologous (see {ref}`sec_tools_simulation`), so converting the result to a tree sequence needs

@@ -31,6 +31,7 @@ from .util import (
 
 NULL = Const.NULL
 NODE_IS_SAMPLE = Const.NODE_IS_SAMPLE
+NODE_HAS_RECOMBINATION_RATE = Const.NODE_HAS_RECOMBINATION_RATE
 UNKNOWN_TIME = Const.UNKNOWN_TIME
 
 _print_options = {"max_lines": 40}

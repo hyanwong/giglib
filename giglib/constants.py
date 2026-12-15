@@ -9,6 +9,9 @@ class Const:
     # ``flags & ~NODE_IS_SAMPLE`` work (NumPy 2 refuses a negative Python int here)
     NODE_IS_SAMPLE = np.uint32(tskit.NODE_IS_SAMPLE)
     NODE_IS_RE = np.uint32(1 << 19)  # marks recombination nodes, mainly for testing
+    # Marks a *map node*, whose metadata has a recombination map, found by tracing (the
+    # first of the bits 10-15 used by the core, see sec_design_recombination_map_nodes)
+    NODE_HAS_RECOMBINATION_RATE = np.uint32(1 << 10)
 
     #: The default NULL integer value, identical to :data:`tskit:tskit.NULL`
     NULL = tskit.NULL

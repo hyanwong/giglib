@@ -502,8 +502,7 @@ class TestMicrosatelliteSim:
 
     def test_crossovers_continue(self):
         # Every child has a crossover (inheriting from both parents), however much the
-        # parents' microsatellites differ. (An unequal crossover would raise an error, as
-        # a microsatellite would be inherited twice, or not at all.)
+        # parents' microsatellites differ
         sim, _ = self.simulate()
         parents = {}
         for ie in sim.tables.iedges:
@@ -524,13 +523,28 @@ class TestMicrosatelliteSim:
         _, gig = self.simulate(mutation_rate=0)
         assert {gig.sequence_length(u) for u in gig.sample_nodes().ids} == {200}
 
-    def test_mostly_microsatellite(self):
-        # A microsatellite covers 180 of the 200 positions, leaving room for crossovers
-        # only either side of it: every meiosis still has one (with no limit on tries)
+    def test_crossovers_in_microsatellites(self):
+        # A microsatellite covers 180 of the 200 positions, and crossovers are allowed in it
         _, gig = self.simulate(loci=[(10, 1, 180)], mutation_rate=0, gens=20)
-        for ie in gig.iedges:
-            # Each break between two parents is outside the microsatellite
-            assert ie.child_left < 10 or ie.child_left > 190
+        assert any(10 < ie.child_left < 190 for ie in gig.iedges if ie.child_left > 0)
+
+    @pytest.mark.parametrize("seed", range(4))
+    def test_loci_match_the_graph(self, seed):
+        # Each position of each recorded locus traces up to the same locus of the founders'
+        # common ancestor, in the same phase of its repeat unit, and the positions either
+        # side of it don't: so the record matches the graph, even where crossovers have
+        # fallen in microsatellites (possibly unequal ones, changing their numbers of units)
+        loci = ((20, 2, 5), (70, 3, 4), (120, 1, 30))
+        sim, gig = self.simulate(loci=loci, min_chain_length=20, gens=10, seed=seed)
+        founder = sorted(loci)
+        for u in gig.sample_nodes(time=0).ids:
+            for (start, unit, num), (founder_start, _, founder_num) in zip(sim.loci[u], founder):
+                for x in range(start - 1, start + unit * num + 1):
+                    root = gig.tables.lineage(u, x)[-1]
+                    in_founder_locus = founder_start <= root.position < founder_start + unit * founder_num
+                    assert in_founder_locus == (start <= x < start + unit * num)
+                    if in_founder_locus:
+                        assert (x - start) % unit == (root.position - founder_start) % unit
 
     def test_breaks_are_inside_the_genome(self):
         # With genomes of 2 positions, the only break strictly inside them is between
@@ -543,7 +557,7 @@ class TestMicrosatelliteSim:
                 assert [(ie.child_left, ie.child_right) for ie in iedges] == [(0, 1), (1, 2)]
                 assert iedges[0].parent != iedges[1].parent
 
-    def simulate_with_centromere(self, *, centromere=(200, 10, 10), gens=8, seed=1):
+    def simulate_with_centromere(self, *, centromere=(200, 10, 10), centromere_rate=0.5, gens=8, seed=1, **kwargs):
         # A centromere of 10 units of 10 positions, at 200-300 of genomes of 400
         sim = DTWF_microsatellite_sim(
             self.loci,
@@ -551,8 +565,9 @@ class TestMicrosatelliteSim:
             min_chain_length=100,
             max_gap=20,
             centromere=centromere,
-            centromere_rate=0.5,
+            centromere_rate=centromere_rate,
             centromere_mean_units=3,
+            **kwargs,
         )
         gig = sim.run(num_diploids=5, seq_lens=[400], gens=gens, random_seed=seed)
         return sim, gig
@@ -635,6 +650,38 @@ class TestMicrosatelliteSim:
         sim = DTWF_microsatellite_sim([(195, 2, 5)], mutation_rate=0, min_chain_length=1, max_gap=0)
         with pytest.raises(ValueError, match="within the sequence"):
             sim.run(num_diploids=2, seq_lens=[200], gens=1, random_seed=1)
+
+    def test_centromere_rate_on_the_grand_mrca(self):
+        # Every unit of the centromere is a copy of the grand MRCA's 200-209, which has the
+        # centromere's rate, and the grand MRCA's other positions the default rate (1)
+        sim, gig = self.simulate_with_centromere(gens=1, centromere_recombination_rate=0.5)
+        root = gig.nodes[sim.grand_mrca]
+        assert root.flags & giglib.NODE_HAS_RECOMBINATION_RATE
+        assert root.metadata == {"recombination_rate": [{"position": [0, 200, 210, 400], "rate": [1, 0.5, 1]}]}
+
+    @pytest.mark.parametrize("sample_crossovers", [False, True])
+    def test_crossovers_in_the_centromere(self, sample_crossovers):
+        # With a rate in the centromere, some children inherit it from both parents, and
+        # each centromere unit still traces to the grand MRCA's unit, in phase. The arrays
+        # change only by unequal crossovers, so stay long enough for crossovers to be seen
+        sim, gig = self.simulate_with_centromere(
+            centromere_rate=0, centromere_recombination_rate=1, sample_crossovers=sample_crossovers, gens=10
+        )
+        cut = 0
+        for u in gig.sample_nodes().ids:
+            start, unit, num = sim.loci[u][-1]
+            parents = {
+                ie.parent
+                for ie in gig.iedges_for_child(u)
+                if ie.child_left < start + unit * num and ie.child_right > start
+            }
+            cut += len(parents) > 1
+            for x in range(start - 1, start + unit * num + 1):
+                root = gig.tables.lineage(u, x)[-1]
+                assert (200 <= root.position < 210) == (start <= x < start + unit * num)
+                if start <= x < start + unit * num:
+                    assert (x - start) % unit == root.position - 200
+        assert cut > 0
 
 
 class TestMicrosatellitesBackward:
@@ -846,6 +893,26 @@ class TestMicrosatellitesBackward:
             assert len(parents) == 1
         assert len(sizes) > 1
 
+    @pytest.mark.parametrize("simplify", [{"simplify_interval": 2}, {"full_simplify_interval": 1}])
+    def test_centromere_rate_continued_forward(self, simplify):
+        # From a tree sequence, the centromere's units trace to its repeat ancestor, which
+        # has its rate, and every lineage ends at a map node, including after simplifying
+        # (which keeps the nodes where lineages end, so the map nodes)
+        sim, gig = self.simulate_with_centromere(5, centromere_recombination_rate=1, **simplify)
+        (ancestor,) = (u for u in gig.nodes if (u.metadata or {}).get("microsatellite", {}).get("position") == 650)
+        assert ancestor.flags & giglib.NODE_HAS_RECOMBINATION_RATE
+        assert ancestor.metadata["recombination_rate"] == [{"position": [0, 5], "rate": [1]}]
+        cut = 0
+        for u in gig.sample_nodes(time=0).ids:
+            start, unit, num = sim.loci[u][2]
+            parents = {
+                ie.parent
+                for ie in gig.iedges_for_child(u)
+                if ie.child_left < start + unit * num and ie.child_right > start
+            }
+            cut += len(parents) > 1
+        assert cut > 0
+
     def test_centromere_continued_from_a_graph(self):
         # sim.loci says which locus is the centromere, so continuing from the converted
         # founders is the same as continuing from the tree sequence
@@ -857,6 +924,40 @@ class TestMicrosatellitesBackward:
         from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
         _, from_ts = self.simulate_with_centromere(5)
         assert from_graph.tables == from_ts.tables
+
+    def test_centromere_rate_from_the_graph(self):
+        # Continuing a GIG uses its maps, not the constructor's rate
+        converter, founders = self.simulate_with_centromere(0, centromere_recombination_rate=1)
+        loci = converter.loci.subset(founders.sample_nodes().ids)
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        gig = sim.run_from_graph(founders, loci, 2, random_seed=1)
+        (ancestor,) = (u for u in gig.nodes if (u.metadata or {}).get("microsatellite", {}).get("position") == 650)
+        assert ancestor.metadata["recombination_rate"] == [{"position": [0, 5], "rate": [1]}]
+
+    def test_map_on_a_node_with_a_parent(self):
+        # Simplification could bypass such a node, so its map isn't supported
+        converter, founders = self.simulate_with_centromere(0)
+        loci = converter.loci.subset(founders.sample_nodes().ids)
+        tables = founders.dump_tables()
+        u = int(founders.sample_nodes().ids[0])
+        row = tables.nodes[u]
+        flags = row.flags | giglib.NODE_HAS_RECOMBINATION_RATE
+        tables.nodes[u] = row._replace(flags=flags, metadata={"recombination_rate": [0.5]})
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        with pytest.raises(ValueError, match="maps are only supported on roots"):
+            sim.run_from_graph(tables.graph(), loci, 1, random_seed=1)
+
+    def test_lineage_end_not_a_map_node(self):
+        # A lineage that ends at a node that isn't a map node (e.g. lost by an edit) is an error
+        converter, founders = self.simulate_with_centromere(0)
+        loci = converter.loci.subset(founders.sample_nodes().ids)
+        tables = founders.dump_tables()
+        for u in np.flatnonzero(np.isfinite(tables.nodes.time)).tolist():
+            row = tables.nodes[u]
+            tables.nodes[u] = row._replace(flags=row.flags & ~giglib.NODE_HAS_RECOMBINATION_RATE)
+        sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        with pytest.raises(ValueError, match="isn't a map node"):
+            sim.run_from_graph(tables.graph(), loci, 2, random_seed=1)
 
     def test_centromere_converted_twice(self):
         # Continuing a GIG doesn't change the centromere given to the constructor, so the
@@ -962,8 +1063,11 @@ class TestSimplifyingAsItGoes:
     """
 
     def microsatellite_sim(self, **kwargs):
+        # Listing, as sampled crossovers depend on the simplifications (see #335)
         loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
-        return DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20, **kwargs)
+        return DTWF_microsatellite_sim(
+            loci, mutation_rate=0.2, min_chain_length=100, max_gap=20, sample_crossovers=False, **kwargs
+        )
 
     @pytest.mark.parametrize(
         "intervals", [{"simplify_interval": 3}, {"simplify_interval": 2, "full_simplify_interval": 5}]

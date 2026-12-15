@@ -712,8 +712,8 @@ periodically to the same ancestral positions. This won't find repeats that are o
 sequence, and may find repeats by ancestry that have since diverged in sequence. How far back to
 look, the period, and how to treat higher-order repeats would all need defining.
 
-**Crossovers can reasonably be allowed in microsatellites** (the simulators exclude them at
-present): there is no need to exclude them just because they are repeats. A crossover between
+**Crossovers can reasonably be allowed in microsatellites** (the forward microsatellite
+simulator allows them, {issue}`399`): there is no need to exclude them just because they are repeats. A crossover between
 alleles of different lengths can change the number of repeats in the child, depending on how chains
 of homology are made through the array (see {ref}`sec_design_finding_homology`). But this is not
 replication slippage, the main way in which microsatellites change length, and doesn't reproduce how
