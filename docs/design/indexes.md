@@ -2,9 +2,9 @@
 
 # Indexes of the tables
 
-**Status: Implemented** (the indexes as they are now, including flat arrays for the index of
-iedges by child); **Proposed** (a flat index of mutations by node, and an index of iedges by parent
-on the tables, {issue}`392`). The indexes that the tables and graphs
+**Status: Implemented** (the indexes as they are now, including flat arrays for the indexes of
+iedges by child and of mutations by node); **Proposed** (an index of iedges by parent on the
+tables, {issue}`392`). The indexes that the tables and graphs
 keep, so that algorithms needn't scan whole tables: how each is kept up to date, when it can be
 trusted, and which traversals of the graph use it. Related: {ref}`sec_design_tracing` (tracing up
 the graph, the main use of the index of iedges by child), {ref}`sec_design_storage` (how the
@@ -15,22 +15,23 @@ genomes, rather than an index of the rows of a table.
 
 ## Summary
 
-- **Iedges by child** (`IEdgeTable._child_start` and `_child_end`), for tracing *up* the graph: kept up to
+- **Iedges by child** (`IEdgeTable._child_rows`), for tracing *up* the graph: kept up to
   date by the tables as each row is added, and trusted for the validated rows.
-- **Mutations by node** (`MutationTable._id_range_for_node`), for finding a node's mutations, e.g.
+- **Mutations by node** (`MutationTable._node_rows`), for finding a node's mutations, e.g.
   when decoding alleles: kept up to date by the tables.
 - **Iedges by parent** (`Graph._iedge_map_sorted_by_parent` and `Graph._id_range_for_parent`), for
   tracing *down* the graph: only built when a {class}`~giglib.Graph` is created, so there is none
   on tables that are still being added to.
 - **Sample IDs**, cached when a {class}`~giglib.Graph` is created.
 
-The index of iedges by child is two flat arrays, of 16 bytes per node in all. The other two are
-nested Python dicts of row ranges, `{node: {chromosome: [start, end]}}`, which cost a few hundred
-bytes per node (see the open questions).
+The indexes of iedges by child and of mutations by node are the same structure, `_RowRanges`: two
+flat arrays, of 16 bytes per node in all. The index of iedges by parent is a nested Python dict of
+row ranges, `{parent: {chromosome: [start, end]}}`, which costs a few hundred bytes per node (see
+the open questions).
 
 ## Iedges by child
 
-Two `int64` arrays indexed by node ID: the first row of each child, and one more than its last (an
+A `_RowRanges`: two `int64` arrays indexed by node ID: the first row of each child, and one more than its last (an
 end of 0 means that it has no rows). They grow by doubling as rows of larger child IDs are added,
 and as an array can't be indexed by a negative ID, a row with a negative child ID is refused when it
 is added (rather than by validation). The index is used by
@@ -91,7 +92,10 @@ are all validated, while the iedges of the new generation are added (see
 
 ## Mutations by node
 
-The equivalent for mutations. It is updated as each row is added, with an internal flag
+The equivalent for mutations, using the same `_RowRanges` (so the rows of a node on a chromosome
+are found in the same way, and a row with a negative node ID is refused when it is added). It
+replaced a dict of dicts, as the index of iedges by child did ({issue}`392`). It is updated as each
+row is added, with an internal flag
 (`_node_ranges_valid`) recording whether mutations are still grouped by node, and ordered by
 chromosome then position within each node. It is rebuilt when rows are reordered or removed (e.g.
 by sorting), when copying, and (as a safeguard against edits through the internal arrays) when a
@@ -132,7 +136,6 @@ These are proposed in {issue}`392`, to be done in small steps, each measured bef
 Simplicity, and ease of porting to a compiled core (see {ref}`sec_design_storage_core`), come
 before cleverness.
 
-- **A flat index of mutations by node,** in the same way as the index of iedges by child.
 - **An index of iedges by parent on the tables,** built on demand (rather than kept up to date) by
   the same code that a {class}`~giglib.Graph` uses, and discarded when the iedges change. That needs
   a record of when existing iedge rows change (by sorting, simplifying, squashing or clearing), like
