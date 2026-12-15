@@ -2,8 +2,9 @@
 
 # Indexes of the tables
 
-**Status: Implemented** (the indexes as they are now); **Proposed** (simpler, flatter indexes, and
-an index of iedges by parent on the tables, {issue}`392`). The indexes that the tables and graphs
+**Status: Implemented** (the indexes as they are now, including flat arrays for the index of
+iedges by child); **Proposed** (a flat index of mutations by node, and an index of iedges by parent
+on the tables, {issue}`392`). The indexes that the tables and graphs
 keep, so that algorithms needn't scan whole tables: how each is kept up to date, when it can be
 trusted, and which traversals of the graph use it. Related: {ref}`sec_design_tracing` (tracing up
 the graph, the main use of the index of iedges by child), {ref}`sec_design_storage` (how the
@@ -14,7 +15,7 @@ genomes, rather than an index of the rows of a table.
 
 ## Summary
 
-- **Iedges by child** (`IEdgeTable._id_range_for_child`), for tracing *up* the graph: kept up to
+- **Iedges by child** (`IEdgeTable._child_start` and `_child_end`), for tracing *up* the graph: kept up to
   date by the tables as each row is added, and trusted for the validated rows.
 - **Mutations by node** (`MutationTable._id_range_for_node`), for finding a node's mutations, e.g.
   when decoding alleles: kept up to date by the tables.
@@ -23,21 +24,35 @@ genomes, rather than an index of the rows of a table.
   on tables that are still being added to.
 - **Sample IDs**, cached when a {class}`~giglib.Graph` is created.
 
-The first three are nested Python dicts of row ranges, `{node: {chromosome: [start, end]}}`, which
-cost a few hundred bytes per node (see the open questions).
+The index of iedges by child is two flat arrays, of 16 bytes per node in all. The other two are
+nested Python dicts of row ranges, `{node: {chromosome: [start, end]}}`, which cost a few hundred
+bytes per node (see the open questions).
 
 ## Iedges by child
 
-A dict mapping each child to a dict of `{chromosome: [start, end]}` row ranges. It is used by
+Two `int64` arrays indexed by node ID: the first row of each child, and one more than its last (an
+end of 0 means that it has no rows). They grow by doubling as rows of larger child IDs are added,
+and as an array can't be indexed by a negative ID, a row with a negative child ID is refused when it
+is added (rather than by validation). The index is used by
 {meth}`~giglib.tables.IEdgeTable.ids_for_child` and by every algorithm that traces up the graph
-(see {ref}`sec_design_tracing`).
+(see {ref}`sec_design_tracing`). It replaced a dict of dicts, `{child: {chromosome: [start, end]}}`,
+which cost about 444 bytes per child, against 16 ({issue}`392`).
+
+**The rows on a chromosome** are found from the `child_chromosome` column, within the child's rows
+(which needs them to be adjacent and ordered by chromosome, as the validity flags record). If the
+first and last of them are on the chromosome, so are all of them, which is always the case with a
+single chromosome, so needs no search; otherwise, a binary search of the column finds them (which
+took about 2.9 µs, against well under a microsecond for the rest of a step of a trace, so is kept off
+the usual path). Methods that ask which chromosomes a child has
+({meth}`~giglib.tables.IEdgeTable.chromosomes_as_child`, `edges_exist_for_child`) look at the rows
+from its first to its last, which include all its rows whether or not they are adjacent, so work
+before validation too.
 
 ### Keeping it up to date
 
 Adding a row ({meth}`~giglib.tables.IEdgeTable.add_row`) updates the index in constant time: the
-first row of a child and chromosome sets its range to that row alone, and each later row moves the
-end of the range to just after it. So the range always runs from the first row of the child (on
-that chromosome) to its last. It only lists exactly the child's rows if they are adjacent (with no
+first row of a child sets its range to that row alone, and each later row moves the end of the
+range to just after it. So the range always runs from the first row of the child to its last. It only lists exactly the child's rows if they are adjacent (with no
 rows of other children between them), and only lists them in order of position if they were added
 in that order. These are requirements recorded by the validity flags
 ({data}`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT`, and the order by chromosome and then by
@@ -48,7 +63,7 @@ by child time.
 Operations that reorder or remove rows ({meth}`~giglib.Tables.sort`,
 {meth}`~giglib.tables.IEdgeTable.squash`, {meth}`~giglib.Tables.simplify`,
 {meth}`~giglib.tables.IEdgeTable.clear`) rebuild the index from their output, and those that
-renumber nodes ({meth}`~giglib.Tables.remove_non_ancestral_nodes`) renumber its keys. Existing rows
+renumber nodes ({meth}`~giglib.Tables.remove_non_ancestral_nodes`) renumber its entries. Existing rows
 can't otherwise be edited (the columns are read-only), so the index can't become stale.
 
 ### Validated rows and the index
@@ -117,19 +132,7 @@ These are proposed in {issue}`392`, to be done in small steps, each measured bef
 Simplicity, and ease of porting to a compiled core (see {ref}`sec_design_storage_core`), come
 before cleverness.
 
-- **Flat arrays rather than nested dicts.** Node IDs are dense, and each child's iedges are adjacent
-  in a valid GIG, so the index by child could be two integer arrays indexed by node ID, the first
-  and end rows of each child, with the range for a chromosome found from the `child_chromosome`
-  column. Measured on single-chromosome children: about 444 bytes per child for the nested dicts,
-  against 8 bytes for two `int32` arrays, and a lookup no slower. But finding a chromosome's range
-  by binary search of that column (with `np.searchsorted`) took about 2.9 µs, roughly doubling each
-  step of a trace, so it needs a fast path: if the first and last rows of a child are on the
-  requested chromosome, so are all of them (always the case with a single chromosome). The index
-  of mutations by node could follow.
-- **Behaviour before validation.** The index now records each child's first and last rows even if
-  they aren't adjacent; one span per child keeps the check of validated rows working, but methods
-  that ask about a child's chromosomes (`edges_exist_for_child(u, chromosome=...)`,
-  `chromosomes_as_child()`) would need the adjacency flags, or a scan.
+- **A flat index of mutations by node,** in the same way as the index of iedges by child.
 - **An index of iedges by parent on the tables,** built on demand (rather than kept up to date) by
   the same code that a {class}`~giglib.Graph` uses, and discarded when the iedges change. That needs
   a record of when existing iedge rows change (by sorting, simplifying, squashing or clearing), like

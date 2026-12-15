@@ -16,7 +16,7 @@ import pytest
 
 import giglib as gigl
 from giglib.constants import ValidFlags
-from tests.gigutil import valid_tables_without_flags
+from tests.gigutil import random_tables, valid_tables_without_flags
 
 
 class TestPreallocation:
@@ -74,31 +74,120 @@ class TestFrozenStorage:
             assert not table._data.flags.writeable
 
 
+def child_spans(iedges):
+    """The first row of each child and one more than its last, recomputed from the rows"""
+    spans = {}
+    for i, child in enumerate(iedges.child.tolist()):
+        first = spans.get(child, (i, i))[0]
+        spans[child] = (first, i + 1)
+    return spans
+
+
+def assert_index_matches_rows(iedges, num_nodes):
+    spans = child_spans(iedges)
+    for u in range(num_nodes + 2):  # (including nodes beyond any child)
+        assert iedges._span_for_child(u) == spans.get(u, (0, 0))
+
+
 class TestIEdgeIndex:
     def test_index_used_in_equality(self, trivial_gig):
         tables = trivial_gig.tables
         sample = trivial_gig.tables.sample_nodes()[0]
-        chrom = 0
         tables_copy = tables.copy()
         assert tables_copy.iedges == tables.iedges
         # Warning: this is a hack to test the index, and will invalidate it
-        tables_copy.iedges._id_range_for_child[sample][chrom][0] += 1
+        tables_copy.iedges._child_start[sample] += 1
         assert tables_copy.iedges != tables.iedges
-        tables_copy.iedges._id_range_for_child[sample][chrom][0] -= 1  # Restore
+        tables_copy.iedges._child_start[sample] -= 1  # Restore
         assert tables_copy.iedges == tables.iedges
+
+    def test_equality_ignores_spare_capacity(self, trivial_gig):
+        tables = trivial_gig.tables.copy()
+        tables.iedges._grow_child_index(1000)
+        assert tables.iedges == trivial_gig.tables.iedges
 
     def test_no_entry_for_childless_node(self):
         tables = gigl.Tables()
         tables.nodes.add_row(time=0)
         assert len(tables.iedges.ids_for_child(0)) == 0
-        assert 0 not in tables.iedges._id_range_for_child
+        assert tables.iedges._span_for_child(0) == (0, 0)
+        assert tables.iedges._span_for_child(-1) == (0, 0)
 
     def test_cleared(self, trivial_gig):
         tables = trivial_gig.tables.copy()
         tables.iedges.add_row(0, 4, child_left=10, child_right=20)
-        assert len(tables.iedges._id_range_for_child) > 0
+        assert tables.iedges._num_indexed() > 0
         tables.iedges.clear()
-        assert len(tables.iedges._id_range_for_child) == 0
+        assert tables.iedges._num_indexed() == 0
+
+    def test_rows_not_adjacent(self):
+        # The index records the span from a child's first row to its last
+        tables = gigl.Tables()
+        for child in (0, 1, 0, 2):
+            tables.iedges.add_row(child, 3, child_right=1)
+        assert tables.iedges._span_for_child(0) == (0, 3)
+        assert tables.iedges._span_for_child(1) == (1, 2)
+        assert tables.iedges._span_for_child(2) == (3, 4)
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_matches_rows(self, seed):
+        # Kept up to date as rows are added one at a time (add_row) or in blocks
+        # (copying, sorting, simplifying), matching the index recomputed from the rows
+        tables = random_tables(seed, recombination=0.5)
+        assert_index_matches_rows(tables.iedges, len(tables.nodes))
+        copy = tables.copy()
+        assert_index_matches_rows(copy.iedges, len(copy.nodes))
+        tables.sort()
+        assert_index_matches_rows(tables.iedges, len(tables.nodes))
+        tables.simplify()
+        assert_index_matches_rows(tables.iedges, len(tables.nodes))
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_matches_rows_after_removing_nodes(self, seed):
+        tables = random_tables(seed, recombination=0.5)
+        tables.sort()
+        tables.remove_non_ancestral_nodes()
+        assert_index_matches_rows(tables.iedges, len(tables.nodes))
+
+    def test_rows_appended_in_a_block(self):
+        tables = gigl.Tables()
+        tables.iedges.add_row(1, 3, child_right=1)
+        block = tables.iedges._data[:0].copy()
+        rows = np.zeros(3, dtype=block.dtype)
+        rows["child"] = [2, 1, 2]
+        rows["parent"] = 3
+        rows["child_right"] = rows["parent_right"] = 1
+        tables.iedges._append_rows(rows)
+        assert_index_matches_rows(tables.iedges, 4)
+
+    def test_negative_child_in_a_block(self):
+        # The error leaves the table and its index unchanged
+        tables = gigl.Tables()
+        tables.iedges.add_row(0, 1, child_left=0, child_right=1, parent_left=0, parent_right=1)
+        rows = np.zeros(2, dtype=tables.iedges._data.dtype)
+        rows["child"] = [1, -1]
+        with pytest.raises(ValueError, match="child IDs must be non-negative"):
+            tables.iedges._append_rows(rows)
+        assert len(tables.iedges) == 1
+        assert not tables.iedges.edges_exist_for_child(1)
+        assert_index_matches_rows(tables.iedges, 2)
+
+    def test_range_for_chromosome(self):
+        # A child's rows on each chromosome, found from the chromosome column (with no
+        # search if all its rows are on one chromosome)
+        tables = gigl.Tables()
+        for chromosome in (0, 0, 2, 5, 5, 5):
+            tables.iedges.add_row(0, 1, child_right=1, child_chromosome=chromosome, parent_chromosome=chromosome)
+        tables.iedges.add_row(2, 1, child_right=1, child_chromosome=3, parent_chromosome=3)
+        iedges = tables.iedges
+        assert iedges._range_for_child(0, 0) == (0, 2)
+        assert iedges._range_for_child(0, 2) == (2, 3)
+        assert iedges._range_for_child(0, 5) == (3, 6)
+        assert iedges._range_for_child(0, 1) == (0, 0)
+        assert iedges._range_for_child(0, 7) == (0, 0)
+        assert iedges._range_for_child(2, 3) == (6, 7)
+        assert iedges._range_for_child(2, 0) == (0, 0)
+        assert iedges._range_for_child(1, 0) == (0, 0)
 
 
 class TestMutationIndex:
