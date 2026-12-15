@@ -139,6 +139,28 @@ for i, (u, ax) in enumerate(zip(genomes, axes)):
     ax.set_ylabel(f"genome {u}", rotation=0, ha="right", va="center")
 ```
 
+**Choosing the repeat unit.** Real centromeres are made of alpha-satellite monomers of about
+171 bp, arranged in higher-order repeats (HORs) of several monomers (e.g. 12, so about 2 kb),
+which are themselves repeated in tandem. Monomers within a HOR differ from each other by 20-40%,
+but copies of a HOR by only a few per cent. The repeat unit can be either: the monomer
+(`centromere=(position, 171, num_monomers)`), or the HOR (e.g. `centromere=(position, 2052,
+num_hors)`), which then changes by whole HORs, as real arrays mostly do, but whose monomers aren't
+homologous to each other. The fewer units that are identical copies of the same base unit, the
+better: the homology between two arrays of such units has a record for each pair of units, so
+grows as the square of their number, and using HORs rather than monomers divides it by the square
+of the number of monomers in a HOR (144 for 12).
+
+Better still is a more nested history, in which the units are copies of each other, through a
+tree of duplications, rather than all direct copies of one base unit. Homology is found through
+the first common ancestor of two positions ({meth}`~giglib.Tables.find_homology`), so with a
+nested history, a unit's first common ancestor with the other array is usually its own recent
+copy (or, between individuals, the same unit inherited from their common ancestor), giving a few
+records per unit. When every unit is a direct copy of the same base unit, all the units meet at
+once, in that unit, and every pair of them is homologous through it. From identical founders, the
+centromere starts in this worst case, and develops a nested history as its units are duplicated
+and deleted over the generations. Founders from a tree sequence (below) are much better: their
+units first meet in their allelic ancestors, before reaching the shared base unit.
+
 A population with realistic variation at its microsatellites, simulated backward in time with
 msprime, can be continued with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_tree_sequence`, rather
