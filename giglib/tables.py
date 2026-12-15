@@ -440,6 +440,110 @@ def _padded(array, size):
     return result
 
 
+class _RowRanges:
+    """
+    An index of the rows of a table by node ID (e.g. iedges by child, or mutations by
+    node): for each node, its first row and one more than its last, whether or not its
+    rows are adjacent. If they are, the rows between are exactly the node's rows, which
+    the table's validity flags record. Two arrays indexed by node ID, so that a lookup
+    takes constant time and each node costs 16 bytes (see :ref:`sec_design_indexes`).
+    """
+
+    def __init__(self):
+        # An end of 0 means that the node has no rows (as does a node beyond the arrays)
+        self.start = np.zeros(0, dtype=np.int64)
+        self.end = np.zeros(0, dtype=np.int64)
+
+    def copy(self):
+        copy = _RowRanges()
+        copy.start, copy.end = self.start.copy(), self.end.copy()
+        return copy
+
+    def __eq__(self, other):
+        # Compared up to the last node with rows (the arrays can have different lengths,
+        # as they grow by doubling)
+        n = max(self.num_nodes(), other.num_nodes())
+        return np.array_equal(_padded(self.start, n), _padded(other.start, n)) and np.array_equal(
+            _padded(self.end, n), _padded(other.end, n)
+        )
+
+    def num_nodes(self):
+        # One more than the largest node with rows (0 if none)
+        with_rows = np.flatnonzero(self.end)
+        return int(with_rows[-1]) + 1 if len(with_rows) else 0
+
+    def _grow(self, node):
+        # Make the arrays long enough to hold node (doubling, so that growing one node at
+        # a time takes constant time per node on average)
+        size = max(node + 1, 2 * len(self.end))
+        self.start = _padded(self.start, size)
+        self.end = _padded(self.end, size)
+
+    def add(self, node, row):
+        # Add ``row``, of ``node`` (a non-negative int), which must come after all the rows
+        # added so far
+        if node >= len(self.end):
+            self._grow(node)
+        if self.end[node] == 0:
+            self.start[node] = row
+        self.end[node] = row + 1
+
+    def add_block(self, nodes, first):
+        # Add the rows from ``first`` onwards, of the given nodes (non-negative), as
+        # ``add`` does for each, in order
+        if len(nodes) == 0:
+            return
+        if nodes.max() >= len(self.end):
+            self._grow(int(nodes.max()))
+        rows = np.arange(first, first + len(nodes), dtype=np.int64)
+        no_row = first + len(nodes)
+        starts = np.full(len(self.end), no_row, dtype=np.int64)
+        np.minimum.at(starts, nodes, rows)
+        no_rows_yet = (self.end == 0) & (starts < no_row)
+        self.start[no_rows_yet] = starts[no_rows_yet]
+        np.maximum.at(self.end, nodes, rows + 1)
+
+    def renumbered(self, mapping):
+        # The index after the nodes are renumbered, with the rows in the same order:
+        # node mapping[i] becomes node i (and nodes not in the mapping must have no rows)
+        result = _RowRanges()
+        size = max(len(self.end), int(mapping.max()) + 1 if len(mapping) else 0)
+        result.start = _padded(self.start, size)[mapping]
+        result.end = _padded(self.end, size)[mapping]
+        return result
+
+    def span(self, u):
+        """
+        The first row of node ``u`` and one more than its last, as a tuple of ints, or
+        (0, 0) if it has none
+        """
+        # .item() reads a single value as a Python int, much faster than indexing
+        ends = self.end
+        if not 0 <= u < len(ends):
+            return 0, 0
+        end = ends.item(u)
+        if end == 0:
+            return 0, 0
+        return self.start.item(u), end
+
+    def range(self, u, chromosome, chromosomes):
+        """
+        The rows of node ``u`` on ``chromosome``, as a (start, end) tuple ((0, 0) if none),
+        given the table's chromosome column. Only correct if ``u``'s rows are adjacent and
+        ordered by chromosome, which the caller must check (with the validity flags)
+        """
+        start, end = self.span(u)
+        if start == end:
+            return 0, 0
+        # The usual case, e.g. a single chromosome: all the rows are on it, so no search
+        if chromosomes.item(start) == chromosome and chromosomes.item(end - 1) == chromosome:
+            return start, end
+        within = chromosomes[start:end]
+        left = start + int(np.searchsorted(within, chromosome, side="left"))
+        right = start + int(np.searchsorted(within, chromosome, side="right"))
+        return (left, right) if left < right else (0, 0)
+
+
 class BaseTable:
     _RowClass = None
     _non_int64_fieldtypes = types.MappingProxyType({})  # By default all fields are int64
@@ -802,19 +906,15 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         copy._flags = self._flags
         copy._num_validated = self._num_validated
         copy._nodes_version = self._nodes_version
-        copy._child_start = self._child_start.copy()
-        copy._child_end = self._child_end.copy()
+        copy._child_rows = self._child_rows.copy()
         return copy
 
     def clear(self):
         """
         Deletes all rows in this table.
         """
-        # The index of the rows of each child (see sec_design_indexes): for child u, its
-        # first row, and one more than its last, whether or not its rows are adjacent.
-        # An end of 0 means that u has no rows (as does u beyond the end of the arrays)
-        self._child_start = np.zeros(0, dtype=np.int64)
-        self._child_end = np.zeros(0, dtype=np.int64)
+        # The index of the rows of each child (see sec_design_indexes)
+        self._child_rows = _RowRanges()
         super().clear()
         self.flags = ValidFlags.IEDGES_ALL  # an empty table satisfies all the requirements
         # A new serial number whenever the table is created or cleared, so that the
@@ -864,91 +964,19 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         Raise a ValueError unless all the iedges of child ``u`` are validated rows
         """
         if self._num_validated < len(self):
-            if self._span_for_child(u)[1] > self._num_validated:
+            if self._child_rows.span(u)[1] > self._num_validated:
                 raise ValueError(
                     f"The iedges of node {u} include rows that have not been validated: call tables.validate() first"
                 )
 
     def __eq__(self, other):
-        if self.flags != other.flags:
+        if self.flags != other.flags or self._child_rows != other._child_rows:
             return False
-        # The indexes are compared up to the last child with rows (the arrays can have
-        # different lengths, as they grow by doubling)
-        n = max(self._num_indexed(), other._num_indexed())
-        for mine, theirs in ((self._child_start, other._child_start), (self._child_end, other._child_end)):
-            if not np.array_equal(_padded(mine, n), _padded(theirs, n)):
-                return False
         return super().__eq__(other)
 
-    def _num_indexed(self):
-        # One more than the largest child with rows (0 if none)
-        with_rows = np.flatnonzero(self._child_end)
-        return int(with_rows[-1]) + 1 if len(with_rows) else 0
-
-    def _grow_child_index(self, child):
-        # Make the index arrays long enough to hold child (doubling, so that growing
-        # one child at a time takes constant time per child on average)
-        size = max(child + 1, 2 * len(self._child_end))
-        self._child_start = _padded(self._child_start, size)
-        self._child_end = _padded(self._child_end, size)
-
-    def _index_row(self, child, rownum):
-        # Add row ``rownum``, of ``child``, to the index of the rows of each child
-        if child < 0:
-            raise ValueError(f"Iedge child IDs must be non-negative, not {child}")
-        if child >= len(self._child_end):
-            self._grow_child_index(child)
-        if self._child_end[child] == 0:
-            self._child_start[child] = rownum
-        self._child_end[child] = rownum + 1
-
-    def _index_rows(self, first):
-        # Add the rows from ``first`` to the end of the table to the index, as
-        # _index_row does for each, in order
-        child = self._data["child"][first:]
-        if len(child) == 0:
-            return
-        if child.max() >= len(self._child_end):
-            self._grow_child_index(int(child.max()))
-        rows = np.arange(first, len(self), dtype=np.int64)
-        starts = np.full(len(self._child_end), len(self), dtype=np.int64)
-        np.minimum.at(starts, child, rows)
-        no_rows_yet = (self._child_end == 0) & (starts < len(self))
-        self._child_start[no_rows_yet] = starts[no_rows_yet]
-        np.maximum.at(self._child_end, child, rows + 1)
-
-    def _span_for_child(self, u):
-        """
-        The first row of child ``u`` and one more than its last, as a tuple of ints, or
-        (0, 0) if it has none. The rows between are exactly ``u``'s rows only if they are
-        adjacent (as the validity flags record)
-        """
-        # .item() reads a single value as a Python int, much faster than indexing
-        ends = self._child_end
-        if not 0 <= u < len(ends):
-            return 0, 0
-        end = ends.item(u)
-        if end == 0:
-            return 0, 0
-        return self._child_start.item(u), end
-
     def _range_for_child(self, u, chromosome):
-        """
-        The rows of child ``u`` on ``chromosome``, as a (start, end) tuple ((0, 0) if none).
-        Only correct if ``u``'s rows are adjacent and ordered by chromosome, which the
-        caller must check (with the validity flags)
-        """
-        start, end = self._span_for_child(u)
-        if start == end:
-            return 0, 0
-        chromosomes = self._data["child_chromosome"]
-        # The usual case, e.g. a single chromosome: all the rows are on it, so no search
-        if chromosomes.item(start) == chromosome and chromosomes.item(end - 1) == chromosome:
-            return start, end
-        within = chromosomes[start:end]
-        left = start + int(np.searchsorted(within, chromosome, side="left"))
-        right = start + int(np.searchsorted(within, chromosome, side="right"))
-        return (left, right) if left < right else (0, 0)
+        # The rows of child u on chromosome (see _RowRanges.range)
+        return self._child_rows.range(u, chromosome, self._data["child_chromosome"])
 
     def add_row(
         self,
@@ -1042,7 +1070,10 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         # The new row is not yet checked, so the table loses its validity flags until
         # Tables.validate() is called (which then only needs to check the new rows)
         # Index keys are Python ints, even if e.g. numpy integers were passed in
-        self._index_row(int(child), num_rows)
+        child = int(child)
+        if child < 0:
+            raise ValueError(f"Iedge child IDs must be non-negative, not {child}")
+        self._child_rows.add(child, num_rows)
         # expand the visible data array
         self._data = self._datastore[0 : num_rows + 1]
 
@@ -1053,7 +1084,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         if len(rows) > 0 and rows["child"].min() < 0:
             raise ValueError(f"Iedge child IDs must be non-negative, not {int(rows['child'].min())}")
         start = super()._append_rows(rows, extra_data)
-        self._index_rows(start)
+        self._child_rows.add_block(self._data["child"][start:], start)
         return start
 
     def _from_tskit(self, kwargs):
@@ -1144,7 +1175,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
 
     def edges_exist_for_child(self, u, *, chromosome=None):
         if chromosome is None:
-            start, end = self._span_for_child(u)
+            start, end = self._child_rows.span(u)
             return end > start
         return chromosome in self.chromosomes_as_child(u)
 
@@ -1173,7 +1204,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
             "Cannot use this method unless iedges have adjacent child IDs and are ordered by chromosome",
         )
         if chromosome is None:
-            return np.arange(*self._span_for_child(u))
+            return np.arange(*self._child_rows.span(u))
         return np.arange(*self._range_for_child(u, chromosome))
 
     def id_for_child_at(self, u, position, *, chromosome=0):
@@ -1273,7 +1304,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         """
         # The span of u's rows includes all of them, whether or not they are adjacent (if
         # they are, it is exactly them)
-        start, end = self._span_for_child(u)
+        start, end = self._child_rows.span(u)
         of_u = self._data["child"][start:end] == u
         return tuple(np.unique(self._data["child_chromosome"][start:end][of_u]).tolist())
 
@@ -1496,46 +1527,62 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         return ValidFlags.MUTATIONS_WITHIN_NODE_SORTED if self._node_ranges_valid else ValidFlags.NONE
 
     def _reset_index(self):
-        # As for the iedges table, maintain an index of {node: {chromosome: [start, end]}}
-        # row ranges, updated as rows are added. This is only meaningful if mutations
-        # are grouped by node and ordered by chromosome then position, which is
-        # recorded in ``_node_ranges_valid``.
-        self._id_range_for_node = {}
+        # The index of the rows of each node (see sec_design_indexes). It is only
+        # meaningful if the mutations are grouped by node and ordered by chromosome then
+        # position, which is recorded, as rows are added, in ``_node_ranges_valid``
+        self._node_rows = _RowRanges()
         self._node_ranges_valid = True
 
-    def _update_index(self, node, chromosome, position, row):
-        ranges = self._id_range_for_node
-        if row > 0:
-            prev = self._data[row - 1]
-            prev_node = prev["node"]
+    @staticmethod
+    def _check_nodes(nodes):
+        # The index is an array indexed by node ID, so can't hold negative IDs
+        if len(nodes) > 0 and nodes.min() < 0:
+            raise ValueError(f"Mutation node IDs must be non-negative, not {int(nodes.min())}")
+
+    def _index_row(self, node, chromosome, position, row):
+        # Add ``row`` to the index, recording whether it keeps the order (as _index_rows
+        # does for many rows: this is quicker for one)
+        if self._node_ranges_valid and row > 0:
+            data = self._data
+            prev_node = data["node"].item(row - 1)
             if prev_node == node:
-                prev_chrom = prev["chromosome"]
-                if chromosome < prev_chrom or (chromosome == prev_chrom and position < prev["position"]):
+                prev_chrom = data["chromosome"].item(row - 1)
+                if chromosome < prev_chrom or (chromosome == prev_chrom and position < data["position"].item(row - 1)):
                     self._node_ranges_valid = False
-            elif node in ranges:
+            elif self._node_rows.span(node)[1] > 0:
                 self._node_ranges_valid = False  # mutations for this node are not adjacent
-        chrom_ranges = ranges.setdefault(node, {})
-        if chromosome in chrom_ranges:
-            chrom_ranges[chromosome][1] = row + 1
-        else:
-            chrom_ranges[chromosome] = [row, row + 1]
+        self._node_rows.add(node, row)
+
+    def _index_rows(self, first):
+        # Add the rows from ``first`` onwards to the index, recording whether they keep
+        # the order (comparing each with the row before it, including row first - 1)
+        data = self._data
+        self._node_rows.add_block(data["node"][first:], first)
+        lo = max(first - 1, 0)
+        node, chromosome, position = data["node"][lo:], data["chromosome"][lo:], data["position"][lo:]
+        if not self._node_ranges_valid or len(node) < 2:
+            return
+        same_node = node[1:] == node[:-1]
+        backwards = (chromosome[1:] < chromosome[:-1]) | (
+            (chromosome[1:] == chromosome[:-1]) & (position[1:] < position[:-1])
+        )
+        # A node's rows are not adjacent if a run of them starts after its first row
+        run_starts = lo + 1 + np.flatnonzero(~same_node)
+        later_run = self._node_rows.start[node[1:][~same_node]] < run_starts
+        if np.any(same_node & backwards) or np.any(later_run):
+            self._node_ranges_valid = False
 
     def _append_rows(self, rows, extra_data=None):
+        # Checked before the rows are added, so that an error leaves the table unchanged
+        self._check_nodes(rows["node"])
         start = super()._append_rows(rows, extra_data)
-        new_rows = self._data[start:]
-        for i, (node, chromosome, position) in enumerate(
-            zip(new_rows["node"].tolist(), new_rows["chromosome"].tolist(), new_rows["position"].tolist()),
-            start=start,
-        ):
-            self._update_index(node, chromosome, position, i)
+        self._index_rows(start)
         return start
 
     def _rebuild_index(self):
         self._reset_index()
-        for row, (node, chromosome, position) in enumerate(
-            zip(self.node.tolist(), self.chromosome.tolist(), self.position.tolist())
-        ):
-            self._update_index(node, chromosome, position, row)
+        self._check_nodes(self._data["node"])
+        self._index_rows(0)
 
     # define each property by hand, for speed
     @property
@@ -1579,6 +1626,9 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         self._check_not_frozen()
         if not isinstance(derived_state, str):
             raise TypeError(f"derived_state must be a string, not {derived_state!r}")
+        node = int(node)
+        if node < 0:
+            raise ValueError(f"Mutation node IDs must be non-negative, not {node}")
         if time is None:
             time = Const.UNKNOWN_TIME
         num_rows = len(self._data)
@@ -1587,7 +1637,7 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         self._datastore[num_rows] = (node, position, chromosome, time)
         self._extra_data.append([derived_state, metadata])
         self._data = self._datastore[0 : num_rows + 1]
-        self._update_index(int(node), int(chromosome), position, num_rows)
+        self._index_row(node, int(chromosome), position, num_rows)
         return num_rows
 
     def append(self, obj) -> int:
@@ -1660,21 +1710,17 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
                 "Mutations for the same node must be adjacent in the table, and ordered by "
                 "chromosome, then position: call tables.sort() first"
             )
-        ranges = self._id_range_for_node.get(u, {})
         if chromosome is None:
-            if len(ranges) == 0:
-                return (0, 0)
-            # chromosome ranges are adjacent and in increasing chromosome order
-            return (next(iter(ranges.values()))[0], next(reversed(ranges.values()))[1])
-        return tuple(ranges.get(chromosome, (0, 0)))
+            return self._node_rows.span(u)
+        return self._node_rows.range(u, chromosome, self._data["chromosome"])
 
     def _chromosomes_for_node(self, u):
         """
         Return the chromosome IDs of the mutations above node ``u``, as a tuple in
         ascending order
         """
-        self._range_for_node(u)  # (checks that the index is valid)
-        return tuple(self._id_range_for_node.get(u, {}))
+        start, end = self._range_for_node(u)
+        return tuple(np.unique(self._data["chromosome"][start:end]).tolist())
 
     def _max_pos_for_node(self, u, *, chromosome=None):
         """
@@ -1682,14 +1728,10 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         the given chromosome (or on any chromosome, if ``None``), or None if there are no
         such mutations. Like the maximum position of an iedge, this is an exclusive bound.
         """
-        self._range_for_node(u)  # (checks that the index is valid)
-        ranges = self._id_range_for_node.get(u, {})
-        if chromosome is not None:
-            ranges = {chromosome: ranges[chromosome]} if chromosome in ranges else {}
-        if len(ranges) == 0:
+        start, end = self._range_for_node(u, chromosome)
+        if start == end:
             return None
-        # Mutations are ordered by position within each node and chromosome
-        return max(int(self.position[end - 1]) for _, end in ranges.values()) + 1
+        return int(self._data["position"][start:end].max()) + 1
 
 
 TableClasses = collections.namedtuple("TableClasses", "nodes iedges individuals mutations")
@@ -1893,9 +1935,8 @@ class Tables:
             iedges._data = iedges._datastore[:]
         else:
             iedges._datastore[0 : len(iedges)] = iedges._data[edge_order]
-        iedges._child_start = np.zeros(0, dtype=np.int64)
-        iedges._child_end = np.zeros(0, dtype=np.int64)
-        iedges._index_rows(0)
+        iedges._child_rows = _RowRanges()
+        iedges._child_rows.add_block(iedges._data["child"], 0)
 
         # The sort order uses the current node times. Other node-time flags may be out
         # of date if the node table has changed, so they are removed.
@@ -2285,7 +2326,7 @@ class Tables:
 
         def first_row_of(u):
             # The first row of child u, from the index of rows for each child
-            return iedges._span_for_child(u)[0]
+            return iedges._child_rows.span(u)[0]
 
         # Per-row rules: check the new rows only
         if flags & needs_times:
@@ -3076,8 +3117,7 @@ class Tables:
 
         # The rows are in the same order, so the index only needs renumbering: kept node
         # mapping[i] becomes node i (and removed nodes had no rows as children)
-        iedges._child_start = _padded(iedges._child_start, len(inv_mapping))[mapping]
-        iedges._child_end = _padded(iedges._child_end, len(inv_mapping))[mapping]
+        iedges._child_rows = iedges._child_rows.renumbered(mapping)
 
         mutations = self.mutations
         if len(mutations) > 0:

@@ -28,7 +28,7 @@ flags, and {ref}`validated rows <sec_validation_validated_rows>`),
   follows a single path. Each step finds the iedge above the current node that contains the
   position, and maps the position through it into the parent.
 - **A step needs the iedges above a node, in order.** The iedges table keeps an index of the rows
-  of each child (`IEdgeTable._child_start` and `_child_end`), updated as each row is added, and within
+  of each child (`IEdgeTable._child_rows`), updated as each row is added, and within
   those rows the iedge containing a position is found by binary search of their `child_left`
   values.
 - **The index is only meaningful if each child's iedges are adjacent, and ordered**, which the
@@ -95,8 +95,8 @@ found without searching the table (the rows on one chromosome are then found wit
 {ref}`sec_design_indexes`):
 
 ```{code-cell}
-starts, ends = tables.iedges._child_start, tables.iedges._child_end  # arrays indexed by node ID
-print({names[u]: (int(starts[u]), int(ends[u])) for u in names if u < len(ends) and ends[u] > 0})
+child_rows = tables.iedges._child_rows  # two arrays indexed by node ID, child_rows.start and .end
+print({names[u]: child_rows.span(u) for u in names if child_rows.span(u) != (0, 0)})
 ```
 
 To find the parent of `C` at position 45, a binary search of the `child_left` values of `C`'s rows
