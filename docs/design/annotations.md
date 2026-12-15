@@ -13,14 +13,19 @@ kernelspec:
 
 (sec_design_annotations)=
 
-# Genome annotations: inheritance, reconstruction and simulation
+# Genome annotations
 
-**Status: Proposed.** How a simulator can attach facts to the positions of genomes (e.g. that a
+**Status: Proposed.** How facts can be attached to the positions of genomes in a GIG (e.g. that a
 position is in a centromere, is part of a transposable element, or has a particular rate of
-recombination or mutation), and keep track of them as genomes are rearranged, without a reference
-genome and without simulating DNA sequences. Related: {ref}`sec_design_visualisation`,
+recombination or mutation), and kept track of as genomes are rearranged, without a reference
+genome and without DNA sequences. Annotations are a general idea, not tied to any one way of making
+a GIG: a forward simulator may use them as it runs, a backward simulator may lay them on a
+genealogy, and they may be found for genomes in a GIG made in some other way. Simulators are the
+main use for now, so many of the examples come from them. Related: {ref}`sec_design_visualisation`,
 {ref}`sec_design_recombination_maps`, {ref}`sec_design_recombination`, and {issue}`186`
-(suppressing crossovers in centromeres).
+(suppressing crossovers in centromeres). The practical choices of a simulator that uses
+annotations (which features to keep track of as it runs, at what cost, and how to save and resume
+without saving them) are in {ref}`sec_design_simulators`.
 
 ## Summary
 
@@ -145,10 +150,13 @@ putting the ideas in this note together, for a sparse, numeric kind of annotatio
   and about the individual's PRDM9 allele: see {ref}`sec_design_recombination_map_nodes`).
 - **Computing** is by tracing: a genome's rate at a position is found by tracing it back to the
   nearest map node, when it is needed (e.g. to accept or reject a proposed crossover), and no genome
-  keeps a copy. Extra map nodes made at intervals of (say) a hundred generations act as a *cache*,
-  limiting how far a trace goes, and giving the same rates as tracing further.
-- **Simplification** keeps the map nodes (as they are flagged), and where each kept position traces
-  to in them, so the rates are reconstructable.
+  keeps a copy. Extra map nodes made at intervals of (say) a hundred generations could act as a
+  *cache*, limiting how far a trace goes, and giving the same rates as tracing further (once
+  simplification can keep them).
+- **Simplification** keeps the map nodes, and where each kept position traces to in them, so the
+  rates are reconstructable. For now, maps are only put on nodes where lineages end (e.g. the
+  grand MRCA, or a repeat ancestor), which simplification always keeps; a map on any other node
+  needs simplification to keep flagged nodes ({issue}`244`).
 - **Breaks:** the rate of a break is taken to be the rate of the base before it, so that it is a
   property of positions, and a break at a new adjacency needs no rule (see
   {ref}`sec_design_annotations_breaks`).
@@ -558,8 +566,9 @@ recording its outcome is safer.
 
 Recombination maps may be the first use of this: a *map node* is flagged, has a complete map in its
 metadata, and gives the rates of its descendants' positions, found by tracing up to it (see
-{ref}`sec_design_annotations_map_nodes`, and {ref}`sec_design_recombination_map_nodes`). With a
-core flag, simplification can keep these nodes by default.
+{ref}`sec_design_annotations_map_nodes`, and {ref}`sec_design_recombination_map_nodes`). Maps are
+put only on nodes where lineages end, which simplification keeps already; with the option to keep
+flagged nodes, they could go anywhere.
 
 **Keeping every node where an annotation changes may become expensive.** For example, a genome
 with 25,000 microsatellites, each mutating at a rate of $10^{-4}$ per generation, has 2.5 mutations
@@ -614,7 +623,9 @@ crossover. So the cost is small, provided that:
   by bisection, rather than building a list of excluded intervals for every crossover (or the list
   is built once per genome, and reused for all its meioses).
 - **Tracing stays out of the simulation loop.** It costs about as much as finding homology, or
-  more, so is for genomes that aren't current, and for tests.
+  more, so is for genomes that aren't current, and for tests. The exception is tracing once for
+  each rare event, rather than for every feature at every birth (see
+  {ref}`sec_design_simulators_on_demand`).
 
 A genome's annotation can instead be found when needed, by tracing a lineage back until it reaches
 an anchor, a recorded value or new material. Tracing a position can often also give the span of
@@ -656,6 +667,8 @@ of length $l_i$ and rate $\mu_i$, accepting with a probability proportional to $
 this (up to a suitable bound). The overall rate of events must also be right (e.g. by thinning a
 Poisson process of proposals made at a higher rate). This may be worthwhile when events are rare
 compared with births, but is expensive if eligible features are sparse or tracing goes far back.
+Choosing the events first, and then finding each chosen feature by tracing, is another way (see
+{ref}`sec_design_simulators_on_demand`).
 
 ### Memory
 
@@ -768,12 +781,14 @@ ax.text(x + (left + right) / 2, y - 0.17, "low recombination throughout, includi
 ax.set_ylim(-0.3, 2);
 ```
 
-A first simulator can keep one small functional interval per chromosome, and update its ends through
-rearrangements and as the centromere expands and contracts. The rate of crossovers is then worked
-out from that interval, rather than inherited by every position. This is an assumption of the
-model: more general rearrangements, loss of a centromere, duplicated centromeres and neocentromeres
-need explicit rules. Centromere expansion can use an annotation of the repeat unit's origin
-separately.
+A first simulator can keep one small functional interval per chromosome, and update its ends
+through rearrangements and as the centromere expands and contracts. The rate of crossovers is then
+worked out from that interval, rather than inherited by every position (model 3 of kind C, above).
+This is an assumption of the model: more general rearrangements, loss of a centromere, duplicated
+centromeres and neocentromeres need explicit rules. Centromere expansion can use an annotation of
+the repeat unit's origin separately. The forward microsatellite simulator does something simpler:
+its centromere's repeat ancestor is a map node with its own rate, so every copy of its unit
+inherits that rate (model 1), wherever it goes.
 
 ### Transposable elements
 
@@ -862,17 +877,16 @@ probably means the anchors' annotations were set up wrongly), or a way of resolv
 | Recover past annotations | Enough of the primary record, for the past genomes kept |
 | Resume exactly, or replay | Also the state of the random number generator, the order of operations, the software version, and anything else relevant |
 
-**A GIG output by a simulator should be enough to resume it.** The simulator writes the current
-genomes' annotations into their node metadata when it outputs a GIG (the current genomes are
-samples, so simplification keeps them). Anything else it needs to continue (e.g. the model's
-parameters) can go in the metadata for the tables as a whole, {attr}`~giglib.Tables.metadata` (as
-_tskit_'s top-level metadata, {issue}`375`), under a key of the simulator's own, which is kept when
-the tables are copied (e.g. by {meth}`~giglib.Graph.dump_tables`) and simplified. For reconstructable annotations, this is a cache of what tracing would give (and tests
-can compare the two), which could be left out to keep the output small, at the cost of tracing when
-resuming. For values held only by the simulator (kind D), it is the only record, so must be written
-(see {ref}`sec_design_simulators` for how simulators would do this).
-There is no need to keep the whole history of such values just to resume, and conversely, keeping
-the current genomes' values doesn't make past ones recoverable.
+**A GIG output by a simulator should be enough to resume it.** The current genomes' annotations
+could be written into their node metadata (the current genomes are samples, so simplification
+keeps them), and anything else the simulator needs to continue (e.g. the model's parameters) in
+the metadata for the tables as a whole, {attr}`~giglib.Tables.metadata` (as _tskit_'s top-level
+metadata, {issue}`375`), under a key of the simulator's own. For reconstructable annotations, a
+copy written into the output is only a cache of what the GIG already gives, so can be left out,
+and worked out again when resuming; for values held only by the simulator (kind D), it is the
+only record, so must be written. {ref}`sec_design_simulators` proposes doing just that: saving only
+what can't be worked out. There is no need to keep the whole history of such values just to
+resume, and conversely, keeping the current genomes' values doesn't make past ones recoverable.
 
 ## Lessons from SLiM
 
@@ -953,15 +967,16 @@ These are proposed steps, each a separate pull request, not requirements of ever
 3. **Derived properties:** examples of working out an array's extent from its node of origin and
    unit length, and whether a feature is intact, without full copies on every genome.
 4. **First biological uses:** a small functional centromere interval, crossovers allowed in
-   microsatellites (alongside the slippage process), origins of TEs with an index of active copies, and insertion policies (inherit,
-   adopt, combine, and the rule at boundaries). Keep `Loci` for explicit repeat mutations until
-   annotations are shown to be as fast and as compact, measured with `evaluation/performance.py`;
-   then replace it, and resume from the annotations in an output GIG rather than a separate `loci`
-   (with top-level metadata for the model's parameters, {issue}`375`).
+   microsatellites (alongside the slippage process; done, {issue}`399`), origins of TEs with an
+   index of active copies, and insertion policies (inherit, adopt, combine, and the rule at
+   boundaries). Keep `Loci` for explicit repeat mutations until annotations are shown to be as fast
+   and as compact, measured with `evaluation/performance.py`; then replace it, and resume from an
+   output GIG alone, rather than with a separate `loci` (see {ref}`sec_design_simulators`).
 5. **Recombination maps on map nodes:** the design in {ref}`sec_design_recombination_map_nodes`,
-   with rates found by tracing to the nearest map node, and crossovers placed by thinning, e.g. a
-   centromere that stays cold in the single-origin simulation as it expands (its repeat ancestor
-   being a map node with rate 0).
+   with rates found by tracing to the nearest map node, and crossovers placed by thinning. Done in
+   the tools, and used for the forward microsatellite simulator's centromere, whose repeat ancestor
+   is a map node ({issue}`399`); a centromere that stays cold in the single-origin simulation as it
+   expands would be the next use.
 6. **Recorded changes:** where a model needs values that the ancestry doesn't give, record them in
    node metadata, with their nodes kept by simplification (once it can keep flagged nodes,
    {issue}`244`), and test resuming and
@@ -1020,8 +1035,9 @@ These are proposed steps, each a separate pull request, not requirements of ever
 - **When does rejection sampling stop being competitive,** as the density of features and the rate
   of mutation increase? Is sharing blocks of annotations between genomes worth its extra complexity?
 - **What should an output GIG contain for resuming:** all the current genomes' annotations (quick to
-  resume, but large), or only the values that tracing can't find (small, but resuming must trace the
-  rest)?
+  resume, but large), or only the values that can't be worked out (small, but resuming must work
+  out the rest)? {ref}`sec_design_simulators` proposes the second, working the rest out by passing
+  annotations down from the anchors, which costs about what the simulation spent on them.
 
 ## Design principle
 
