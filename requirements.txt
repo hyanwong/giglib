@@ -11,3 +11,4 @@ networkx
 pandas
 matplotlib
 pre-commit
+zarr>=3

@@ -49,6 +49,19 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 .. autofunction:: giglib.is_unknown_time
 ```
 
+(sec_python_api_files)=
+
+## Saving and loading
+
+See {ref}`sec_usage_saving` (experimental). GIGs and tables are saved by {meth}`Graph.dump`
+and {meth}`Tables.dump`, and tables are loaded by {meth}`Tables.load`.
+
+```{eval-rst}
+.. autofunction:: giglib.load
+
+.. autoclass:: giglib.FileFormatError
+```
+
 (sec_python_api_intervals)=
 
 ## Interval sets

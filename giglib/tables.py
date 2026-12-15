@@ -12,11 +12,13 @@ import numpy.typing as npt
 import sortedcontainers
 import tskit
 
+from . import fileformat
 from . import intervals as interval_sets
 from .constants import Const, ValidFlags
 from .util import (
     DEFAULT_ALLELE_COMPLEMENTS,
     complement_allele,
+    decode_tskit_metadata,
     is_unknown_time,
     truncate_rows,
     warn_tskit_name,
@@ -1755,6 +1757,44 @@ class Tables:
         copy.metadata = deepcopy(self.metadata)
         return copy
 
+    def dump(self, file):
+        """
+        Save these tables to a file, which :meth:`Tables.load` (or :func:`giglib.load`,
+        for a GIG) loads (experimental: see :ref:`sec_usage_saving`). Every row of every
+        table is saved, in order, with ``time_units``, :attr:`allele_complements` and
+        :attr:`metadata`. The tables needn't be valid (e.g. to save a simulation as it
+        goes). The indexes are not saved, but rebuilt when loading, and nor are the validity
+        flags: :func:`giglib.load` validates the tables, but :meth:`Tables.load` doesn't.
+        Metadata is saved as JSON, so it must be ``None``, or made of ``bool``,
+        ``int``, ``float`` (finite), ``str``, ``list`` and ``dict`` (with ``str`` keys),
+        which load unchanged. Anything else (e.g. a tuple, bytes, or a numpy number)
+        raises an error, and no file is written. A file is written under a temporary name
+        and then renamed, so if saving fails, an existing file is unchanged.
+
+        Saving needs the optional ``zarr`` package (version 3 or later).
+
+        :param file: The path of the file to write (a zip file, replaced if it exists),
+            or a ``zarr`` store (e.g. a ``zarr.storage.LocalStore``, for a directory)
+        :raises ValueError: if any metadata can't be saved
+        """
+        fileformat.dump(self, file)
+
+    @classmethod
+    def load(cls, file):
+        """
+        Load tables saved by :meth:`Tables.dump` or :meth:`Graph.dump` (experimental: see
+        :ref:`sec_usage_saving`). The indexes are rebuilt, but the tables are not
+        validated: call :meth:`validate` (or :meth:`graph`) to check them, or use
+        :func:`giglib.load` to load a GIG.
+
+        :param file: The path of a file written by ``dump()``, or a ``zarr`` store
+        :return: The tables
+        :rtype: Tables
+        :raises giglib.FileFormatError: if the file is not a giglib file, is malformed,
+            or has a format version that this version of giglib can't load
+        """
+        return fileformat.load(file)
+
     def __str__(self):
         # To do: make this look nicer
         return "\n\n".join(
@@ -2502,7 +2542,9 @@ class Tables:
         data, matching the default treatment of isolated samples in tskit.
 
         The tree sequence's top-level metadata (decoded by its schema) becomes
-        :attr:`metadata`, unchanged. Any reference sequence in the tree sequence is not
+        :attr:`metadata`, and so does the metadata of each node, individual and
+        mutation, unchanged, except that empty metadata (``b""``, what _tskit_ stores
+        for no metadata) with no schema becomes ``None``. Any reference sequence in the tree sequence is not
         converted. So unlike
         :meth:`tskit:tskit.TreeSequence.alignments`, haplotypes from the GIG have missing
         data (rather than reference bases) at positions without sites.
@@ -2526,10 +2568,7 @@ class Tables:
                 "individuals": ts.num_individuals,
             },
         )
-        # The tree sequence's top-level metadata, decoded by its schema (a tree sequence
-        # with no metadata has the empty bytes b"", which is left as the default, None)
-        if ts.metadata != b"":
-            tables.metadata = ts.metadata
+        tables.metadata = decode_tskit_metadata(ts.metadata, ts.metadata_schema)
         if ts_tables.migrations.num_rows > 0:
             raise NotImplementedError
         site_positions = ts_tables.sites.position
@@ -2540,6 +2579,7 @@ class Tables:
             raise NotImplementedError
         for row in ts_tables.nodes:
             obj = dataclasses.asdict(row)
+            obj["metadata"] = decode_tskit_metadata(obj["metadata"], ts_tables.nodes.metadata_schema)
             tables.nodes.append(obj)
         for row in ts_tables.edges:
             obj = dataclasses.asdict(row)
@@ -2547,6 +2587,7 @@ class Tables:
             tables.iedges.append(obj)  # (raises an error if coordinates are not integers)
         for row in ts_tables.individuals:
             obj = dataclasses.asdict(row)
+            obj["metadata"] = decode_tskit_metadata(obj["metadata"], ts_tables.individuals.metadata_schema)
             tables.individuals.append(obj)
         if ts.num_sites > 0:
             for tree in ts.trees():
@@ -2569,7 +2610,7 @@ class Tables:
                             mut.derived_state,
                             chromosome=chromosome,
                             time=None if tskit.is_unknown_time(mut.time) else mut.time,
-                            metadata=mut.metadata,
+                            metadata=decode_tskit_metadata(mut.metadata, ts_tables.mutations.metadata_schema),
                         )
         tables.sort()
         # A valid tree sequence guarantees these properties of its edges (the

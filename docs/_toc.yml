@@ -31,6 +31,7 @@ chapters:
 - file: design
   sections:
   - file: design/storage
+  - file: design/file_format
   - file: design/tracing
   - file: design/indexes
   - file: design/performance

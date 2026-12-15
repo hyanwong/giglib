@@ -1592,6 +1592,32 @@ class TestMetadata:
         ts = tskit.TableCollection(sequence_length=10).tree_sequence()
         assert gigl.Graph.from_tree_sequence(ts).metadata is None
 
+    def test_from_tree_sequence_empty_row_metadata_is_none(self):
+        # Rows of tables without a schema have b"" (no metadata), which becomes None
+        ts = msprime.sim_ancestry(2, sequence_length=10, random_seed=1)
+        ts = msprime.sim_mutations(ts, rate=0.1, random_seed=1)
+        assert ts.node(0).metadata == b""
+        gig = gigl.Graph.from_tree_sequence(ts)
+        assert all(node.metadata is None for node in gig.nodes)
+        assert all(individual.metadata is None for individual in gig.individuals)
+        assert all(mutation.metadata is None for mutation in gig.mutations)
+        assert gig.to_tree_sequence().node(0).metadata == b""
+
+    def test_from_tree_sequence_row_metadata_without_schema(self):
+        # Non-empty bytes are kept as they are
+        tables = msprime.sim_ancestry(1, sequence_length=10, random_seed=1).dump_tables()
+        tables.nodes.packset_metadata([b"x"] * tables.nodes.num_rows)
+        gig = gigl.Graph.from_tree_sequence(tables.tree_sequence())
+        assert all(node.metadata == b"x" for node in gig.nodes)
+
+    def test_from_tree_sequence_row_metadata_with_schema(self):
+        # With a schema, decoded metadata is kept, even if empty (e.g. {})
+        tables = msprime.sim_ancestry(1, sequence_length=10, random_seed=1).dump_tables()
+        tables.nodes.metadata_schema = tskit.MetadataSchema.permissive_json()
+        tables.nodes.packset_metadata([b"{}"] * tables.nodes.num_rows)
+        gig = gigl.Graph.from_tree_sequence(tables.tree_sequence())
+        assert all(node.metadata == {} for node in gig.nodes)
+
 
 class TestMetadataToTreeSequence:
     # A parent and a child, with a mutation above the child (and an ancestral state above

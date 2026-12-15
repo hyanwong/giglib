@@ -131,6 +131,22 @@ def set_print_options(*, max_lines=40):
     _print_options["max_lines"] = max_lines
 
 
+def decode_tskit_metadata(value, schema):
+    """
+    Return the metadata of a row of a _tskit_ table (decoded by the table's schema) as
+    giglib metadata: as it is, except that empty metadata in a table without a schema
+    (``b""``, which is what _tskit_ stores for a row without metadata) becomes ``None``,
+    as in giglib. (:func:`encode_tskit_metadata` writes ``None`` as ``b""``, so this
+    reverses it.)
+
+    :param value: The metadata, as decoded by the schema
+    :param tskit.MetadataSchema schema: The metadata schema of the table
+    """
+    if schema.schema is None and value == b"":
+        return None
+    return value
+
+
 def encode_tskit_metadata(values, name):
     """
     Return the metadata schema and the values encoded as bytes, for writing metadata

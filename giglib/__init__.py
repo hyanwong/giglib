@@ -13,6 +13,7 @@ from .constants import (
     Const,
     ValidFlags,  # noqa: F401
 )
+from .fileformat import FileFormatError  # noqa: F401
 from .graph import Graph  # noqa: F401
 from .tables import (
     Homology,  # noqa: F401
@@ -20,7 +21,7 @@ from .tables import (
     Position,  # noqa: F401
     PositionMap,  # noqa: F401
     Segment,  # noqa: F401
-    Tables,  # noqa: F401
+    Tables,
 )
 from .util import (
     TskitNameWarning,  # noqa: F401
@@ -33,3 +34,17 @@ NODE_IS_SAMPLE = Const.NODE_IS_SAMPLE
 UNKNOWN_TIME = Const.UNKNOWN_TIME
 
 _print_options = {"max_lines": 40}
+
+
+def load(file):
+    """
+    Load a GIG saved by :meth:`Graph.dump` (experimental: see :ref:`sec_usage_saving`).
+    The tables are validated, and the indexes rebuilt, as by :meth:`Tables.graph`.
+
+    :param file: The path of a file written by ``dump()``, or a ``zarr`` store
+    :return: The GIG
+    :rtype: Graph
+    :raises FileFormatError: if the file is not a giglib file, is malformed, or has a
+        format version that this version of giglib can't load
+    """
+    return Tables.load(file).graph()

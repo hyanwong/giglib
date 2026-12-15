@@ -147,8 +147,9 @@ independent of the storage.
 
 ## Known limitations
 
-- **No saving or loading.** There is no file format: tables can only be created in memory, or
-  converted from _tskit_.
+- **Saving and loading are experimental.** Tables can be saved to, and loaded from, a Zarr
+  file ({meth}`~giglib.Tables.dump`, {func}`giglib.load`), in a format that is versioned but
+  not yet stable (see {ref}`sec_design_file_format`).
 - **Ragged columns are Python lists,** which are slow and memory-hungry for large tables, and
   cannot be exposed as numpy arrays.
 - **Adding rows is Python-speed** (about 3 µs per iedge, including optional validation), which
@@ -179,7 +180,8 @@ be able to:
 - **Store ragged columns** as a single data array plus offsets, as _tskit_ does.
 - **Support interval queries efficiently,** e.g. finding the iedges above a node that overlap an
   interval ({issue}`71`), and maintain the parent index at the tables level.
-- **Save and load,** in a documented file format.
+- **Save and load,** in a documented file format (now Zarr v3, written from Python: see
+  {ref}`sec_design_file_format`, which is independent of how the tables are stored in memory).
 - **Freeze tables,** to give an immutable `Graph`.
 
 (sec_design_storage_target)=
@@ -264,12 +266,21 @@ Keep the public contract above fixed, and replace the storage behind it graduall
 ### Open questions
 
 - Rust or C ({issue}`138`)? Either way, is it better to build on _tskit_'s C tables (which also
-  have Rust bindings) and its `kastore` file format, extending them for iedges and chromosomes,
-  or to write a bespoke core from scratch?
+  have Rust bindings), extending them for iedges and chromosomes, or to write a bespoke core
+  from scratch? (The file format is now settled separately, as Zarr rather than _tskit_'s
+  `kastore`: see {ref}`sec_design_file_format`.)
 - Should the indexes currently built when a `Graph` is created (e.g. the parent index) be
   maintained, or built on demand, by the tables instead? See {ref}`sec_design_indexes` and {issue}`392`.
 - Should bulk addition (`add_rows()`) be added to the current numpy storage, or wait for the
   core? For nodes and individuals it is simple (grow once, assign whole columns). For iedges,
   validation already works on blocks of new rows (see {ref}`sec_validation_incremental`), but the
   index of iedges for each child is updated one row at a time.
-- How should metadata be handled (e.g. schemas, as in _tskit_)?
+- How should metadata be handled (e.g. schemas, as in _tskit_)? One option is to keep each row's
+  metadata in memory as raw bytes (its encoded JSON, as saved: see
+  {ref}`sec_design_file_format`), in a single buffer with offsets, and decode it only when it is
+  read, as _tskit_ does with its metadata codecs. Saving and loading would then copy the buffer,
+  rather than encoding or decoding every row in a Python loop, which is now most of their cost
+  for tables with metadata (e.g. 0.85 s to save and 0.58 s to load 200,000 nodes, each with a
+  small dict, rather than 0.33 and 0.24 s with no metadata). The cost moves to each access, and
+  to adding rows, which would encode (and check) the metadata once, when it is added. It would
+  also suit a bespoke core, which would store metadata as bytes anyway.
