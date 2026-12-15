@@ -396,8 +396,8 @@ be loadable by other versions of giglib (see {ref}`sec_design_file_format`).
 A GIG can be saved to a file with {meth}`~giglib.Graph.dump`, and loaded with {func}`giglib.load`,
 which validates it. Tables can also be saved, even if they aren't valid (e.g. part way through
 a simulation), with {meth}`~giglib.Tables.dump`, and loaded, unvalidated, with {meth}`~giglib.Tables.load`.
-Files are [Zarr](https://zarr.dev) v3 stores (a single zip file, given a path), so this needs
-the optional `zarr` package (`pip install giglib[zarr]`, or `pip install "zarr>=3"`).
+Files are [Zarr](https://zarr.dev) v3 stores: given a path, a single zip file, which by convention
+has the extension `.gig` (e.g. `example.gig`). This needs the optional `zarr` package (`pip install giglib[zarr]`, or `pip install "zarr>=3"`).
 
 ```{code-cell}
 import os

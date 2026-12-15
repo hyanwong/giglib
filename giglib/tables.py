@@ -1826,8 +1826,9 @@ class Tables:
 
         Saving needs the optional ``zarr`` package (version 3 or later).
 
-        :param file: The path of the file to write (a zip file, replaced if it exists),
-            or a ``zarr`` store (e.g. a ``zarr.storage.LocalStore``, for a directory)
+        :param file: The path of the file to write (a zip file, replaced if it exists, with
+            the extension ``.gig`` by convention), or a ``zarr`` store (e.g. a
+            ``zarr.storage.LocalStore``, for a directory)
         :raises ValueError: if any metadata can't be saved
         """
         fileformat.dump(self, file)
