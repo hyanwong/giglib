@@ -17,7 +17,7 @@ kernelspec:
 
 **Status: Implemented.** How a position is traced from a genome up to its ancestors quickly, on
 tables that are still being added to (e.g. during a forward simulation), and why this suits
-forward simulation. Related: {ref}`sec_design_storage` (the indexes), {ref}`sec_validation` (the
+forward simulation. Related: {ref}`sec_design_indexes` (the indexes), {ref}`sec_validation` (the
 flags, and {ref}`validated rows <sec_validation_validated_rows>`),
 {ref}`sec_design_finding_homology` (algorithms built on tracing), {ref}`sec_design_performance`.
 
@@ -126,47 +126,13 @@ a step, however long the genomes. {meth}`~giglib.Tables.find_homology` instead t
 intervals, reading all the rows above each node it reaches (with
 {meth}`~giglib.tables.IEdgeTable.ids_for_child`), so needs the index but not the binary search.
 
-## Keeping the index up to date
+## The index, and validated rows
 
-Adding a row ({meth}`~giglib.tables.IEdgeTable.add_row`) updates the index in constant time: the
-first row of a child and chromosome sets its range to that row alone, and each later row moves the
-end of the range to just after it. So the range always runs from the first row of the child (on
-that chromosome) to its last. It only lists exactly the child's rows if they are adjacent (with no
-rows of other children between them), and only lists them in order of position if they were added
-in that order. These are requirements recorded by the validity flags
-({data}`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT`, and the order by chromosome and then by
-`child_left`), so the index itself never needs checking: methods that use it require the flags
-instead. Nothing about the index depends on node times, so it doesn't need the iedges to be ordered
-by child time.
-
-Operations that reorder or remove rows ({meth}`~giglib.Tables.sort`,
-{meth}`~giglib.tables.IEdgeTable.squash`, {meth}`~giglib.Tables.simplify`,
-{meth}`~giglib.tables.IEdgeTable.clear`) rebuild the index from their output, and those that
-renumber nodes ({meth}`~giglib.Tables.remove_non_ancestral_nodes`) renumber its keys. Existing rows
-can't otherwise be edited (the columns are read-only), so the index can't become stale.
-
-## Validated rows and the index
-
-{meth}`~giglib.Tables.validate` only checks the rows added since it was last called (see
-{ref}`sec_validation_incremental`). The index makes this possible for the requirement that a
-child's iedges are adjacent: a new row only breaks it if its child already has rows before the new
-ones (other than in the row just before them), which the index shows without scanning the table.
-
-Tracing on tables during a simulation relies on the validated rows. An algorithm that traces up the
-graph checks that the flags it needs hold for the validated rows, and then, at each node it reaches,
-that all that node's rows are validated (the end of its range in the index is no more than
-{attr}`~giglib.tables.IEdgeTable.num_validated`). If they are, its range in the index lists exactly
-its rows, in order, however many rows have been added since: they were adjacent and ordered when
-validated, and appending rows can't change them. If a row has been added to a node since, the end of
-its range has moved past the validated rows, and the algorithm stops with an error, rather than
-reading rows that may not be adjacent.
-
-So the answer to "how can an algorithm on tables trust the index?" is that the index is always an
-accurate record of each child's first and last rows, and the flags, together with this check of
-each node, say when that record lists exactly the child's rows. In a forward simulation, validating
-once per generation is enough: tracing then reads only the parents and their ancestors, whose rows
-are all validated, while the iedges of the new generation are added (see
-{ref}`sec_validation_choosing`).
+How the index of each child's iedges is kept up to date as rows are added, and why tracing can
+trust it for the validated rows while later rows are still being added, is described in
+{ref}`sec_design_indexes`. In short: the index always records each child's first and last rows, and
+the validity flags, with a check at each node that all its rows are validated, say when that range
+lists exactly the child's rows, in order.
 
 Tracing also needs parents to be older than their children (so that a path can't loop, and node IDs
 are valid). This depends on the node times, so is tied to a version of the node table, and checked
@@ -193,7 +159,7 @@ _tskit_, which serves both.
 
 There is no equivalent index of the iedges *below* a node on tables: tracing down (e.g. to find a
 node's descendants) needs a {class}`~giglib.Graph`, which builds one when it is created, as it is
-needed less often during a simulation.
+needed less often during a simulation (see {ref}`sec_design_indexes`).
 
 ## Open questions
 
@@ -203,7 +169,5 @@ needed less often during a simulation.
   binary search. Should the combination include them, so that all tracing has the same
   requirements? (Every valid GIG has them, so this would only affect tables used before full
   validation.)
-- The index is a Python dict of dicts of two-item lists, which costs a few hundred bytes per child.
-  At chromosome scale (e.g. 10,000 diploids over many generations, before simplification) this may
-  matter. As children are added in order of node ID in a forward simulation, a compiled core could
-  use an array of offsets instead (see {ref}`sec_design_storage`).
+- How the index itself could be simpler (flat arrays rather than nested dicts) is an open question
+  of {ref}`sec_design_indexes`.
