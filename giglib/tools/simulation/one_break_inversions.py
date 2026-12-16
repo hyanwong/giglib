@@ -124,7 +124,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         self._run_generations(gens, num_diploids)
         return self.output_graph()
 
-    def find_comparable_points(self, tables, parent_nodes, parent_chroms):
+    def find_comparable_points(self, tables, parent_nodes, parent_chroms, rng):
         """
         Find comparable points in the parent nodes, and return the
         coordinates of the matching regions in the parent nodes.
@@ -134,7 +134,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         # Pick a single comparable location but ban recombination if one is
         # inverted and the other is not inverted
         tries = 0
-        while (pos := homology.random_homologous_positions(shared, self.rng)).opposite_orientations:
+        while (pos := homology.random_homologous_positions(shared, rng)).opposite_orientations:
             tries += 1
             if tries > self.num_tries_for_breakpoint:
                 raise ValueError(
@@ -142,17 +142,18 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
                 )
         return np.array([pos.u.position, pos.v.position], dtype=np.int64), (pos.u.chromosome, pos.v.chromosome)
 
-    def add_inheritance_paths(self, child, parent_nodes, _):
+    def plan_inheritance(self, parent_nodes, _, rng):
         mum, dad = parent_nodes
         mum_chroms = self.tables.iedges.chromosomes_as_child(mum)
         if mum_chroms != self.tables.iedges.chromosomes_as_child(dad):
             raise ValueError("Parents must have the same chromosome IDs")
+        plan = []
         for chrom in sorted(mum_chroms):
             chroms = (chrom, chrom)
-            breaks, parent_chroms = self.find_comparable_points(self.tables, parent_nodes, chroms)
+            breaks, parent_chroms = self.find_comparable_points(self.tables, parent_nodes, chroms, rng)
             assert parent_chroms[0] == chroms[0]
             assert parent_chroms[1] == chroms[1]
-            rnd = self.rng.integers(4)
+            rnd = rng.integers(4)
             # To avoid bias we choose a breakpoint either to the left or the right
             # of the identified location. If one was inverted and the other not,
             # we would need to be careful here, but this is banned in this sim.
@@ -182,15 +183,16 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
             brk = lft_parent_break
             if brk > 0:  # If break not placed just before position 0
                 pL, pR = 0, brk  # parent left and right start at the same pos as child
-                self.add_iedge_row(
-                    child,
-                    lft_parent,
-                    child_left=0,
-                    child_right=brk,
-                    parent_left=pL,
-                    parent_right=pR,
-                    child_chromosome=chrom,
-                    parent_chromosome=lft_chrom,
+                plan.append(
+                    {
+                        "parent": lft_parent,
+                        "child_left": 0,
+                        "child_right": brk,
+                        "parent_left": pL,
+                        "parent_right": pR,
+                        "child_chromosome": chrom,
+                        "parent_chromosome": lft_chrom,
+                    }
                 )
             if not self.tables.iedges.edges_exist_for_child(rgt_parent, chromosome=rgt_chrom):
                 raise ValueError("Must have edges for parents to get seq len")
@@ -198,13 +200,15 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
             if rgt_parent_break < seq_len:  # If break not just after the last pos
                 pL, pR = rgt_parent_break, seq_len
                 cR = brk + (pR - pL)  # child rgt must account for len of rgt parent region
-                self.add_iedge_row(
-                    child,
-                    rgt_parent,
-                    child_left=brk,
-                    child_right=cR,
-                    parent_left=pL,
-                    parent_right=pR,
-                    child_chromosome=chrom,
-                    parent_chromosome=rgt_chrom,
+                plan.append(
+                    {
+                        "parent": rgt_parent,
+                        "child_left": brk,
+                        "child_right": cR,
+                        "parent_left": pL,
+                        "parent_right": pR,
+                        "child_chromosome": chrom,
+                        "parent_chromosome": rgt_chrom,
+                    }
                 )
+        return plan

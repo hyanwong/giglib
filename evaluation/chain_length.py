@@ -98,7 +98,7 @@ def main():
         start = time.perf_counter()
         for _ in range(args.reps):
             for mum, dad in pairs:
-                sim.find_crossover(mum, dad)
+                sim.find_crossover(mum, dad, sim.rng)
         n = args.reps * len(pairs)
         per_crossover = (time.perf_counter() - start) / n
         walked = max(counts["walked"], 1)

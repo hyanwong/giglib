@@ -38,9 +38,11 @@ simulation, and how to start one from a realistic population.
 Most of the forward-time simulators are discrete-time Wright-Fisher models of a diploid
 population, based on the _tskit_
 [forward-time simulation tutorial](https://tskit.dev/tutorials/forward_sims.html). Each is a
-subclass of `DTWF_simulator`, which builds the population one generation at a time, and adds
-iedges from each child genome to its parent genomes as it goes. Subclasses decide how a child
-inherits from its parents, by overriding `add_inheritance_paths()`. The
+subclass of `DTWF_simulator`, which builds the population one generation at a time, in two
+phases: it plans how each child genome inherits from its parent's genomes, only reading the
+tables, and then adds the planned iedges. So the plans of a generation's children don't depend on
+each other, and could be made in parallel (see "What remains" in {ref}`sec_design_performance`).
+Subclasses decide how a child inherits from its parents, by overriding `plan_inheritance()`. The
 {ref}`single-origin simulator <sec_tools_simulation_single_origin>` is different: a haploid
 Wright-Fisher model, written as a single function.
 
