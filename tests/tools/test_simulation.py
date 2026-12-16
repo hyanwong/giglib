@@ -492,9 +492,9 @@ class TestMicrosatelliteSim:
         focal_is_maternal = []
         find_crossover = DTWF_microsatellite_sim.find_crossover
 
-        def recorded(sim, focal_parent, other_parent):
+        def recorded(sim, focal_parent, other_parent, rng):
             focal_is_maternal.append(focal_parent < other_parent)
-            return find_crossover(sim, focal_parent, other_parent)
+            return find_crossover(sim, focal_parent, other_parent, rng)
 
         monkeypatch.setattr(DTWF_microsatellite_sim, "find_crossover", recorded)
         self.simulate()

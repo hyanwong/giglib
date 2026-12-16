@@ -144,12 +144,15 @@ which grows with the depth of the graph (see {ref}`sec_design_storage_target`). 
    tables, then add all the new rows. This needs searches that change no shared state (no index or
    cache built lazily during a search), and a random number generator for each child (e.g. spawned
    from the run's seed), so that the results don't depend on the number of workers. The simulators
-   don't split a generation like this yet: they add each child genome's rows, and validate them,
-   before searching for the next, with one generator for the run. In Python, the global
-   interpreter lock stops threads from helping, and processes need the tables shared between them,
-   so this is best done with the compiled core, whose threads could share the tables. The gain is at
-   most the number of cores, less the serial parts (adding rows, simplifying), so it multiplies the
-   gain from compiling, rather than replacing it.
+   already build a generation in these two phases (`plan_inheritance()` and `add_inheritance()`
+   of `DTWF_simulator`, {pr}`409`), but serially, and with one generator for the run, passed to
+   each plan, as making a generator for each child costs about 10 µs in Python. In Python, the
+   global interpreter lock stops threads from helping, and processes need the tables shared
+   between them, so this is best done with the compiled core, whose threads could share the
+   tables. The gain is at most the number of cores, less the serial parts (adding rows,
+   simplifying), so it multiplies the gain from compiling, rather than replacing it. To keep
+   adding rows cheap, the core could add a generation's planned iedges in one call (an
+   `add_rows()` method, with the same checks as `add_row()`), rather than one row at a time.
 
 ## Practice
 

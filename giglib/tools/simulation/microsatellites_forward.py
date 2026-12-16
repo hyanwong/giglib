@@ -430,7 +430,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                     parent_chromosome=chromosome,
                 )
 
-    def find_crossover(self, focal_parent, other_parent):
+    def find_crossover(self, focal_parent, other_parent, rng):
         """
         Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
         crossover, and return the two breaks (each between two positions), using the rules
@@ -444,13 +444,14 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         (a chain's length is the stretch of ``focal_parent`` it spans), so swapping the two
         can change which crossovers are allowed: the caller chooses which is focal (in a
         simulation, the first of the parent's genomes, which are given in a random order).
+        Random numbers are drawn from ``rng``.
         """
         if self.sample_crossovers:
             breaks = recombination.sample_crossover(
                 self.tables,
                 focal_parent,
                 other_parent,
-                self.rng,
+                rng,
                 u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0),
                 v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0),
                 min_chain_length=self.min_chain_length,
@@ -466,9 +467,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 max_gap=self.max_gap,
                 rates=self._recombination_rates(),
             )
-            breaks = recombination.random_crossover(
-                allowed, self.rng, rates=self._recombination_rates(), u=focal_parent
-            )
+            breaks = recombination.random_crossover(allowed, rng, rates=self._recombination_rates(), u=focal_parent)
         if breaks is None:
             raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         return breaks
@@ -505,16 +504,25 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             raise AssertionError("A crossover gave a locus that isn't a whole number of units, or loci out of order")
         return starts, lengths // units
 
-    def add_inheritance_paths(self, child, parent_nodes, _):
+    def prepare_generation(self):
+        # Read the maps of any new map nodes now, rather than while planning
+        rates = self._recombination_rates()
+        if rates is not None:
+            rates._update()
+
+    def plan_inheritance(self, parent_nodes, _, rng):
+        """
+        Plan a child genome: its loci (as offsets from the reference starts, and numbers of
+        units), and its iedges, from a crossover between the two parent genomes, with
+        mutations at its microsatellites (and centromere)
+        """
         # The first parental genome is the focal one for the crossover (see find_crossover):
         # new_population gives the parent's genomes in a random order (random_genome_order)
         focal_parent, other_parent = parent_nodes
-        focal_break, other_break = self.find_crossover(focal_parent, other_parent)
+        focal_break, other_break = self.find_crossover(focal_parent, other_parent, rng)
         breaks = {focal_parent: focal_break, other_parent: other_break}
         # Choose at random which parent gives the left of the child's genome
-        left_parent, right_parent = (
-            (focal_parent, other_parent) if self.rng.random() < 0.5 else (other_parent, focal_parent)
-        )
+        left_parent, right_parent = (focal_parent, other_parent) if rng.random() < 0.5 else (other_parent, focal_parent)
         left_break, right_break = breaks[left_parent], breaks[right_parent]
         right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
         # The child's genome, as a list of [parent, parent_start, length] segments in order
@@ -529,7 +537,7 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         # centromere (which changes with its own probability)
         num_loci = len(starts)
         microsatellites = num_loci - (self._centromere_index is not None)
-        chosen = self.rng.choice(microsatellites, self.rng.binomial(microsatellites, self.mutation_rate), replace=False)
+        chosen = rng.choice(microsatellites, rng.binomial(microsatellites, self.mutation_rate), replace=False)
         if self._centromere_index is not None:
             chosen[chosen >= self._centromere_index] += 1  # skip over the centromere
             chosen = np.append(chosen, self._centromere_index)
@@ -538,36 +546,44 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         for index in np.sort(chosen).tolist():
             start, unit, num = int(starts[index]) + shift, int(self._units[index]), int(nums[index])
             if index == self._centromere_index:
-                num_change = self._mutate_centromere(segments, start, unit, num)
+                num_change = self._mutate_centromere(segments, start, unit, num, rng)
             else:
-                num_change = self._mutate_microsatellite(segments, start, unit, num)
+                num_change = self._mutate_microsatellite(segments, start, unit, num, rng)
             nums[index] += num_change
             changes[index] = num_change * unit
             shift += num_change * unit
         # Each locus moves by the changes in length of the loci before it
         starts += np.cumsum(changes) - changes
-        self._loci[child] = (indels._as_int32(starts - self._reference), indels._as_int32(nums))
-        self._loci_snapshot = None
+        loci = (indels._as_int32(starts - self._reference), indels._as_int32(nums))
+        iedges = []
         child_left = 0
         for parent, parent_start, length in _merge_segments(segments):
-            self.add_iedge_row(
-                child,
-                parent,
-                child_left=child_left,
-                child_right=child_left + length,
-                parent_left=parent_start,
-                parent_right=parent_start + length,
+            iedges.append(
+                {
+                    "parent": parent,
+                    "child_left": child_left,
+                    "child_right": child_left + length,
+                    "parent_left": parent_start,
+                    "parent_right": parent_start + length,
+                }
             )
             child_left += length
+        return loci, iedges
 
-    def _mutate_microsatellite(self, segments, start, unit, num):
+    def add_inheritance(self, child, plan):
+        loci, iedges = plan
+        self._loci[child] = loci
+        self._loci_snapshot = None
+        super().add_inheritance(child, iedges)
+
+    def _mutate_microsatellite(self, segments, start, unit, num, rng):
         """
         Gain or lose one repeat unit (with equal probability, but never the last), at the
         end of the microsatellite at ``start`` (in ``segments``), and return the change in
         its number of units. An expansion copies the last unit from the parent.
         """
         end = start + unit * num
-        if self.rng.random() < 0.5:
+        if rng.random() < 0.5:
             parent, parent_start = _segment_source(segments, end - unit)
             i = _split_segments(segments, end)
             segments.insert(i, [parent, parent_start, unit])
@@ -579,17 +595,17 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             return -1
         return 0
 
-    def _mutate_centromere(self, segments, start, unit, num):
+    def _mutate_centromere(self, segments, start, unit, num, rng):
         """
         With probability ``centromere_rate``, copy or delete a run of units of the
         centromere at ``start`` (in ``segments``), and return the change in its number of
         units
         """
-        if self.rng.random() >= self.centromere_rate:
+        if rng.random() >= self.centromere_rate:
             return 0
-        if self.rng.random() < 0.5:  # a tandem duplication of units j to j + k - 1
-            k = _geometric_at_most(self.rng, self.centromere_mean_units, num)
-            j = int(self.rng.integers(num - k + 1))
+        if rng.random() < 0.5:  # a tandem duplication of units j to j + k - 1
+            k = _geometric_at_most(rng, self.centromere_mean_units, num)
+            j = int(rng.integers(num - k + 1))
             left, right = start + j * unit, start + (j + k) * unit
             i = _split_segments(segments, left)
             end = _split_segments(segments, right)
@@ -597,8 +613,8 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
             return k
         if num == 1:  # the last unit is never deleted
             return 0
-        k = _geometric_at_most(self.rng, self.centromere_mean_units, num - 1)
-        j = int(self.rng.integers(num - k + 1))
+        k = _geometric_at_most(rng, self.centromere_mean_units, num - 1)
+        j = int(rng.integers(num - k + 1))
         i = _split_segments(segments, start + j * unit)
         end = _split_segments(segments, start + (j + k) * unit)
         del segments[i:end]

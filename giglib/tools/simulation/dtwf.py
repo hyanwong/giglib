@@ -17,7 +17,7 @@ class DTWF_simulator:
 
     # For visualising unsimplified tree sequences, it helps to flag all nodes as samples
     default_node_flags = gigl.NODE_IS_SAMPLE
-    # Whether to pass each parent's two genomes to add_inheritance_paths in a random order,
+    # Whether to pass each parent's two genomes to plan_inheritance in a random order,
     # rather than maternal first: needed if a simulator's rules for placing a crossover
     # aren't symmetrical in the two genomes (see DTWF_microsatellite_sim.find_crossover).
     # Off by default, so that other simulators' random numbers are drawn as before
@@ -49,7 +49,6 @@ class DTWF_simulator:
             raise ValueError("Need to initialise a new population first")
         self.validate()  # the iedges of the parents, added in earlier generations
         prev_pop = self.pop
-        self.pop = {}  # fill with individualID: (maternal_genomeID, paternal_genomeID)
 
         # Cache the list of individual IDs in the previous population, for efficiency
         prev_individuals = np.array([i for i in prev_pop.keys()], dtype=np.int32)
@@ -60,8 +59,8 @@ class DTWF_simulator:
         # 1. Pick individual parent ID pairs at random, `replace=True` allows selfing
         mum_dad_arr = self.rng.choice(prev_individuals, (size, 2), replace=True)
         # With random_genome_order, swap the order of each parent's two genomes at random,
-        # drawn for every genome of the generation at once, so that add_inheritance_paths
-        # can use the order it is given
+        # drawn for every genome of the generation at once, so that plan_inheritance can
+        # use the order it is given
         if self.random_genome_order:
             swap_arr = self.rng.random((size, 2)) < 0.5
         else:
@@ -69,32 +68,51 @@ class DTWF_simulator:
         # 2. Get new individual IDs + twice as many new node IDs
         child_id_arr, child_genomes_arr = self.make_diploids(time, mum_dad_arr, node_flags)
         assert len(mum_dad_arr) == len(child_id_arr) == len(child_genomes_arr)
-        for mother_and_father, swaps, child_id, child_genomes in zip(
-            mum_dad_arr, swap_arr, child_id_arr, child_genomes_arr
-        ):
-            # assert (self.tables.nodes[child_genomes[0]].individual ==
-            # self.tables.nodes[child_genomes[1]].individual)  # removed for speed
-            self.pop[child_id] = child_genomes  # store the genome IDs
-
-            # 3. Add inheritance paths to both child genomes
+        self.pop = dict(zip(child_id_arr, child_genomes_arr))  # individual ID: its genome IDs
+        self.prepare_generation()
+        # 3. Plan how each child genome inherits from its parent's genomes. This only reads the
+        # parents' ancestry, and changes neither the tables nor anything else shared, so that
+        # the children's plans don't depend on each other (and could be made in parallel)
+        plans = []
+        for mother_and_father, swaps, child_genomes in zip(mum_dad_arr, swap_arr, child_genomes_arr):
             for child_genome, parent_individual, swap in zip(child_genomes, mother_and_father, swaps):
                 parent_genomes = prev_pop[parent_individual]
                 if swap:
                     parent_genomes = parent_genomes[::-1]
-                self.add_inheritance_paths(
-                    child_genome,
-                    parent_genomes,
-                    recombination_rate,
-                )
-                # Validating as each genome is added keeps every row validated, which is
-                # cheap (only the new rows are checked), and lets tracing a lineage skip the
-                # check of each node's rows that it needs while some rows aren't validated
-                self.validate()
+                plans.append((child_genome, self.plan_inheritance(parent_genomes, recombination_rate, self.rng)))
+        # 4. Add the children's inheritance to the tables, and validate it
+        for child_genome, plan in plans:
+            self.add_inheritance(child_genome, plan)
+        self.validate()
 
-    def add_inheritance_paths(self, child_node, parent_nodes, recombination_rate):
+    def prepare_generation(self):
+        """
+        Called once a generation's genomes are added to the tables, before any of them are
+        planned (see :meth:`plan_inheritance`): a subclass can update here anything that the
+        plans read, so that making a plan changes nothing shared
+        """
+
+    def plan_inheritance(self, parent_nodes, recombination_rate, rng):
+        """
+        Plan how a child genome inherits from the two genomes of one of its parents
+        (``parent_nodes``), drawing any random numbers from ``rng``: return a plan for
+        ``add_inheritance()``, by default a list of the iedges to add, each as a dict of
+        the arguments to :meth:`~giglib.tables.IEdgeTable.add_row` other than the child
+        (including ``parent``).
+        This must only read the tables (and other state of the simulator), not change them,
+        so that the plans of a generation's children don't depend on each other.
+        """
         # For the first generation, this will need to use self.seq_lens
         # to establish the number of chromosomes and their correct bounds
-        raise NotImplementedError("Implement an add_inheritance_paths method to make a DTWF simulator")
+        raise NotImplementedError("Implement a plan_inheritance method to make a DTWF simulator")
+
+    def add_inheritance(self, child, plan):
+        """
+        Add the inheritance of genome ``child``, as planned by :meth:`plan_inheritance`, to
+        the tables
+        """
+        for iedge in plan:
+            self.add_iedge_row(child, **iedge)
 
     def initialise_population(
         # seq_lens is a dict mapping chromosome number to sequence length
@@ -137,7 +155,7 @@ class DTWF_simulator:
         If skip_validate is False (default), the iedges are validated at the start of
         each generation, so that find_homology() can be used on the parents (it only
         needs the parents' iedges, added in earlier generations, to be validated), and
-        again after each child genome's iedges are added, so that every row is validated
+        again once the children's iedges are added, so that every row is validated
         whenever a lineage is traced (which then needn't check each node's rows).
         Setting this to True instead marks them as valid without checking, which saves
         a little simulation time, at the expense of not doing any validation (dangerous!)
