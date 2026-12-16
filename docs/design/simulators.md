@@ -239,6 +239,49 @@ of only the copies that may be active, and reconstruct inactive fragments and fa
 afterwards. If inactive copies can become active again, or matter for NAHR or selection, the model
 must still be able to get at the information it needs.
 
+(sec_design_simulators_tes)=
+
+### A simulator of transposable elements
+
+**Status: Proposed** ({issue}`412`)
+
+A first model of transposable elements, as a separate forward simulator, which also tests keeping
+simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
+
+- **Founders:** one chromosome, with a few copies of one family, each inheriting from a single
+  *family ancestor* node (as the units of a centromere inherit from their repeat ancestor), so
+  that all copies are homologous.
+- **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
+  given probability, inserted at a uniformly random position in a random orientation, with
+  iedges to the source copy in the parent.
+- **Competence:** a copy is competent if and only if it is an **exact, unmutated copy** of the
+  source element: its whole interval maps, in one orientation and without gaps, to the element in
+  the family ancestor, and no mutation is on any of those lineages. So any mutation in a copy
+  inactivates it, irreversibly (a mutation back doesn't restore it). A crossover inside two
+  unmutated copies leaves a competent copy, and one between a mutated and an unmutated copy leaves
+  a competent copy only if the mutated part isn't inherited, rather than every copy that is cut
+  being inactivated.
+- **Mutations during the run:** only those in competent copies affect the ancestry, so only they
+  are simulated: in each meiosis, each competent copy is hit with probability $1 - e^{-\mu L}$,
+  for a rate $\mu$ per position and an element of length $L$, and the mutation, at a random
+  position of the copy, is recorded in the GIG. Other mutations can be added afterwards, but not
+  on the stretches of branch where a copy was competent, as a mutation there would have
+  inactivated it. Rebuilding the competent copies (below) gives those stretches.
+- **The cache:** each current genome's competent copies (start and orientation), updated from each
+  child's planned segments in `plan_inheritance()`, keeping a generation's plans independent. A
+  copy split between two parents stays competent if each piece comes from a competent copy, at
+  the same offset within the element. Inactive copies leave the cache, but stay in the GIG.
+- **Rebuilding, and the test:** the competent copies of any genome can be found from the GIG, by
+  tracing each copy's interval up to the family ancestor, and looking up the mutations of each
+  node passed (using the index of mutations by node). Tests check that this equals the cache,
+  after simulating and after simplifying.
+
+Placing crossovers, and building a child's segments, are shared with the
+{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, so would move
+into a common base. Left for later: reversible silencing (activity, as distinct from competence),
+several families, non-allelic homologous recombination between copies, preferences for insertion
+sites, and selection.
+
 ### Recombination
 
 Where crossovers can happen, and at what rates, is discussed in its own note,
