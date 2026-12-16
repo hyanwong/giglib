@@ -161,7 +161,8 @@ Choosing the events first, and then finding each chosen feature by tracing, is a
 
 ### Finding a feature on demand
 
-**Status: Proposed** ({issue}`399`), with a prototype that isn't part of _giglib_.
+**Status: Proposed** ({issue}`410`; investigated in {issue}`399`), with a prototype that isn't
+part of _giglib_.
 
 Mutations of features are rare compared with the features: with a slippage rate of $10^{-4}$ per
 microsatellite, a generation of 20,000 genomes with 25,000 microsatellites each has about 50,000
@@ -262,7 +263,7 @@ Resuming a simulation is a different requirement from recovering its history:
 history of every value just to resume, and conversely, keeping the current genomes' values doesn't
 make past ones recoverable. The simulators can't resume from a GIG alone yet: e.g.
 `DTWF_microsatellite_sim.run_from_graph()` needs the founders' loci to be given separately, as a
-GIG doesn't record them. This section proposes how they could.
+GIG doesn't record them. This section proposes how they could ({issue}`410`).
 
 ### What is saved, and what is worked out again
 
