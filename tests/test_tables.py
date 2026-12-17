@@ -745,13 +745,20 @@ class TestValidate:
         with pytest.raises(ValueError, match="not older than child"):
             tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
 
-    @pytest.mark.parametrize("name", ["child_chromosome", "parent_chromosome"])
-    def test_negative_chromosome(self, name):
+    def test_negative_parent_chromosome(self):
         tables = self.valid_tables()
         tables.validate(ValidFlags.IEDGES_INTEGERS)  # so only the new row is checked
-        new_id = tables.iedges.add_row(3, 1, child_left=0, child_right=5, **{name: -1})
-        with pytest.raises(ValueError, match=f"Iedge {new_id} has a negative {name}"):
+        new_id = tables.iedges.add_row(3, 1, child_left=0, child_right=5, parent_chromosome=-1)
+        with pytest.raises(ValueError, match=f"Iedge {new_id} has a negative parent_chromosome"):
             tables.validate(ValidFlags.IEDGES_INTEGERS)
+
+    def test_negative_child_chromosome(self):
+        # Rejected when added, as the index of iedges by child can't hold it
+        tables = self.valid_tables()
+        num_rows = len(tables.iedges)
+        with pytest.raises(ValueError, match="Chromosome IDs must be non-negative"):
+            tables.iedges.add_row(3, 1, child_left=0, child_right=5, child_chromosome=-1)
+        assert len(tables.iedges) == num_rows
 
     @pytest.mark.parametrize("method", ["find_homology", "trim_to_ancestry"])
     def test_tracing_requires_all_its_flags(self, method):
@@ -2544,7 +2551,7 @@ class TestValidationEdgeCases:
 
     def test_chromosome_order_overflow(self):
         tables = gigl.Tables()
-        for chromosome in (-30000, 0, 30000, -30000):
+        for chromosome in (0, 30000, 0):
             tables.iedges.add_row(1, 0, child_right=1, child_chromosome=chromosome)
         with pytest.raises(ValueError, match="not sorted by chromosome"):
             tables.validate(ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC)
