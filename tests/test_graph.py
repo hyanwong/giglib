@@ -1143,9 +1143,10 @@ class TestMutations:
 
     def test_negative_chromosome(self):
         tables = self.make_tables()
-        tables.mutations.add_row(0, 0, "A", chromosome=-1)
-        with pytest.raises(ValueError, match="negative chromosome IDs"):
-            tables.graph()
+        # Rejected when added, as the index can't hold it
+        with pytest.raises(ValueError, match="Chromosome IDs must be non-negative"):
+            tables.mutations.add_row(0, 0, "A", chromosome=-1)
+        assert len(tables.mutations) == 0
 
     @pytest.mark.parametrize("time", [np.inf, -np.inf, np.nan])
     def test_bad_time(self, time):

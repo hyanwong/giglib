@@ -433,61 +433,54 @@ FROZEN_MESSAGE = (
 )
 
 
-def _padded(array, size):
-    """``array`` cut or extended with zeros to ``size`` entries (a copy)"""
-    result = np.zeros(size, dtype=array.dtype)
-    n = min(size, len(array))
-    result[:n] = array[:n]
+def _padded(array, shape):
+    """``array`` (1-D or 2-D) cut or extended with zeros to ``shape`` (a copy)"""
+    result = np.zeros(shape, dtype=array.dtype)
+    region = tuple(slice(0, min(new, old)) for new, old in zip(shape, array.shape))
+    result[region] = array[region]
     return result
 
 
 class _RowRanges:
     """
-    An index of the rows of a table by node ID (e.g. iedges by child, or mutations by
-    node): for each node, its first row and one more than its last, whether or not its
-    rows are adjacent. If they are, the rows between are exactly the node's rows, which
-    the table's validity flags record. Two arrays indexed by node ID, so that a lookup
-    takes constant time and each node costs 16 bytes (see :ref:`sec_design_indexes`).
-
-    To find a node's rows on one chromosome without a search, it also keeps the *runs* of
-    rows: each run is a stretch of adjacent rows with the same node and chromosome, and
-    the runs are kept in the order of the rows, with the first row and the chromosome of
-    each. For each node, it keeps the index of its first run. If a node's rows are
-    adjacent and ordered by chromosome (as the caller must check), its runs follow each
-    other, one for each of its chromosomes, so if it has rows on chromosomes 0, 1, 2, ...,
-    chromosome ``c`` is its first run plus ``c``. The runs cost 16 bytes each, and the first
-    run 8 bytes per node.
+    An index of the rows of a table by node ID and chromosome (e.g. iedges by child and
+    child chromosome, or mutations by node and chromosome): for each node, and for each
+    node and chromosome, the first row and one more than the last, whether or not the
+    rows are adjacent. If they are, the rows between are exactly the node's rows (on that
+    chromosome), which the table's validity flags record. Arrays indexed by node ID (and
+    chromosome), so that a lookup takes constant time. Each node costs 16 bytes, plus 16
+    bytes for each chromosome up to the largest chromosome ID, so chromosomes should be
+    numbered 0, 1, 2, ... (see :ref:`sec_design_indexes`).
     """
 
     def __init__(self):
-        # An end of 0 means that the node has no rows (as does a node beyond the arrays)
+        # An end of 0 means no rows (as does a node or chromosome beyond the arrays).
+        # For each node, on any chromosome
         self.start = np.zeros(0, dtype=np.int64)
         self.end = np.zeros(0, dtype=np.int64)
-        self.first_run = np.zeros(0, dtype=np.int64)  # the index of each node's first run
-        # The runs, in the order of the rows: the first row and the chromosome of each
-        self.run_start = np.zeros(0, dtype=np.int64)
-        self.run_chromosome = np.zeros(0, dtype=np.int64)
-        self.num_runs = 0
-        self._last = None  # the (node, chromosome, row) of the last row added
+        # For each node (row) and chromosome (column)
+        self.chromosome_start = np.zeros((0, 1), dtype=np.int64)
+        self.chromosome_end = np.zeros((0, 1), dtype=np.int64)
 
     def copy(self):
         copy = _RowRanges()
-        copy.start, copy.end, copy.first_run = self.start.copy(), self.end.copy(), self.first_run.copy()
-        copy.run_start, copy.run_chromosome = self.run_start.copy(), self.run_chromosome.copy()
-        copy.num_runs, copy._last = self.num_runs, self._last
+        copy.start, copy.end = self.start.copy(), self.end.copy()
+        copy.chromosome_start, copy.chromosome_end = self.chromosome_start.copy(), self.chromosome_end.copy()
         return copy
 
     def __eq__(self, other):
-        # Compared up to the last node with rows (the arrays can have different lengths,
-        # as they grow by doubling)
+        # Compared up to the last node with rows, and the widest of the two (the arrays
+        # can have different shapes, as they grow)
         n = max(self.num_nodes(), other.num_nodes())
-        runs = self.num_runs
-        return (
-            np.array_equal(_padded(self.start, n), _padded(other.start, n))
-            and np.array_equal(_padded(self.end, n), _padded(other.end, n))
-            and runs == other.num_runs
-            and np.array_equal(self.run_start[:runs], other.run_start[:runs])
-            and np.array_equal(self.run_chromosome[:runs], other.run_chromosome[:runs])
+        shape = (n, max(self.chromosome_end.shape[1], other.chromosome_end.shape[1]))
+        return all(
+            np.array_equal(_padded(a, size), _padded(b, size))
+            for a, b, size in (
+                (self.start, other.start, (n,)),
+                (self.end, other.end, (n,)),
+                (self.chromosome_start, other.chromosome_start, shape),
+                (self.chromosome_end, other.chromosome_end, shape),
+            )
         )
 
     def num_nodes(self):
@@ -495,84 +488,81 @@ class _RowRanges:
         with_rows = np.flatnonzero(self.end)
         return int(with_rows[-1]) + 1 if len(with_rows) else 0
 
-    def _grow(self, node):
-        # Make the arrays long enough to hold node (doubling, so that growing one node at
-        # a time takes constant time per node on average)
-        size = max(node + 1, 2 * len(self.end))
-        self.start = _padded(self.start, size)
-        self.end = _padded(self.end, size)
-        self.first_run = _padded(self.first_run, size)
+    def _grow(self, node, chromosome):
+        # Make the arrays big enough to hold node and chromosome: doubling the number of
+        # nodes (so that adding one node at a time takes constant time per node on
+        # average), and widening to exactly the chromosome (rare, so copying is fine)
+        num_nodes, width = self.chromosome_end.shape
+        if node >= num_nodes:
+            num_nodes = max(node + 1, 2 * num_nodes)
+        shape = (num_nodes, max(width, chromosome + 1))
+        self.start = _padded(self.start, (num_nodes,))
+        self.end = _padded(self.end, (num_nodes,))
+        self.chromosome_start = _padded(self.chromosome_start, shape)
+        self.chromosome_end = _padded(self.chromosome_end, shape)
 
-    def _grow_runs(self, num_runs):
-        size = max(num_runs, 2 * len(self.run_start))
-        self.run_start = _padded(self.run_start, size)
-        self.run_chromosome = _padded(self.run_chromosome, size)
+    @staticmethod
+    def _check_chromosomes(chromosomes):
+        # The arrays are indexed by chromosome, so can't hold negative IDs (which numpy
+        # would silently take as counting from the end)
+        if len(chromosomes) > 0 and min(chromosomes) < 0:
+            raise ValueError(f"Chromosome IDs must be non-negative, not {int(min(chromosomes))}")
 
     def add(self, node, row, chromosome):
         # Add ``row``, of ``node`` (a non-negative int) on ``chromosome``, which must come
         # after all the rows added so far
-        if node >= len(self.end):
-            self._grow(node)
-        if self._last != (node, chromosome, row - 1):  # a new run
-            if self.num_runs == len(self.run_start):
-                self._grow_runs(self.num_runs + 1)
-            self.run_start[self.num_runs] = row
-            self.run_chromosome[self.num_runs] = chromosome
-            self.num_runs += 1
+        num_nodes, width = self.chromosome_end.shape
+        if node >= num_nodes or not 0 <= chromosome < width:  # rare, so checked only here
+            self._check_chromosomes((chromosome,))
+            self._grow(node, chromosome)
         if self.end[node] == 0:
             self.start[node] = row
-            self.first_run[node] = self.num_runs - 1
         self.end[node] = row + 1
-        self._last = (node, chromosome, row)
+        if self.chromosome_end[node, chromosome] == 0:
+            self.chromosome_start[node, chromosome] = row
+        self.chromosome_end[node, chromosome] = row + 1
 
     def add_block(self, nodes, first, chromosomes):
         # Add the rows from ``first`` onwards, of the given nodes (non-negative) on the
         # given chromosomes, as ``add`` does for each, in order
         if len(nodes) == 0:
             return
-        if nodes.max() >= len(self.end):
-            self._grow(int(nodes.max()))
+        self._check_chromosomes(chromosomes)
+        max_node, max_chromosome = int(nodes.max()), int(chromosomes.max())
+        if max_node >= self.chromosome_end.shape[0] or max_chromosome >= self.chromosome_end.shape[1]:
+            self._grow(max_node, max_chromosome)
         rows = np.arange(first, first + len(nodes), dtype=np.int64)
-        # The runs: a row starts one unless it continues the row before it
-        new_run = np.ones(len(nodes), dtype=bool)
-        new_run[1:] = (nodes[1:] != nodes[:-1]) | (chromosomes[1:] != chromosomes[:-1])
-        if self._last == (int(nodes[0]), int(chromosomes[0]), first - 1):
-            new_run[0] = False
-        run_of_row = self.num_runs - 1 + np.cumsum(new_run)
-        num_new = int(new_run.sum())
-        if self.num_runs + num_new > len(self.run_start):
-            self._grow_runs(self.num_runs + num_new)
-        self.run_start[self.num_runs : self.num_runs + num_new] = rows[new_run]
-        self.run_chromosome[self.num_runs : self.num_runs + num_new] = chromosomes[new_run]
-        self.num_runs += num_new
-        # The first row of each node that has no rows yet, and its run
-        no_row = first + len(nodes)
-        starts = np.full(len(self.end), no_row, dtype=np.int64)
-        np.minimum.at(starts, nodes, rows)
-        no_rows_yet = (self.end == 0) & (starts < no_row)
-        self.start[no_rows_yet] = starts[no_rows_yet]
-        self.first_run[no_rows_yet] = run_of_row[starts[no_rows_yet] - first]
-        np.maximum.at(self.end, nodes, rows + 1)
-        self._last = (int(nodes[-1]), int(chromosomes[-1]), int(rows[-1]))
+        # For each node, then for each node and chromosome, as flat indexes into views of
+        # the 2-D arrays
+        cells = nodes.astype(np.int64) * self.chromosome_end.shape[1] + chromosomes
+        for index, start, end in (
+            (nodes, self.start, self.end),
+            (cells, self.chromosome_start.reshape(-1), self.chromosome_end.reshape(-1)),
+        ):
+            # The first row of each that has no rows yet
+            no_row = first + len(nodes)
+            starts = np.full(len(end), no_row, dtype=np.int64)
+            np.minimum.at(starts, index, rows)
+            no_rows_yet = (end == 0) & (starts < no_row)
+            start[no_rows_yet] = starts[no_rows_yet]
+            np.maximum.at(end, index, rows + 1)
 
     def renumbered(self, mapping):
         # The index after the nodes are renumbered, with the rows in the same order:
-        # node mapping[i] becomes node i (and nodes not in the mapping must have no rows).
-        # The runs are of the same rows, so are unchanged
-        result = self.copy()
-        size = max(len(self.end), int(mapping.max()) + 1 if len(mapping) else 0)
-        result.start = _padded(self.start, size)[mapping]
-        result.end = _padded(self.end, size)[mapping]
-        result.first_run = _padded(self.first_run, size)[mapping]
-        if result._last is not None:
-            node = np.flatnonzero(mapping == result._last[0])
-            result._last = (int(node[0]), *result._last[1:]) if len(node) else None
+        # node mapping[i] becomes node i (and nodes not in the mapping must have no rows)
+        result = _RowRanges()
+        num_nodes = max(len(self.end), int(mapping.max()) + 1 if len(mapping) else 0)
+        shape = (num_nodes, self.chromosome_end.shape[1])
+        result.start = _padded(self.start, (num_nodes,))[mapping]
+        result.end = _padded(self.end, (num_nodes,))[mapping]
+        result.chromosome_start = _padded(self.chromosome_start, shape)[mapping]
+        result.chromosome_end = _padded(self.chromosome_end, shape)[mapping]
         return result
 
     def span(self, u):
         """
-        The first row of node ``u`` and one more than its last, as a tuple of ints, or
-        (0, 0) if it has none
+        The first row of node ``u`` (on any chromosome) and one more than its last, as a
+        tuple of ints, or (0, 0) if it has none
         """
         # .item() reads a single value as a Python int, much faster than indexing
         ends = self.end
@@ -586,58 +576,25 @@ class _RowRanges:
     def range(self, u, chromosome):
         """
         The rows of node ``u`` on ``chromosome``, as a (start, end) tuple ((0, 0) if none).
-        Only correct if ``u``'s rows are adjacent and ordered by chromosome, which the
-        caller must check (with the validity flags)
+        Only correct if those rows are adjacent, which the caller must check (with the
+        validity flags)
         """
-        # This is on the critical path of tracing, so reads single values with .item(),
-        # without calling other methods
-        ends = self.end
-        if not 0 <= u < len(ends):
-            return 0, 0
-        end = ends.item(u)
-        if end == 0:
-            return 0, 0
-        run_start, run_chromosome, num_runs = self.run_start, self.run_chromosome, self.num_runs
-        first = self.first_run.item(u)
-        # A Python int, as adding e.g. a numpy int16 to a large run number would overflow
-        chromosome = int(chromosome)
-        # The usual case: u has rows on chromosomes 0, 1, 2, ..., so chromosome c is its
-        # first run plus c. Run k ends where the next run starts, or at u's end
-        k = first + chromosome
-        if 0 <= chromosome and k < num_runs and run_chromosome.item(k) == chromosome:
-            if k == first:  # (u's first run, so it starts at u's first row)
-                left = self.start.item(u)
-            else:
-                left = run_start.item(k)
-                if left >= end:  # (a later node's run)
-                    left = None
-            if left is not None:
-                right = run_start.item(k + 1) if k + 1 < num_runs else end
-                return left, min(right, end)
-        # Otherwise, look through u's runs (one for each of its chromosomes, in order)
-        k = first
-        while k < num_runs and run_start.item(k) < end:
-            c = run_chromosome.item(k)
-            if c == chromosome:
-                right = run_start.item(k + 1) if k + 1 < num_runs else end
-                return run_start.item(k), min(right, end)
-            if c > chromosome:
-                break
-            k += 1
+        # This is on the critical path of tracing, so reads single values with .item()
+        ends = self.chromosome_end
+        if 0 <= u < ends.shape[0] and 0 <= chromosome < ends.shape[1]:
+            end = ends.item(u, chromosome)
+            if end:
+                return self.chromosome_start.item(u, chromosome), end
         return 0, 0
 
     def chromosomes(self, u):
         """
-        The chromosomes of node ``u``'s rows, as a tuple in ascending order. Only correct
-        if ``u``'s rows are adjacent and ordered by chromosome, as for :meth:`range`
+        The chromosomes of node ``u``'s rows, as a tuple in ascending order
         """
-        start, end = self.span(u)
-        result = []
-        k = self.first_run.item(u) if start < end else self.num_runs
-        while k < self.num_runs and self.run_start.item(k) < end:
-            result.append(self.run_chromosome.item(k))
-            k += 1
-        return tuple(result)
+        ends = self.chromosome_end
+        if not 0 <= u < ends.shape[0]:
+            return ()
+        return tuple(c for c in range(ends.shape[1]) if ends.item(u, c))
 
 
 class BaseTable:
@@ -1179,6 +1136,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         # Checked before the rows are added, so that an error leaves the table unchanged
         if len(rows) > 0 and rows["child"].min() < 0:
             raise ValueError(f"Iedge child IDs must be non-negative, not {int(rows['child'].min())}")
+        _RowRanges._check_chromosomes(rows["child_chromosome"])
         start = super()._append_rows(rows, extra_data)
         self._child_rows.add_block(self._data["child"][start:], start, self._data["child_chromosome"][start:])
         return start
@@ -1398,11 +1356,8 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         :return: The chromosome IDs, in ascending order
         :rtype: tuple(int)
         """
-        # The span of u's rows includes all of them, whether or not they are adjacent (if
-        # they are, it is exactly them)
-        start, end = self._child_rows.span(u)
-        of_u = self._data["child"][start:end] == u
-        return tuple(np.unique(self._data["child_chromosome"][start:end][of_u]).tolist())
+        # The index records each chromosome with rows, whether or not they are adjacent
+        return self._child_rows.chromosomes(u)
 
 
 class NodeTable(BaseExtraTable):
@@ -1681,6 +1636,7 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
     def _append_rows(self, rows, extra_data=None):
         # Checked before the rows are added, so that an error leaves the table unchanged
         self._check_nodes(rows["node"])
+        _RowRanges._check_chromosomes(rows["chromosome"])
         start = super()._append_rows(rows, extra_data)
         self._index_rows(start)
         return start
@@ -1735,6 +1691,8 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         node = int(node)
         if node < 0:
             raise ValueError(f"Mutation node IDs must be non-negative, not {node}")
+        if chromosome < 0:  # checked before the row is stored, unlike in the index
+            _RowRanges._check_chromosomes((chromosome,))
         if time is None:
             time = Const.UNKNOWN_TIME
         num_rows = len(self._data)

@@ -117,26 +117,42 @@ class TestRowRanges:
         for u in range(9):
             assert in_blocks.span(u) == spans(nodes).get(u, (0, 0))
 
-    def test_a_run_continues_across_blocks(self):
+    def test_rows_continue_across_blocks(self):
         ranges = _RowRanges()
         ranges.add_block(np.array([3, 3]), 0, np.array([0, 0]))
         ranges.add_block(np.array([3, 3]), 2, np.array([0, 1]))
-        assert ranges.num_runs == 2
         assert ranges.range(3, 0) == (0, 3)
         assert ranges.range(3, 1) == (3, 4)
 
-    def test_numpy_chromosome_with_many_runs(self):
-        # Adding a numpy int16 chromosome to a run number above 32767 must not overflow
+    def test_numpy_chromosome(self):
         ranges = _RowRanges()
         ranges.add_block(np.arange(32769), 0, np.zeros(32769, dtype=np.int16))
         assert ranges.range(32768, np.int16(0)) == (32768, 32769)
+
+    def test_new_chromosome_widens(self):
+        ranges = _RowRanges()
+        ranges.add(0, 0, 0)
+        ranges.add(1, 1, 3)
+        assert ranges.chromosome_end.shape[1] == 4
+        assert ranges.range(0, 0) == (0, 1)
+        assert ranges.range(1, 3) == (1, 2)
+        assert ranges.range(1, 4) == (0, 0)
+
+    @pytest.mark.parametrize("chromosome", [-1, np.int16(-1)])
+    def test_negative_chromosome(self, chromosome):
+        ranges = _RowRanges()
+        with pytest.raises(ValueError, match="Chromosome IDs must be non-negative"):
+            ranges.add(0, 0, chromosome)
+        with pytest.raises(ValueError, match="Chromosome IDs must be non-negative"):
+            ranges.add_block(np.array([0]), 0, np.array([chromosome]))
+        assert ranges.num_nodes() == 0
+        assert ranges.range(0, -1) == (0, 0)
 
     def test_equality_ignores_spare_capacity(self):
         ranges = _RowRanges()
         ranges.add(2, 0, 0)
         copy = ranges.copy()
-        copy._grow(1000)
-        copy._grow_runs(1000)
+        copy._grow(1000, 5)
         assert copy == ranges
         copy.add(5, 1, 0)
         assert copy != ranges
@@ -152,8 +168,7 @@ class TestRowRanges:
         assert renumbered.chromosomes(1) == (0, 1)
 
     def test_range_on_chromosome(self):
-        # Node 1 has rows on chromosomes 0, 2 and 5 (not 0, 1, 2, ..., so the runs are
-        # searched), node 3 on 0, 1 and 2 (so they aren't), and node 0 on 9
+        # Node 1 has rows on chromosomes 0, 2 and 5, node 3 on 0, 1 and 2, and node 0 on 9
         nodes = np.array([1, 1, 1, 1, 1, 3, 3, 3, 0])
         chromosomes = np.array([0, 0, 2, 5, 5, 0, 1, 2, 9])
         ranges = _RowRanges()
@@ -173,12 +188,12 @@ class TestRowRanges:
 
     @pytest.mark.parametrize("seed", range(5))
     def test_range_as_a_search(self, seed):
-        # Random nodes, each with adjacent rows on random chromosomes in order: each
-        # range is what a search of the chromosome column would give
+        # Random nodes, each with adjacent rows on random chromosomes: each range is what
+        # a search of the chromosome column would give
         rng = np.random.default_rng(seed)
         nodes, chromosomes = [], []
         for u in rng.permutation(20).tolist():
-            for c in sorted(rng.choice(6, rng.integers(0, 5), replace=False).tolist()):
+            for c in rng.choice(6, rng.integers(0, 5), replace=False).tolist():
                 n = int(rng.integers(1, 4))
                 nodes += [u] * n
                 chromosomes += [c] * n
@@ -207,7 +222,7 @@ class TestIEdgeIndex:
 
     def test_equality_ignores_spare_capacity(self, trivial_gig):
         tables = trivial_gig.tables.copy()
-        tables.iedges._child_rows._grow(1000)
+        tables.iedges._child_rows._grow(1000, 5)
         assert tables.iedges == trivial_gig.tables.iedges
 
     def test_no_entry_for_childless_node(self):
