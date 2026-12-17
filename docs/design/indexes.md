@@ -3,8 +3,8 @@
 # Indexes of the tables
 
 **Status: Implemented** (the indexes as they are now, including flat arrays for the indexes of
-iedges by child, by parent, and of mutations by node); **Proposed** (an index of iedges by parent on the
-tables, {issue}`392`). The indexes that the tables and graphs
+iedges by child, by parent, and of mutations by node, and the runs of each node's rows on one
+chromosome, {pr}`416`); **Proposed** (an index of iedges by parent on the tables, {issue}`392`). The indexes that the tables and graphs
 keep, so that algorithms needn't scan whole tables: how each is kept up to date, when it can be
 trusted, and which traversals of the graph use it. Related: {ref}`sec_design_tracing` (tracing up
 the graph, the main use of the index of iedges by child), {ref}`sec_design_storage` (how the
@@ -24,8 +24,78 @@ genomes, rather than an index of the rows of a table.
   on tables that are still being added to.
 - **Sample IDs**, cached when a {class}`~giglib.Graph` is created.
 
-All three are the same structure, `_RowRanges`: two flat arrays, of 16 bytes per node in all. For
-iedges by parent, the ranges are of a sorted permutation of the iedges, rather than of the rows.
+All three are the same structure, `_RowRanges`: two flat arrays, of 16 bytes per node in all, with
+the *runs* of each node's rows on one chromosome, so that its rows on a chromosome are found without
+a search ({ref}`below <sec_design_indexes_runs>`). For iedges by parent, the ranges are of a sorted
+permutation of the iedges, rather than of the rows.
+
+(sec_design_indexes_runs)=
+
+## Rows on one chromosome: runs
+
+**Status: Implemented** ({pr}`416`)
+
+A node's rows on one chromosome are needed at every step of a trace (e.g.
+{meth}`~giglib.tables.IEdgeTable.ids_for_child` with a `chromosome`). The ranges above give all of a
+node's rows; those on one chromosome are a part of them, which, once the rows are adjacent and
+ordered by chromosome (as the validity flags record), is a single stretch. To find it without a
+search, `_RowRanges` also keeps the *runs* of rows:
+
+- **A run** is a stretch of adjacent rows with the same node and the same chromosome. The runs are
+  kept in the order of the rows, as two arrays: the first row of each run, and its chromosome.
+  They end where the next run starts.
+- **For each node,** the index of its first run, in a third array indexed by node ID (beside the
+  first and last rows).
+
+If a node's rows are adjacent and ordered by chromosome, its runs follow each other, one for each
+of its chromosomes, in order. So:
+
+- **The usual case takes constant time.** If the node has rows on chromosomes 0, 1, 2, ..., as a
+  genome inheriting every chromosome does, its rows on chromosome `c` are its first run plus `c`.
+  A lookup reads that run, checks that its chromosome is `c` and that it is one of the node's runs,
+  and returns it: a few reads of single values, whatever the number of chromosomes.
+- **Otherwise,** e.g. a node with rows on only some chromosomes, the node's runs are read in order
+  until chromosome `c` (or a later one) is reached: a search among a few runs, not among all the
+  node's rows.
+- **Which chromosomes a node has** are the chromosomes of its runs, without looking at its rows.
+
+As for the ranges, the runs are only correct once the rows are adjacent and ordered by chromosome,
+which the caller checks with the validity flags: before that, they record what was added, but a
+node's runs needn't follow each other.
+
+**Keeping them up to date** takes constant time per row, as rows are appended in order: a row
+continues the last run if it has the same node and chromosome as the row just before it, and
+otherwise starts a new one (the arrays grow by doubling). Adding a block of rows does the same for
+all of them at once, continuing the last run if the block's first row continues it. Rebuilding the
+index (e.g. after sorting) builds the runs again, and renumbering nodes leaves them unchanged, as
+they are of the same rows.
+
+**Memory:** 16 bytes per run (two `int64` values), and 8 per node for the first run, so in
+proportion to the runs, not to nodes times chromosomes. For the iedges, there is about one run per
+node and chromosome; for the mutations, only one per chromosome on which a node has mutations, as
+most nodes have none on most chromosomes.
+
+**Measured** (timed directly, alternating the versions, on a GIG from msprime with 189,882 iedges,
+and with the same iedges on 4 chromosomes; see the findings table in `evaluation/README.md`): with
+4 chromosomes, a lookup on one chromosome took about half the time it did with a binary search of
+the chromosome column (`ids_for_child` 2.5 to 2.8 µs rather than 4.6 to 5.1 µs, `iedges_for_parent`
+1.4 to 1.5 µs rather than 3.2 to 3.6 µs), the same as with one chromosome. With one chromosome, where
+no search was needed before either, the lookup itself (`range`, timed alone) took 540 to 590 ns
+rather than 350 to 400 ns, as it reads one more value and a few more attributes. A generation of the
+forward microsatellite simulator from msprime founders makes about 15,600 such lookups in 0.16 s,
+so that is about 3 ms, or 2%, while with several chromosomes the runs save about 2 µs a lookup. The
+indexes take slightly more memory (the parent index 3.9 rather than 3.0 MB, with 1 chromosome), and
+building them took the same time. Getting back to the four reads of a search-free lookup with one
+chromosome would need more arrays for each node (e.g. the chromosome and end of its first run),
+which is more machinery for about 2%, and a difference that a compiled core wouldn't have.
+
+**Alternatives.** A binary search of the chromosome column, within the node's rows, as before,
+needs no more memory, but costs a few microseconds for every lookup once there are several
+chromosomes. A separate `_RowRanges` for each chromosome, in a dict keyed by chromosome, also avoids
+the search, but would be kept alongside the arrays for whole nodes (needed for lookups over all
+chromosomes, and before the rows are sorted), so adding a row would update both, and would cost 16
+bytes per node for every chromosome, whether or not the node has rows on it, which doesn't suit the
+mutations.
 
 ## Iedges by child
 
@@ -37,12 +107,9 @@ is added (rather than by validation). The index is used by
 (see {ref}`sec_design_tracing`). It replaced a dict of dicts, `{child: {chromosome: [start, end]}}`,
 which cost about 444 bytes per child, against 16 ({issue}`392`).
 
-**The rows on a chromosome** are found from the `child_chromosome` column, within the child's rows
-(which needs them to be adjacent and ordered by chromosome, as the validity flags record). If the
-first and last of them are on the chromosome, so are all of them, which is always the case with a
-single chromosome, so needs no search; otherwise, a binary search of the column finds them (which
-took about 2.9 µs, against well under a microsecond for the rest of a step of a trace, so is kept off
-the usual path). Methods that ask which chromosomes a child has
+**The rows on a chromosome** are found from the runs ({ref}`above <sec_design_indexes_runs>`),
+which needs the child's rows to be adjacent and ordered by chromosome, as the validity flags
+record. Methods that ask which chromosomes a child has
 ({meth}`~giglib.tables.IEdgeTable.chromosomes_as_child`, `edges_exist_for_child`) look at the rows
 from its first to its last, which include all its rows whether or not they are adjacent, so work
 before validation too.
@@ -91,7 +158,7 @@ are all validated, while the iedges of the new generation are added (see
 ## Mutations by node
 
 The equivalent for mutations, using the same `_RowRanges` (so the rows of a node on a chromosome
-are found in the same way, and a row with a negative node ID is refused when it is added). It
+are found from its runs in the same way, and a row with a negative node ID is refused when it is added). It
 replaced a dict of dicts, as the index of iedges by child did ({issue}`392`). It is updated as each
 row is added, with an internal flag
 (`_node_ranges_valid`) recording whether mutations are still grouped by node, and ordered by
@@ -103,9 +170,9 @@ by sorting), when copying, and (as a safeguard against edits through the interna
 ## Iedges by parent
 
 A permutation of the iedges, sorted by parent (by parent time, then ID, then parent chromosome and
-position), the parent chromosome of each iedge in that order, and the range of that permutation for
-each parent (a `_RowRanges`, as for the iedges by child: a parent's range on one chromosome is found
-by a binary search of the chromosomes, unless all its iedges are on one). It is only built when
+position), and the range of that permutation for each parent (a `_RowRanges`, as for the iedges by
+child, whose runs are of the parent chromosomes of the iedges in that order, so a parent's iedges
+on one chromosome are found from its runs). It is only built when
 a {class}`~giglib.Graph` is created, from the validated tables, and is used by
 {meth}`~giglib.Graph.iedges_for_parent` and by algorithms that trace down the graph.
 
@@ -143,24 +210,6 @@ before cleverness.
   have yet. Rebuilding takes time O(E log E) for E iedges; keeping it up to date between rebuilds
   (e.g. a sorted index plus the rows added since, or a linked list of each parent's iedges) should
   wait until rebuilding shows up in measurements.
-- **Faster lookups on genomes with several chromosomes.** A node's rows on a chromosome are found
-  with no search only if all its rows are on that chromosome. With several chromosomes, each child
-  has iedges on all of them, so every lookup by chromosome is a binary search (about 3 µs, slower
-  than the dicts that the flat arrays replaced). The same holds for the index of iedges by parent
-  ({pr}`415`): with 4 chromosomes, flat arrays made a {class}`~giglib.Graph` 1.6 times faster to
-  create, with a parent index of a fifth of the memory, but a lookup of a parent's iedges on one
-  chromosome took about 3.3 µs rather than 1.2 µs. As simulations of transposable elements need
-  several chromosomes, this is worth doing for both indexes together. An alternative to arrays for
-  each chromosome is to index where the chromosome changes within each node's range: an array with
-  an entry for each run of a node's rows on one chromosome (its first row and its chromosome), and
-  for each node the index of its first run. If a node's chromosomes are 0, 1, 2, ... in order,
-  chromosome `c` is then its first run plus `c`, checked in constant time, with a search only among
-  the node's few runs otherwise. That takes memory in proportion to the runs, not to nodes times
-  chromosomes, so suits the mutations too, and can be kept up to date in constant time as rows are
-  appended (a row either extends its node's last run or starts a new one). A `_RowRanges` for each chromosome, in a dict keyed
-  by chromosome, would avoid the search, but would be kept alongside the arrays for whole nodes
-  (which are needed for lookups over all chromosomes, e.g. `ids_for_child(u)`, and before the rows
-  are sorted), so adding rows would update both. Each chromosome's arrays would cost 16 bytes per
-  node, which suits the iedges (most nodes have rows on every chromosome) better than the mutations
-  (most nodes have none on most chromosomes). The benchmarks so far simulate one chromosome, so the
-  first step is a case with several, to see whether the search costs time in a real run.
+- **Benchmarks with several chromosomes.** The benchmarks in `evaluation/` simulate one
+  chromosome, so the gain from the runs ({ref}`above <sec_design_indexes_runs>`) has only been
+  measured on lookups, not in a whole simulation. A case with several chromosomes would show it.

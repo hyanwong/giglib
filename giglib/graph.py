@@ -60,7 +60,6 @@ class Graph:
         self.tables.freeze()
         # Cached arrays: read-only, so they can safely be shared between views
         self._iedge_map_sorted_by_parent = _read_only(self._iedge_map_sorted_by_parent)
-        self._parent_chromosome_sorted = _read_only(self._parent_chromosome_sorted)
         self._sample_ids = _read_only(self.tables.sample_nodes())
 
     @classmethod
@@ -100,12 +99,11 @@ class Graph:
                 node_times[parent],  # Primary key
             )
         ).astype(np.int64)
-        # The parent chromosome of each iedge in that order, and the range of the
-        # permutation for each parent, as for the index of iedges by child (each parent's
-        # iedges are adjacent in it, and ordered by chromosome)
-        self._parent_chromosome_sorted = iedge_table.parent_chromosome[self._iedge_map_sorted_by_parent]
+        # The range of the permutation for each parent, as for the index of iedges by
+        # child (each parent's iedges are adjacent in it, and ordered by chromosome)
         self._parent_rows = _RowRanges()
-        self._parent_rows.add_block(parent[self._iedge_map_sorted_by_parent], 0)
+        order = self._iedge_map_sorted_by_parent
+        self._parent_rows.add_block(parent[order], 0, iedge_table.parent_chromosome[order])
 
     def _range_for_parent(self, u, chromosome=None):
         """
@@ -114,7 +112,7 @@ class Graph:
         """
         if chromosome is None:
             return self._parent_rows.span(u)
-        return self._parent_rows.range(u, chromosome, self._parent_chromosome_sorted)
+        return self._parent_rows.range(u, chromosome)
 
     def _rebuild_mutation_index(self):
         """
@@ -516,16 +514,7 @@ class Graph:
         needed e.g. for roots, which have no iedges above them.
         """
         u = as_id(u)
-        start, end = self._range_for_parent(u)
-        if start == end:
-            return ()
-        chromosomes = self._parent_chromosome_sorted
-        # The usual case, e.g. a single chromosome: all u's iedges are on one (as they are
-        # ordered by chromosome, the first and last are on the same one)
-        first = chromosomes.item(start)
-        if first == chromosomes.item(end - 1):
-            return (first,)
-        return tuple(np.unique(chromosomes[start:end]).tolist())
+        return self._parent_rows.chromosomes(u)
 
     def chromosomes(self, u):
         """
