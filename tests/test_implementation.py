@@ -324,7 +324,7 @@ class TestGraphParentIndex:
         tables.nodes.add_row(1, flags=0)
         gig = tables.graph()
         # Cached values should be defined but empty
-        assert len(gig._id_range_for_parent) == 0
+        assert gig._parent_rows.num_nodes() == 0
         assert gig._iedge_map_sorted_by_parent.shape == (0,)
 
     @pytest.mark.parametrize(

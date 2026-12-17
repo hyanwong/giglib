@@ -183,6 +183,18 @@ class TestMethods:
         assert len(gig.iedges_for_parent(1, chromosome=99)) == 0
         assert len(gig.iedges_for_parent(5)) == 0  # sample: not a parent
 
+    def test_parent_chromosomes_and_max_pos(self, multi_chromosome_gig):
+        gig = multi_chromosome_gig
+        for u in range(len(gig.nodes)):
+            below = [ie for ie in gig.iedges if ie.parent == u]
+            chromosomes = sorted({ie.parent_chromosome for ie in below})
+            assert gig.chromosomes_as_parent(u) == tuple(chromosomes)
+            assert gig.max_pos_as_parent(u) == max((ie.parent_max for ie in below), default=None)
+            for c in chromosomes:
+                expected = max(ie.parent_max for ie in below if ie.parent_chromosome == c)
+                assert gig.max_pos_as_parent(u, chromosome=c) == expected
+            assert gig.max_pos_as_parent(u, chromosome=99) is None
+
     def test_total_sequence_length_multi_chromosome(self, multi_chromosome_gig):
         gig = multi_chromosome_gig
         assert gig.sequence_length(1, chromosome=1) == 10
