@@ -106,43 +106,91 @@ class TestRowRanges:
 
     def test_add_and_add_block_agree(self):
         nodes = np.array([4, 0, 4, 2, 0, 0, 7])
+        chromosomes = np.array([0, 0, 0, 1, 1, 1, 0])
         one_at_a_time = _RowRanges()
-        for row, node in enumerate(nodes.tolist()):
-            one_at_a_time.add(node, row)
+        for row, (node, chromosome) in enumerate(zip(nodes.tolist(), chromosomes.tolist())):
+            one_at_a_time.add(node, row, chromosome)
         in_blocks = _RowRanges()
-        in_blocks.add_block(nodes[:3], 0)
-        in_blocks.add_block(nodes[3:], 3)
+        in_blocks.add_block(nodes[:3], 0, chromosomes[:3])
+        in_blocks.add_block(nodes[3:], 3, chromosomes[3:])
         assert one_at_a_time == in_blocks
         for u in range(9):
             assert in_blocks.span(u) == spans(nodes).get(u, (0, 0))
 
+    def test_a_run_continues_across_blocks(self):
+        ranges = _RowRanges()
+        ranges.add_block(np.array([3, 3]), 0, np.array([0, 0]))
+        ranges.add_block(np.array([3, 3]), 2, np.array([0, 1]))
+        assert ranges.num_runs == 2
+        assert ranges.range(3, 0) == (0, 3)
+        assert ranges.range(3, 1) == (3, 4)
+
+    def test_numpy_chromosome_with_many_runs(self):
+        # Adding a numpy int16 chromosome to a run number above 32767 must not overflow
+        ranges = _RowRanges()
+        ranges.add_block(np.arange(32769), 0, np.zeros(32769, dtype=np.int16))
+        assert ranges.range(32768, np.int16(0)) == (32768, 32769)
+
     def test_equality_ignores_spare_capacity(self):
         ranges = _RowRanges()
-        ranges.add(2, 0)
+        ranges.add(2, 0, 0)
         copy = ranges.copy()
         copy._grow(1000)
+        copy._grow_runs(1000)
         assert copy == ranges
-        copy.add(5, 1)
+        copy.add(5, 1, 0)
         assert copy != ranges
 
     def test_renumbered(self):
         ranges = _RowRanges()
-        for row, node in enumerate([3, 3, 1]):
-            ranges.add(node, row)
+        for row, (node, chromosome) in enumerate([(3, 0), (3, 1), (1, 0)]):
+            ranges.add(node, row, chromosome)
         renumbered = ranges.renumbered(np.array([1, 3]))  # node 1 becomes 0, node 3 becomes 1
         assert renumbered.span(0) == (2, 3)
         assert renumbered.span(1) == (0, 2)
+        assert renumbered.range(1, 1) == (1, 2)
+        assert renumbered.chromosomes(1) == (0, 1)
 
     def test_range_on_chromosome(self):
-        chromosomes = np.array([0, 0, 2, 5, 5, 9])
+        # Node 1 has rows on chromosomes 0, 2 and 5 (not 0, 1, 2, ..., so the runs are
+        # searched), node 3 on 0, 1 and 2 (so they aren't), and node 0 on 9
+        nodes = np.array([1, 1, 1, 1, 1, 3, 3, 3, 0])
+        chromosomes = np.array([0, 0, 2, 5, 5, 0, 1, 2, 9])
         ranges = _RowRanges()
-        ranges.add_block(np.array([1, 1, 1, 1, 1, 0]), 0)
-        assert ranges.range(1, 0, chromosomes) == (0, 2)
-        assert ranges.range(1, 2, chromosomes) == (2, 3)
-        assert ranges.range(1, 5, chromosomes) == (3, 5)
-        assert ranges.range(1, 3, chromosomes) == (0, 0)
-        assert ranges.range(0, 9, chromosomes) == (5, 6)
-        assert ranges.range(2, 0, chromosomes) == (0, 0)
+        ranges.add_block(nodes, 0, chromosomes)
+        assert ranges.range(1, 0) == (0, 2)
+        assert ranges.range(1, 2) == (2, 3)
+        assert ranges.range(1, 5) == (3, 5)
+        assert ranges.range(1, 3) == (0, 0)
+        assert ranges.range(1, 9) == (0, 0)
+        assert [ranges.range(3, c) for c in range(4)] == [(5, 6), (6, 7), (7, 8), (0, 0)]
+        assert ranges.range(0, 9) == (8, 9)
+        assert ranges.range(0, 0) == (0, 0)
+        assert ranges.range(2, 0) == (0, 0)
+        assert ranges.chromosomes(1) == (0, 2, 5)
+        assert ranges.chromosomes(3) == (0, 1, 2)
+        assert ranges.chromosomes(2) == ()
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_range_as_a_search(self, seed):
+        # Random nodes, each with adjacent rows on random chromosomes in order: each
+        # range is what a search of the chromosome column would give
+        rng = np.random.default_rng(seed)
+        nodes, chromosomes = [], []
+        for u in rng.permutation(20).tolist():
+            for c in sorted(rng.choice(6, rng.integers(0, 5), replace=False).tolist()):
+                n = int(rng.integers(1, 4))
+                nodes += [u] * n
+                chromosomes += [c] * n
+        nodes, chromosomes = np.array(nodes, dtype=np.int64), np.array(chromosomes, dtype=np.int64)
+        ranges = _RowRanges()
+        ranges.add_block(nodes, 0, chromosomes)
+        for u in range(21):
+            for c in range(7):
+                rows = np.flatnonzero((nodes == u) & (chromosomes == c))
+                expected = (int(rows[0]), int(rows[-1]) + 1) if len(rows) else (0, 0)
+                assert ranges.range(u, c) == expected
+            assert ranges.chromosomes(u) == tuple(sorted(set(chromosomes[nodes == u].tolist())))
 
 
 class TestIEdgeIndex:
