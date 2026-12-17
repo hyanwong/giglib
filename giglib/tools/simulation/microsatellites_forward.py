@@ -146,9 +146,10 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._loci_snapshot = None  # the Loci returned by loci, until _loci changes
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
+        # (After the base class has checked that there is only chromosome 0)
+        pop = super().initialise_population(time, size, seq_lens, node_flags)
         if any(position + unit * num > seq_lens[0] for position, unit, num in self._founder_loci):
             raise ValueError("Microsatellite loci must be within the sequence")
-        pop = super().initialise_population(time, size, seq_lens, node_flags)
         self._set_loci_order(self._founder_loci)
         in_order = sorted(self._founder_loci)
         self._reference = np.array([start for start, _, _ in in_order], dtype=np.int64)

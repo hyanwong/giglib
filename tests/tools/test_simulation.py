@@ -508,6 +508,12 @@ class TestCrossoverSim:
         with pytest.raises(ValueError, match="single chromosome"):
             sim.run(num_diploids=5, seq_lens=[100, 50], gens=1, random_seed=1)
 
+    def test_single_chromosome_with_loci(self):
+        # Checked before the loci are compared with the length of chromosome 0
+        sim = DTWF_microsatellite_sim([(20, 2, 5)], mutation_rate=0.1, min_chain_length=10, max_gap=0)
+        with pytest.raises(ValueError, match="single chromosome"):
+            sim.run(num_diploids=5, seq_lens={1: 100}, gens=1, random_seed=1)
+
 
 class TestMicrosatelliteSim:
     """
