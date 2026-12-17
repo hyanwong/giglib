@@ -252,7 +252,16 @@ simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
   time +inf, its *family node*, whose genome is the family's consensus element (positions 0 to
   $L$), and each copy in a founder inherits from it (in either orientation), as the units of a
   centromere inherit from their repeat ancestor, so that all copies are homologous. Copies in
-  founders converted from data are connected to it in the same way.
+  founders converted from data are connected to it in the same way. Families related by a tree
+  (e.g. subfamilies of Alu) can be in the same GIG: their family nodes are then at finite, very
+  old times, each inheriting from an ancestral family node (with the differences between their
+  consensus sequences as indels and mutations), and only the topmost at +inf, so that copies of
+  different subfamilies are homologous through their common ancestor. Such old nodes can be cut
+  off when displaying a GIG. A family tree built once could also be grafted onto the founders of
+  each simulation. Family nodes are anchors, so simplification must keep them even where they
+  aren't branch points. A family node at +inf is a root, which is always kept (as are map nodes,
+  which so far are only roots), but one with a parent isn't: it needs the option to keep nodes
+  by their flags, proposed in {issue}`244`, with family nodes flagged.
 - **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
   given probability, inserted at a uniformly random position in a random orientation, with
   iedges to the source copy in the parent.
