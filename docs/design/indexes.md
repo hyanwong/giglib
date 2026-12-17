@@ -3,7 +3,7 @@
 # Indexes of the tables
 
 **Status: Implemented** (the indexes as they are now, including flat arrays for the indexes of
-iedges by child and of mutations by node); **Proposed** (an index of iedges by parent on the
+iedges by child, by parent, and of mutations by node); **Proposed** (an index of iedges by parent on the
 tables, {issue}`392`). The indexes that the tables and graphs
 keep, so that algorithms needn't scan whole tables: how each is kept up to date, when it can be
 trusted, and which traversals of the graph use it. Related: {ref}`sec_design_tracing` (tracing up
@@ -19,15 +19,13 @@ genomes, rather than an index of the rows of a table.
   date by the tables as each row is added, and trusted for the validated rows.
 - **Mutations by node** (`MutationTable._node_rows`), for finding a node's mutations, e.g.
   when decoding alleles: kept up to date by the tables.
-- **Iedges by parent** (`Graph._iedge_map_sorted_by_parent` and `Graph._id_range_for_parent`), for
+- **Iedges by parent** (`Graph._iedge_map_sorted_by_parent` and `Graph._parent_rows`), for
   tracing *down* the graph: only built when a {class}`~giglib.Graph` is created, so there is none
   on tables that are still being added to.
 - **Sample IDs**, cached when a {class}`~giglib.Graph` is created.
 
-The indexes of iedges by child and of mutations by node are the same structure, `_RowRanges`: two
-flat arrays, of 16 bytes per node in all. The index of iedges by parent is a nested Python dict of
-row ranges, `{parent: {chromosome: [start, end]}}`, which costs a few hundred bytes per node (see
-the open questions).
+All three are the same structure, `_RowRanges`: two flat arrays, of 16 bytes per node in all. For
+iedges by parent, the ranges are of a sorted permutation of the iedges, rather than of the rows.
 
 ## Iedges by child
 
@@ -105,7 +103,9 @@ by sorting), when copying, and (as a safeguard against edits through the interna
 ## Iedges by parent
 
 A permutation of the iedges, sorted by parent (by parent time, then ID, then parent chromosome and
-position), and the ranges of that permutation for each parent and chromosome. It is only built when
+position), the parent chromosome of each iedge in that order, and the range of that permutation for
+each parent (a `_RowRanges`, as for the iedges by child: a parent's range on one chromosome is found
+by a binary search of the chromosomes, unless all its iedges are on one). It is only built when
 a {class}`~giglib.Graph` is created, from the validated tables, and is used by
 {meth}`~giglib.Graph.iedges_for_parent` and by algorithms that trace down the graph.
 
@@ -146,7 +146,18 @@ before cleverness.
 - **Faster lookups on genomes with several chromosomes.** A node's rows on a chromosome are found
   with no search only if all its rows are on that chromosome. With several chromosomes, each child
   has iedges on all of them, so every lookup by chromosome is a binary search (about 3 µs, slower
-  than the dicts that the flat arrays replaced). A `_RowRanges` for each chromosome, in a dict keyed
+  than the dicts that the flat arrays replaced). The same holds for the index of iedges by parent
+  ({pr}`415`): with 4 chromosomes, flat arrays made a {class}`~giglib.Graph` 1.6 times faster to
+  create, with a parent index of a fifth of the memory, but a lookup of a parent's iedges on one
+  chromosome took about 3.3 µs rather than 1.2 µs. As simulations of transposable elements need
+  several chromosomes, this is worth doing for both indexes together. An alternative to arrays for
+  each chromosome is to index where the chromosome changes within each node's range: an array with
+  an entry for each run of a node's rows on one chromosome (its first row and its chromosome), and
+  for each node the index of its first run. If a node's chromosomes are 0, 1, 2, ... in order,
+  chromosome `c` is then its first run plus `c`, checked in constant time, with a search only among
+  the node's few runs otherwise. That takes memory in proportion to the runs, not to nodes times
+  chromosomes, so suits the mutations too, and can be kept up to date in constant time as rows are
+  appended (a row either extends its node's last run or starts a new one). A `_RowRanges` for each chromosome, in a dict keyed
   by chromosome, would avoid the search, but would be kept alongside the arrays for whole nodes
   (which are needed for lookups over all chromosomes, e.g. `ids_for_child(u)`, and before the rows
   are sorted), so adding rows would update both. Each chromosome's arrays would cost 16 bytes per

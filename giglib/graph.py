@@ -22,6 +22,7 @@ from .tables import (
     _IEdgeMethods,
     _MutationMethods,
     _NodeMethods,
+    _RowRanges,
 )
 from .util import as_id, complement_allele, encode_tskit_metadata, is_unknown_time, warn_tskit_name
 
@@ -59,6 +60,7 @@ class Graph:
         self.tables.freeze()
         # Cached arrays: read-only, so they can safely be shared between views
         self._iedge_map_sorted_by_parent = _read_only(self._iedge_map_sorted_by_parent)
+        self._parent_chromosome_sorted = _read_only(self._parent_chromosome_sorted)
         self._sample_ids = _read_only(self.tables.sample_nodes())
 
     @classmethod
@@ -79,28 +81,17 @@ class Graph:
         have been validated as a GIG.
         """
         iedge_table = self.tables.iedges
-        child = iedge_table.child
         parent = iedge_table.parent
         parent_left = iedge_table.parent_left
         parent_right = iedge_table.parent_right
         node_times = self.tables.nodes.time
-
-        # the _id_range_for_parent dict mirrors the ._id_range_for_parent
-        # dictionary, cached in the iedges table. However, this indexes into
-        # a mapping which specifies iedges sorted primarily by parent ID.
-        self._id_range_for_parent = {}
-        self._iedge_map_sorted_by_parent = np.arange(len(iedge_table))
-        if len(iedge_table) == 0:
-            return
-
-        # index to sort edges so they are sorted as in tskit: first by parent time
-        # then grouped by parent id. Within each group with the same parent ID,
-        # the edges are sorted by parent_chromosome, then child_left
-        self._iedge_map_sorted_by_parent[:] = np.lexsort(
+        # A permutation of the iedges, sorted as in tskit: first by parent time, then
+        # grouped by parent ID, and within each parent by parent chromosome, then position
+        self._iedge_map_sorted_by_parent = np.lexsort(
             (
                 # NB: this is not totally symmetrical with the edge map sorted by child,
                 # because a parent node can have multiple children at the same position
-                child,
+                iedge_table.child,
                 # sort by max(parent_left, parent_right). This mirrors
                 # the iedge row sort by max(child_left, child_right) == child_left
                 np.where(parent_right > parent_left, parent_right, parent_left),
@@ -108,15 +99,22 @@ class Graph:
                 parent,
                 node_times[parent],  # Primary key
             )
-        )
-        sorted_parents = parent[self._iedge_map_sorted_by_parent].tolist()
-        sorted_chromosomes = iedge_table.parent_chromosome[self._iedge_map_sorted_by_parent].tolist()
-        for j, (p, chromosome) in enumerate(zip(sorted_parents, sorted_chromosomes)):
-            ranges = self._id_range_for_parent.setdefault(p, {})
-            if chromosome in ranges:
-                ranges[chromosome][1] = j + 1
-            else:
-                ranges[chromosome] = [j, j + 1]
+        ).astype(np.int64)
+        # The parent chromosome of each iedge in that order, and the range of the
+        # permutation for each parent, as for the index of iedges by child (each parent's
+        # iedges are adjacent in it, and ordered by chromosome)
+        self._parent_chromosome_sorted = iedge_table.parent_chromosome[self._iedge_map_sorted_by_parent]
+        self._parent_rows = _RowRanges()
+        self._parent_rows.add_block(parent[self._iedge_map_sorted_by_parent], 0)
+
+    def _range_for_parent(self, u, chromosome=None):
+        """
+        The range of :attr:`_iedge_map_sorted_by_parent` of the iedges with parent ``u``
+        (on ``chromosome``, if given), as a (start, end) tuple ((0, 0) if none)
+        """
+        if chromosome is None:
+            return self._parent_rows.span(u)
+        return self._parent_rows.range(u, chromosome, self._parent_chromosome_sorted)
 
     def _rebuild_mutation_index(self):
         """
@@ -487,16 +485,7 @@ class Graph:
         (or has no iedges on that chromosome), the returned view is empty.
         """
         u = as_id(u)
-        ranges = self._id_range_for_parent.get(u, {})
-        if chromosome is None:
-            if len(ranges) == 0:
-                start = end = 0
-            else:
-                # chromosome ranges are adjacent and in increasing chromosome order
-                start = next(iter(ranges.values()))[0]
-                end = next(reversed(ranges.values()))[1]
-        else:
-            start, end = ranges.get(chromosome, (0, 0))
+        start, end = self._range_for_parent(u, chromosome)
         return GIGItemIterator(self.tables.iedges, IEdge, ids=self._iedge_map_sorted_by_parent[start:end])
 
     def iedges_for_child(self, u, *, chromosome=None):
@@ -527,7 +516,16 @@ class Graph:
         needed e.g. for roots, which have no iedges above them.
         """
         u = as_id(u)
-        return tuple(sorted(self._id_range_for_parent.get(u, {})))
+        start, end = self._range_for_parent(u)
+        if start == end:
+            return ()
+        chromosomes = self._parent_chromosome_sorted
+        # The usual case, e.g. a single chromosome: all u's iedges are on one (as they are
+        # ordered by chromosome, the first and last are on the same one)
+        first = chromosomes.item(start)
+        if first == chromosomes.item(end - 1):
+            return (first,)
+        return tuple(np.unique(chromosomes[start:end]).tolist())
 
     def chromosomes(self, u):
         """
@@ -549,15 +547,12 @@ class Graph:
 
     def max_pos_as_parent(self, u, *, chromosome=None):
         u = as_id(u)
-        if u not in self._id_range_for_parent:
-            return None
-        if chromosome is None:
-            return max(self.max_pos_as_parent(u, chromosome=c) for c in self._id_range_for_parent[u].keys())
-        else:
-            if chromosome not in self._id_range_for_parent[u]:
-                return None
-            idx = self._id_range_for_parent[u][chromosome][1] - 1  # index of last iedge
-            return self.tables.iedges[self._iedge_map_sorted_by_parent[idx]].parent_max
+        chromosomes = self.chromosomes_as_parent(u) if chromosome is None else [chromosome]
+        # On each chromosome, the last of u's iedges has the largest parent position (as
+        # they are sorted by it)
+        ends = [self._range_for_parent(u, c)[1] for c in chromosomes]
+        positions = [self.tables.iedges[self._iedge_map_sorted_by_parent[end - 1]].parent_max for end in ends if end]
+        return max(positions) if positions else None
 
     def max_pos(self, u, *, chromosome=None):
         """
