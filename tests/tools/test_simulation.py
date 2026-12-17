@@ -582,20 +582,34 @@ class TestMicrosatelliteSim:
             centromere_sizes.add(sim.loci[u][-1][2])
         assert len(centromere_sizes) > 1  # the centromere has changed
 
+    def simulate_with_centromere_history(self, gens=8):
+        # One generation at a time, keeping each generation's loci (the simulator only
+        # keeps the current generation's)
+        sim, _ = self.simulate_with_centromere(gens=1)
+        history = dict(sim.loci)
+        for _ in range(gens - 1):
+            sim.run_more(num_diploids=5, gens=1)
+            history.update(sim.loci)
+        return sim, history
+
+    def test_only_the_current_generation_is_kept(self):
+        sim, gig = self.simulate_with_centromere()
+        assert set(sim.loci) == set(gig.sample_nodes(time=0).ids)
+
     def test_centromere_changes_by_several_units(self):
         # The size of each child's centromere, compared with that of the parent it came from
-        sim, _ = self.simulate_with_centromere()
+        sim, history = self.simulate_with_centromere_history()
         steps = set()
-        for child, loci in sim.loci.items():
+        for child, loci in history.items():
             start, unit, num = loci[-1]
             for ie in sim.tables.iedges:
-                if ie.child == child and ie.child_left <= start < ie.child_right and ie.parent in sim.loci:
-                    steps.add(abs(num - sim.loci[ie.parent][-1][2]))
+                if ie.child == child and ie.child_left <= start < ie.child_right and ie.parent in history:
+                    steps.add(abs(num - history[ie.parent][-1][2]))
         assert max(steps) > 1
 
     def test_no_crossovers_in_the_centromere(self):
-        sim, _ = self.simulate_with_centromere()
-        for child, loci in sim.loci.items():
+        sim, history = self.simulate_with_centromere_history()
+        for child, loci in history.items():
             start, unit, num = loci[-1]
             centromere_parents = {
                 ie.parent
@@ -781,10 +795,13 @@ class TestMicrosatellitesBackward:
         for u in gig.sample_nodes().ids:
             assert result.nodes[u].individual == ts.node(u).individual
             assert result.haplotype(u) == gig.haplotype(u)
-        # The founders' microsatellites are where the simulation has them
+        # The founders' microsatellites are where the simulation has them (as converted,
+        # before any generations, as the simulation only keeps the current generation's)
+        converter = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
+        converter.run_from_tree_sequence(ts, dict(self.loci), 0)
         for u in gig.sample_nodes().ids:
-            assert [n for _, _, n in sim.loci[u]] == self.repeats(gig, u)
-            for (start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
+            assert [n for _, _, n in converter.loci[u]] == self.repeats(gig, u)
+            for (start, unit, n), (_, motif) in zip(converter.loci[u], self.loci):
                 assert gig.haplotype(u)[start : start + unit * n] == motif * n
         for u in result.sample_nodes().ids:
             expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in sim.loci[u])
@@ -817,7 +834,7 @@ class TestMicrosatellitesBackward:
         tables.sort()
         ts = tables.tree_sequence()
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        sim.run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
+        sim.run_from_tree_sequence(ts, dict(self.loci), 0)  # (the founders' loci)
         gig = indels.from_tree_sequence(ts, microsatellites=dict(self.loci))
         for u in gig.sample_nodes().ids:
             for (start, unit, n), (_, motif) in zip(sim.loci[u], self.loci):
@@ -1502,4 +1519,6 @@ class TestLoci:
         num_genomes = len(before)
         sim.new_population(-1)
         assert len(before) == num_genomes
-        assert len(sim.loci) == num_genomes + 6
+        # Only the new generation's loci are kept
+        assert len(sim.loci) == 6
+        assert set(sim.loci).isdisjoint(before)
