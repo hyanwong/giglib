@@ -248,15 +248,17 @@ must still be able to get at the information it needs.
 A first model of transposable elements, as a separate forward simulator, which also tests keeping
 simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
 
-- **Founders:** one chromosome, with a few copies of one family, each inheriting from a single
-  *family ancestor* node (as the units of a centromere inherit from their repeat ancestor), so
-  that all copies are homologous.
+- **Founders:** one chromosome, with a few copies of one family. The family has its own node at
+  time +inf, its *family node*, whose genome is the family's consensus element (positions 0 to
+  $L$), and each copy in a founder inherits from it (in either orientation), as the units of a
+  centromere inherit from their repeat ancestor, so that all copies are homologous. Copies in
+  founders converted from data are connected to it in the same way.
 - **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
   given probability, inserted at a uniformly random position in a random orientation, with
   iedges to the source copy in the parent.
 - **Competence:** a copy is competent if and only if it is a whole, unmutated copy of the source
-  element (its whole interval maps, in one orientation and without gaps, to the element in the
-  family ancestor), **and every piece of it descends only through competent copies.** So any
+  element (its whole interval maps, in one orientation and without gaps, to the whole genome of
+  the family node), **and every piece of it descends only through competent copies.** So any
   mutation in a copy inactivates it, irreversibly: a mutation back doesn't restore it, and no
   piece of an inactive copy, even an unmutated one, makes a competent copy again. A crossover
   inside two competent copies (at the same offset in each) leaves a competent copy. Inactivation
@@ -278,7 +280,7 @@ simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
   in the GIG, and the parents' entries are dropped once their children are added, so the cache
   holds one generation, needing no tracing while the simulation runs.
 - **Rebuilding, and the test:** the competent copies of the current genomes can be found from the
-  GIG by tracing *down* from the family ancestor, once, when resuming a simulation or in a test.
+  GIG by tracing *down* from the family node, once, when resuming a simulation or in a test.
   Nodes are visited from oldest to youngest, passing each competent copy's interval down the
   iedges below it, with each piece's offset within the element. At each node, the pieces from
   both its parents are gathered: a copy is competent if its pieces tile the element in one
@@ -287,11 +289,11 @@ simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
   transposition are found in the same way, as their iedges are to a competent copy. This needs an
   index of iedges by parent, which a {class}`~giglib.Graph` builds (the tables don't keep one), so
   for a one-off rebuild, a graph is made once. Where to start is recorded in the GIG, on the
-  anchor: the family ancestor records that it is the source of a family, and the element's
-  interval, in its metadata (perhaps also with a node flag, as for map nodes). The founders' copies
-  need nothing more, as they inherit from it; founders without a shared family ancestor (e.g.
-  converted from data) would instead be the anchors, each recording its own copies. The same goes
-  for the origins of microsatellites ({issue}`410`). Tests check that this equals the cache, after
+  anchor: the family node records the family's name in its metadata (perhaps also with a node
+  flag, as for map nodes, so that family nodes can be found without reading every node's
+  metadata). As its genome is the element, no interval needs recording, and the founders' copies
+  need nothing more, as they inherit from it. Microsatellites are harder, as each locus is unique
+  rather than one of a family ({issue}`410`). Tests check that this equals the cache, after
   simulating and after simplifying. Tracing upwards from each copy would be harder, as the rule
   needs every ancestral copy to have been competent, not only each piece.
 
