@@ -239,6 +239,79 @@ of only the copies that may be active, and reconstruct inactive fragments and fa
 afterwards. If inactive copies can become active again, or matter for NAHR or selection, the model
 must still be able to get at the information it needs.
 
+(sec_design_simulators_tes)=
+
+### A simulator of transposable elements
+
+**Status: Proposed** ({issue}`412`)
+
+A first model of transposable elements, as a separate forward simulator, which also tests keeping
+simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
+
+- **Founders:** one chromosome, with a few copies of one family. The family has its own node at
+  time +inf, its *family node*, whose genome is the family's consensus element (positions 0 to
+  $L$), and each copy in a founder inherits from it (in either orientation), as the units of a
+  centromere inherit from their repeat ancestor, so that all copies are homologous. Copies in
+  founders converted from data are connected to it in the same way. Families related by a tree
+  (e.g. subfamilies of Alu) can be in the same GIG: their family nodes are then at finite, very
+  old times, each inheriting from an ancestral family node (with the differences between their
+  consensus sequences as indels and mutations), and only the topmost at +inf, so that copies of
+  different subfamilies are homologous through their common ancestor. Such old nodes can be cut
+  off when displaying a GIG. A family tree built once could also be grafted onto the founders of
+  each simulation. Family nodes are anchors, so simplification must keep them even where they
+  aren't branch points. A family node at +inf is a root, which is always kept (as are map nodes,
+  which so far are only roots), but one with a parent isn't: it needs the option to keep nodes
+  by their flags, proposed in {issue}`244`, with family nodes flagged.
+- **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
+  given probability, inserted at a uniformly random position in a random orientation, with
+  iedges to the source copy in the parent.
+- **Competence:** a copy is competent if and only if it is a whole, unmutated copy of the source
+  element (its whole interval maps, in one orientation and without gaps, to the whole genome of
+  the family node), **and every piece of it descends only through competent copies.** So any
+  mutation in a copy inactivates it, irreversibly: a mutation back doesn't restore it, and no
+  piece of an inactive copy, even an unmutated one, makes a competent copy again. A crossover
+  inside two competent copies (at the same offset in each) leaves a competent copy. Inactivation
+  is a property of the copy, not of each position, so that tracing a family can stop wherever a
+  copy is inactivated (below). Allowing an unmutated piece of an inactive copy to make a
+  competent copy, after a crossover inside the element between a mutated and an unmutated copy,
+  would be hardly different biologically, but nothing could then be pruned, as mutations are rare
+  at each position, so most of every inactive copy would have to be followed.
+- **Mutations during the run:** only those in competent copies affect the ancestry, so only they
+  are simulated: in each meiosis, each competent copy is hit with probability $1 - e^{-\mu L}$,
+  for a rate $\mu$ per position and an element of length $L$, and the mutation, at a random
+  position of the copy, is recorded in the GIG. Other mutations can be added afterwards, but not
+  on the stretches of branch where a copy was competent, as a mutation there would have
+  inactivated it. Rebuilding the competent copies (below) gives those stretches.
+- **The cache:** the competent copies (start and orientation) of the current genomes only, updated
+  from each child's planned segments in `plan_inheritance()`, keeping a generation's plans
+  independent. A copy split between two parents stays competent if each piece comes from a
+  competent copy, at the same offset within the element. Inactive copies leave the cache, but stay
+  in the GIG, and the parents' entries are dropped once their children are added, so the cache
+  holds one generation, needing no tracing while the simulation runs.
+- **Rebuilding, and the test:** the competent copies of the current genomes can be found from the
+  GIG by tracing *down* from the family node, once, when resuming a simulation or in a test.
+  Nodes are visited from oldest to youngest, passing each competent copy's interval down the
+  iedges below it, with each piece's offset within the element. At each node, the pieces from
+  both its parents are gathered: a copy is competent if its pieces tile the element in one
+  orientation, and the node has no mutation in it (using the index of mutations by node). Tracing
+  stops at inactive copies, so their descendants aren't visited, and new copies from
+  transposition are found in the same way, as their iedges are to a competent copy. This needs an
+  index of iedges by parent, which a {class}`~giglib.Graph` builds (the tables don't keep one), so
+  for a one-off rebuild, a graph is made once. Where to start is recorded in the GIG, on the
+  anchor: the family node records the family's name in its metadata (perhaps also with a node
+  flag, as for map nodes, so that family nodes can be found without reading every node's
+  metadata). As its genome is the element, no interval needs recording, and the founders' copies
+  need nothing more, as they inherit from it. Microsatellites are harder, as each locus is unique
+  rather than one of a family ({issue}`410`). Tests check that this equals the cache, after
+  simulating and after simplifying. Tracing upwards from each copy would be harder, as the rule
+  needs every ancestral copy to have been competent, not only each piece.
+
+Placing crossovers, and building a child's segments, are shared with the
+{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, so would move
+into a common base. Left for later: reversible silencing (activity, as distinct from competence),
+several families, non-allelic homologous recombination between copies, preferences for insertion
+sites, and selection.
+
 ### Recombination
 
 Where crossovers can happen, and at what rates, is discussed in its own note,
