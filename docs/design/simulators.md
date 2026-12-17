@@ -254,27 +254,46 @@ simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
 - **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
   given probability, inserted at a uniformly random position in a random orientation, with
   iedges to the source copy in the parent.
-- **Competence:** a copy is competent if and only if it is an **exact, unmutated copy** of the
-  source element: its whole interval maps, in one orientation and without gaps, to the element in
-  the family ancestor, and no mutation is on any of those lineages. So any mutation in a copy
-  inactivates it, irreversibly (a mutation back doesn't restore it). A crossover inside two
-  unmutated copies leaves a competent copy, and one between a mutated and an unmutated copy leaves
-  a competent copy only if the mutated part isn't inherited, rather than every copy that is cut
-  being inactivated.
+- **Competence:** a copy is competent if and only if it is a whole, unmutated copy of the source
+  element (its whole interval maps, in one orientation and without gaps, to the element in the
+  family ancestor), **and every piece of it descends only through competent copies.** So any
+  mutation in a copy inactivates it, irreversibly: a mutation back doesn't restore it, and no
+  piece of an inactive copy, even an unmutated one, makes a competent copy again. A crossover
+  inside two competent copies (at the same offset in each) leaves a competent copy. Inactivation
+  is a property of the copy, not of each position, so that tracing a family can stop wherever a
+  copy is inactivated (below). Allowing an unmutated piece of an inactive copy to make a
+  competent copy, after a crossover inside the element between a mutated and an unmutated copy,
+  would be hardly different biologically, but nothing could then be pruned, as mutations are rare
+  at each position, so most of every inactive copy would have to be followed.
 - **Mutations during the run:** only those in competent copies affect the ancestry, so only they
   are simulated: in each meiosis, each competent copy is hit with probability $1 - e^{-\mu L}$,
   for a rate $\mu$ per position and an element of length $L$, and the mutation, at a random
   position of the copy, is recorded in the GIG. Other mutations can be added afterwards, but not
   on the stretches of branch where a copy was competent, as a mutation there would have
   inactivated it. Rebuilding the competent copies (below) gives those stretches.
-- **The cache:** each current genome's competent copies (start and orientation), updated from each
-  child's planned segments in `plan_inheritance()`, keeping a generation's plans independent. A
-  copy split between two parents stays competent if each piece comes from a competent copy, at
-  the same offset within the element. Inactive copies leave the cache, but stay in the GIG.
-- **Rebuilding, and the test:** the competent copies of any genome can be found from the GIG, by
-  tracing each copy's interval up to the family ancestor, and looking up the mutations of each
-  node passed (using the index of mutations by node). Tests check that this equals the cache,
-  after simulating and after simplifying.
+- **The cache:** the competent copies (start and orientation) of the current genomes only, updated
+  from each child's planned segments in `plan_inheritance()`, keeping a generation's plans
+  independent. A copy split between two parents stays competent if each piece comes from a
+  competent copy, at the same offset within the element. Inactive copies leave the cache, but stay
+  in the GIG, and the parents' entries are dropped once their children are added, so the cache
+  holds one generation, needing no tracing while the simulation runs.
+- **Rebuilding, and the test:** the competent copies of the current genomes can be found from the
+  GIG by tracing *down* from the family ancestor, once, when resuming a simulation or in a test.
+  Nodes are visited from oldest to youngest, passing each competent copy's interval down the
+  iedges below it, with each piece's offset within the element. At each node, the pieces from
+  both its parents are gathered: a copy is competent if its pieces tile the element in one
+  orientation, and the node has no mutation in it (using the index of mutations by node). Tracing
+  stops at inactive copies, so their descendants aren't visited, and new copies from
+  transposition are found in the same way, as their iedges are to a competent copy. This needs an
+  index of iedges by parent, which a {class}`~giglib.Graph` builds (the tables don't keep one), so
+  for a one-off rebuild, a graph is made once. Where to start is recorded in the GIG, on the
+  anchor: the family ancestor records that it is the source of a family, and the element's
+  interval, in its metadata (perhaps also with a node flag, as for map nodes). The founders' copies
+  need nothing more, as they inherit from it; founders without a shared family ancestor (e.g.
+  converted from data) would instead be the anchors, each recording its own copies. The same goes
+  for the origins of microsatellites ({issue}`410`). Tests check that this equals the cache, after
+  simulating and after simplifying. Tracing upwards from each copy would be harder, as the rule
+  needs every ancestral copy to have been competent, not only each piece.
 
 Placing crossovers, and building a child's segments, are shared with the
 {ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, so would move
