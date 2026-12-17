@@ -4,6 +4,7 @@ a validated set of GIG tables with some extra indexes etc for
 efficient access.
 """
 
+import heapq
 import json
 import warnings
 from collections import namedtuple
@@ -18,6 +19,7 @@ from .tables import (
     MutationTableRow,
     NodeTableRow,
     PositionMap,
+    Segment,
     Tables,
     _IEdgeMethods,
     _MutationMethods,
@@ -485,6 +487,73 @@ class Graph:
         u = as_id(u)
         start, end = self._range_for_parent(u, chromosome)
         return GIGItemIterator(self.tables.iedges, IEdge, ids=self._iedge_map_sorted_by_parent[start:end])
+
+    def trace_down(self, u, *, chromosome=0, left=0, right=None, keep=None):
+        """
+        Trace the interval ``[left, right)`` of a chromosome of genome ``u`` down the graph,
+        to every genome that inherits part of it. Returns a dict mapping each such node
+        (``u`` included) to a list of :class:`Descent` objects: the segments of its genome
+        that descend from the interval, in order along its chromosomes, each with the
+        :class:`~giglib.PositionMap` from ``u``'s coordinates to the node's. A position of
+        ``u`` can descend to several positions of one genome (e.g. after a duplication), but
+        each position of a genome descends from at most one position of ``u``, as it has at
+        most one parent.
+
+        Nodes are visited from oldest to youngest, so each one receives the segments from
+        all its parents before passing them on. If ``keep`` is given, it is called as
+        ``keep(node, descents)`` at each node, with the segments that reached it, and
+        returns those to record and carry on down: e.g. a simulator can stop tracing a copy
+        of a feature that its rules say is no longer of interest. By default, all are kept.
+
+        Each segment is compared with every iedge below its node on its chromosome, so the
+        cost grows with the number of segments times the iedges of their nodes. See
+        :ref:`sec_design_indexes` for tracing up and down.
+
+        :param int u: The genome (node ID) to trace down from
+        :param int chromosome: The chromosome of ``u`` (default 0)
+        :param int left: The left end of the interval (default 0)
+        :param int right: The right end of the interval (default: the length of the
+            chromosome of ``u``)
+        :param keep: An optional function, as described above
+        :return: For each node reached, its segments that descend from the interval
+        :rtype: dict(int, list(Descent))
+        """
+        u = as_id(u)
+        if right is None:
+            right = self.sequence_length(u, chromosome=chromosome)
+        if not 0 <= left <= right:
+            raise ValueError(f"Invalid interval [{left}, {right})")
+        times = self.tables.nodes.time
+        result = {}
+        if left == right:
+            return result
+        # The segments that have reached each node not yet visited, and the nodes to visit,
+        # oldest first. A node's parents are all older than it, so are visited before it
+        pending = {u: [Descent(Segment(left, right, chromosome), PositionMap(1, 0))]}
+        to_visit = [(-times[u], u)]
+        while to_visit:
+            _, node = heapq.heappop(to_visit)
+            descents = _merge_descents(pending.pop(node))
+            if keep is not None:
+                descents = list(keep(node, descents))
+            if not descents:
+                continue
+            result[node] = descents
+            for segment, to_node in descents:
+                for iedge in self.iedges_for_parent(node, chromosome=segment.chromosome):
+                    lo, hi = max(segment.left, iedge.parent_min), min(segment.right, iedge.parent_max)
+                    if lo >= hi:
+                        continue
+                    to_child = PositionMap.from_iedge(iedge).inverse()
+                    ends = to_child.interval(lo, hi)
+                    child = iedge.child
+                    if child not in pending:
+                        pending[child] = []
+                        heapq.heappush(to_visit, (-times[child], child))
+                    pending[child].append(
+                        Descent(Segment(min(ends), max(ends), iedge.child_chromosome), to_node.then(to_child))
+                    )
+        return result
 
     def iedges_for_child(self, u, *, chromosome=None):
         """
@@ -1069,6 +1138,38 @@ class IEdge(_IEdgeMethods, namedtuple("IEdge", (*IEdgeTableRow._fields, "id"))):
                 raise ValueError(f"Position {x} not in parent interval for {self}")
             return PositionMap.from_iedge(self).inverse().position(x)
         raise ValueError(f"Direction must be Const.ROOTWARDS or Const.LEAFWARDS, not {direction}")
+
+
+class Descent(namedtuple("Descent", "segment, to_node")):
+    """
+    A segment of a genome that descends from the genome that a downward trace started from,
+    as returned by :meth:`Graph.trace_down`: ``segment`` is a :class:`~giglib.Segment` in
+    the genome's own coordinates, and ``to_node`` is the :class:`~giglib.PositionMap` from
+    the coordinates of the starting genome to this genome's (so ``to_node.inverse()`` gives
+    which part of the starting genome the segment came from).
+    """
+
+    __slots__ = ()
+
+
+def _merge_descents(descents):
+    """
+    The descents in order along the chromosomes, with adjacent ones merged if they have the
+    same map (so continue each other in the starting genome too)
+    """
+    merged = []
+    for descent in sorted(descents, key=lambda d: (d.segment.chromosome, d.segment.left)):
+        if merged:
+            last = merged[-1]
+            if (
+                last.segment.chromosome == descent.segment.chromosome
+                and last.segment.right == descent.segment.left
+                and last.to_node == descent.to_node
+            ):
+                merged[-1] = Descent(last.segment._replace(right=descent.segment.right), last.to_node)
+                continue
+        merged.append(descent)
+    return merged
 
 
 class Node(_NodeMethods, namedtuple("Node", (*NodeTableRow._fields, "id"))):

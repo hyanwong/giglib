@@ -1,3 +1,5 @@
+import collections
+
 import msprime
 import numpy as np
 import pytest
@@ -5,6 +7,7 @@ import tskit
 
 import giglib as gigl
 from giglib.constants import Const
+from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
 
 
 class TestConstructor:
@@ -965,6 +968,92 @@ class TestSampleResolving:
             assert ie1.parent == ie2.parent
             assert ie1.child_chromosome == ie2.child_chromosome
             assert ie1.parent_chromosome == ie2.parent_chromosome
+
+
+class TestTraceDown:
+    @staticmethod
+    def make_gig():
+        # g (time 2) -> p (time 1) -> c1, and an inverted copy of p's positions 50 to 100 in c2
+        tables = gigl.Tables()
+        g = tables.nodes.add_row(time=2)
+        p = tables.nodes.add_row(time=1)
+        c1 = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+        c2 = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(p, g, child_right=100)
+        tables.iedges.add_row(c1, p, child_right=100)
+        tables.iedges.add_row(c2, p, child_left=0, child_right=50, parent_left=100, parent_right=50)
+        return tables.graph(), (g, p, c1, c2)
+
+    def test_simple(self):
+        gig, (g, p, c1, c2) = self.make_gig()
+        result = gig.trace_down(g)
+        assert set(result) == {g, p, c1, c2}
+        assert result[c1] == [gigl.Descent(gigl.Segment(0, 100, 0), gigl.PositionMap(1, 0))]
+        (descent,) = result[c2]
+        assert descent.segment == gigl.Segment(0, 50, 0)
+        assert descent.to_node.position(60) == 39  # inverted
+        assert descent.to_node.inverse().position(0) == 99
+
+    def test_interval(self):
+        gig, (g, p, c1, c2) = self.make_gig()
+        result = gig.trace_down(g, left=10, right=60)
+        assert result[c1][0].segment == gigl.Segment(10, 60, 0)
+        assert result[c2][0].segment == gigl.Segment(40, 50, 0)  # positions 50 to 59, inverted
+        assert gig.trace_down(g, left=0, right=0) == {}
+        with pytest.raises(ValueError, match="Invalid interval"):
+            gig.trace_down(g, left=10, right=5)
+
+    def test_keep(self):
+        gig, (g, p, c1, c2) = self.make_gig()
+        seen = []
+
+        def keep(node, descents):
+            seen.append(node)
+            return [] if node == p else descents
+
+        assert set(gig.trace_down(g, keep=keep)) == {g}
+        assert seen == [g, p]
+
+    def test_keep_part(self):
+        # Keep only positions below 50 of p: c2 (which inherits 50 to 100) gets nothing
+        gig, (g, p, c1, c2) = self.make_gig()
+
+        def keep(node, descents):
+            if node != p:
+                return descents
+            return [d._replace(segment=d.segment._replace(right=50)) for d in descents]
+
+        result = gig.trace_down(g, keep=keep)
+        assert set(result) == {g, p, c1}
+        assert result[c1][0].segment == gigl.Segment(0, 50, 0)
+
+    @pytest.mark.parametrize(
+        "name", ["all_sv_types_no_re_gig", "all_sv_types_2re_gig", "multi_chromosome_gig", "microsatellite_gig"]
+    )
+    def test_matches_tracing_up(self, name, request):
+        # Each position of each node, traced up, reaches the start of a downward trace at the
+        # position that the trace maps it from (and the trace reaches no other positions)
+        if name == "microsatellite_gig":  # (with tandem duplications)
+            sim = DTWF_microsatellite_sim([(20, 2, 5), (60, 3, 4)], mutation_rate=0.3, min_chain_length=50, max_gap=10)
+            gig = sim.run(num_diploids=4, seq_lens=[200], gens=5, random_seed=1)
+        else:
+            gig = request.getfixturevalue(name)
+        # The positions of each start that each position reaches, traced up once
+        expected = collections.defaultdict(dict)
+        for node in range(len(gig.nodes)):
+            for chromosome in gig.chromosomes(node):
+                for x in range(gig.sequence_length(node, chromosome=chromosome)):
+                    for step in gig.tables.lineage(node, x, chromosome=chromosome):
+                        expected[(step.node, step.chromosome)][(node, chromosome, x)] = step.position
+        for start in range(len(gig.nodes)):
+            for start_chromosome in gig.chromosomes(start):
+                traced = {}  # (node, chromosome, position) -> the position of start
+                for node, descents in gig.trace_down(start, chromosome=start_chromosome).items():
+                    for segment, to_node in descents:
+                        for x in range(segment.left, segment.right):
+                            assert (node, segment.chromosome, x) not in traced
+                            traced[(node, segment.chromosome, x)] = to_node.inverse().position(x)
+                assert traced == expected[(start, start_chromosome)]
 
 
 class TestIEdge:

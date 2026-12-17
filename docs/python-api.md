@@ -37,6 +37,8 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 
 .. autoclass:: giglib.LineageStep
 
+.. autoclass:: giglib.Descent
+
 .. autoclass:: giglib.TskitNameWarning
 
 .. py:data:: UNKNOWN_TIME

@@ -228,7 +228,7 @@ in which rows are added.
 |---|---|---|
 | Up, one position at a time ({meth}`~giglib.Tables.lineage`, {meth}`~giglib.Tables.find_homology_block`) | Iedges by child, plus a binary search of `child_left` | Yes, for the validated rows |
 | Up, whole genomes ({meth}`~giglib.Tables.find_homology`, {meth}`~giglib.Tables.simplify`) | Iedges by child | Yes, for the validated rows |
-| Down ({meth}`~giglib.Graph.iedges_for_parent`, and algorithms on a graph) | Iedges by parent | No: needs a {class}`~giglib.Graph` |
+| Down, one step ({meth}`~giglib.Graph.iedges_for_parent`) or from a node to all its descendants ({meth}`~giglib.Graph.trace_down`) | Iedges by parent | No: needs a {class}`~giglib.Graph` |
 
 Tracing up suits forward simulation, as the index it needs is kept by the tables as rows are
 appended (see {ref}`sec_design_tracing`). Tracing down *during* a simulation (e.g. propagating
