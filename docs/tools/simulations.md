@@ -62,6 +62,16 @@ population's real ancestry instead.
   :members:
 ```
 
+Simulators that place crossovers in chains of homology, such as the
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, share a base class,
+which places the crossovers (with rates from any map nodes) and builds each child's genome as a
+list of segments of its parents' genomes, for the subclass to change with its own mutations:
+
+```{eval-rst}
+.. automodule:: giglib.tools.simulation.crossovers
+  :members:
+```
+
 ## Backward-time simulators
 
 Changes in the length of genomes, such as indels, don't affect where crossovers can happen (as

@@ -6,6 +6,7 @@ import tskit
 
 import giglib
 from giglib.tools import homology, indels
+from giglib.tools.simulation import crossovers
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim, Loci
@@ -455,6 +456,57 @@ class TestDTWF_one_break_no_rec_inversions_slow:
                     assert len(gig.find_homology(s1, s2, u_chromosome=chromA, v_chromosome=chromB)) == 0
                 else:
                     assert len(gig.find_homology(s1, s2, u_chromosome=chromA, v_chromosome=chromB)) > 0
+
+
+class TestSegments:
+    # A child genome as [parent, parent_start, length] segments: 0 to 10 of node 5, then
+    # 30 to 40 of node 6
+    def segments(self):
+        return [[5, 0, 10], [6, 30, 10]]
+
+    def test_source(self):
+        assert crossovers.segment_source(self.segments(), 3) == (5, 3)
+        assert crossovers.segment_source(self.segments(), 12) == (6, 32)
+        with pytest.raises(ValueError, match="beyond the end"):
+            crossovers.segment_source(self.segments(), 20)
+
+    def test_split(self):
+        segments = self.segments()
+        assert crossovers.split_segments(segments, 4) == 1
+        assert segments == [[5, 0, 4], [5, 4, 6], [6, 30, 10]]
+        assert crossovers.split_segments(segments, 10) == 2  # already a boundary
+        assert crossovers.split_segments(segments, 20) == 3  # the end
+        with pytest.raises(ValueError, match="beyond the end"):
+            crossovers.split_segments(segments, 21)
+
+    def test_merge(self):
+        assert crossovers.merge_segments([[5, 0, 4], [5, 4, 6], [6, 30, 10], [6, 30, 5]]) == [
+            [5, 0, 10],
+            [6, 30, 10],
+            [6, 30, 5],  # (a tandem copy: doesn't continue the segment before it)
+        ]
+
+    def test_iedges(self):
+        assert crossovers.segment_iedges([[5, 0, 4], [5, 4, 6], [6, 30, 10]]) == [
+            {"parent": 5, "child_left": 0, "child_right": 10, "parent_left": 0, "parent_right": 10},
+            {"parent": 6, "child_left": 10, "child_right": 20, "parent_left": 30, "parent_right": 40},
+        ]
+
+
+class TestCrossoverSim:
+    def test_one_crossover_per_meiosis(self):
+        sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        gig = sim.run(num_diploids=5, seq_lens=[100], gens=4, random_seed=1)
+        # Every genome keeps the founders' length, and inherits from at most two parents
+        for u in sim.pop.values():
+            for genome in u:
+                assert gig.max_pos_as_child(genome) == 100
+                assert len({iedge.parent for iedge in gig.iedges_for_child(genome)}) <= 2
+
+    def test_single_chromosome(self):
+        sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        with pytest.raises(ValueError, match="single chromosome"):
+            sim.run(num_diploids=5, seq_lens=[100, 50], gens=1, random_seed=1)
 
 
 class TestMicrosatelliteSim:
