@@ -159,8 +159,9 @@ forward simulation (where structural variants arise naturally, as events at birt
 _tskit_, which serves both.
 
 There is no equivalent index of the iedges *below* a node on tables: tracing down (e.g. to find a
-node's descendants) needs a {class}`~giglib.Graph`, which builds one when it is created, as it is
-needed less often during a simulation (see {ref}`sec_design_indexes`).
+node's descendants, with {meth}`~giglib.Graph.trace_down`) needs a {class}`~giglib.Graph`, which
+builds one when it is created, as it is needed less often during a simulation (see
+{ref}`sec_design_indexes`).
 
 ## Open questions
 

@@ -14,7 +14,7 @@ from .constants import (
     ValidFlags,  # noqa: F401
 )
 from .fileformat import FileFormatError  # noqa: F401
-from .graph import Graph  # noqa: F401
+from .graph import Descent, Graph  # noqa: F401
 from .tables import (
     Homology,  # noqa: F401
     LineageStep,  # noqa: F401

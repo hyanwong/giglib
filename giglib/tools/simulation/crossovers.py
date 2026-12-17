@@ -1,0 +1,240 @@
+"""
+A base class for forward-time simulators that place one crossover per meiosis in chains of
+homology between the two parental genomes, with rates from any map nodes, and helpers for
+building a child's genome as a list of *segments* of its parents' genomes.
+"""
+
+import numpy as np
+
+import giglib as gigl
+from giglib.tools import recombination
+
+from .one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
+
+
+class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
+    """
+    A DTWF simulator with one crossover per chromosome per meiosis, placed only in *chains*
+    of homology between the two parental genomes that span at least ``min_chain_length``
+    positions (of the parent the break is proposed in), whose blocks are separated by gaps
+    of at most ``max_gap`` positions (see :ref:`sec_design_homology`). If the GIG has map
+    nodes (see :class:`~giglib.tools.recombination.RecombinationRates`), crossovers are
+    placed in proportion to the rates of their maps, with a rate of 1 elsewhere.
+
+    On its own, it simulates crossovers with no mutations. It is mainly a base class: a
+    subclass plans each child (see :meth:`plan_inheritance`), e.g. from the segments given
+    by :meth:`crossover_segments`, changed by its own mutations, and turned into iedges by
+    :func:`segment_iedges`.
+
+    :param int min_chain_length: The shortest chain of homology in which a crossover can
+        be placed
+    :param int max_gap: The largest gap between consecutive blocks of a chain
+    :param bool sample_crossovers: If True (default), place each crossover by proposing
+        breaks and checking the homology near each
+        (:func:`~giglib.tools.recombination.sample_crossover`). If False, find all the
+        homology between the parents and choose from every allowed crossover
+        (:func:`~giglib.tools.recombination.allowed_crossovers`): exact, and a reference for
+        sampling, but much slower as the ancestry grows
+    :param int simplify_interval: If given, simplify the tables every this many
+        generations, with a horizon at the founders, so that their ancestry isn't traced
+        again each time (see
+        :class:`~giglib.tools.simulation.dtwf.DTWF_simulator`), and fully at the end
+    :param int full_simplify_interval: If given, simplify the tables fully every this
+        many generations (and at the end)
+    """
+
+    # A chain of homology is measured in the first of the parent's genomes (see
+    # find_crossover), so the parent's genomes are given in a random order, so that neither
+    # is favoured
+    random_genome_order = True
+
+    def __init__(
+        self,
+        *,
+        min_chain_length,
+        max_gap,
+        sample_crossovers=True,
+        skip_validate=False,
+        initial_sizes=None,
+        simplify_interval=None,
+        full_simplify_interval=None,
+    ):
+        super().__init__(
+            skip_validate=skip_validate,
+            initial_sizes=initial_sizes,
+            simplify_interval=simplify_interval,
+            full_simplify_interval=full_simplify_interval,
+        )
+        self.min_chain_length = min_chain_length
+        self.max_gap = max_gap
+        self.sample_crossovers = sample_crossovers
+        self._rates = None  # (tables, their RecombinationRates, or None if no map nodes)
+
+    def initialise_population(self, time, size, seq_lens, node_flags=None):
+        if set(seq_lens) != {0}:
+            raise ValueError("This simulator only supports a single chromosome (0)")
+        pop = super().initialise_population(time, size, seq_lens, node_flags)
+        self._rates = None
+        return pop
+
+    def _recombination_rates(self):
+        """
+        The rates of the breaks of the genomes, from the maps of their map nodes, or None
+        for uniform rates if the GIG has no map nodes. A subclass that makes map nodes
+        after the tables are set up must set ``self._rates`` to None.
+        """
+        # (Kept for these tables: a map node stays one, and new nodes aren't map nodes)
+        if self._rates is None or self._rates[0] is not self.tables:
+            rates = None
+            if np.any(self.tables.nodes.flags & gigl.NODE_HAS_RECOMBINATION_RATE):
+                rates = recombination.RecombinationRates(self.tables, default_rate=1)
+            self._rates = (self.tables, rates)
+        return self._rates[1]
+
+    def prepare_generation(self):
+        # Read the maps of any new map nodes now, rather than while planning
+        rates = self._recombination_rates()
+        if rates is not None:
+            rates._update()
+
+    def find_crossover(self, focal_parent, other_parent, rng):
+        """
+        Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
+        crossover, and return the two breaks (each between two positions), using the rules
+        of :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
+        homology, and in the same orientation in both.
+        One is chosen by proposing breaks of ``focal_parent`` uniformly until one is allowed
+        (:func:`~giglib.tools.recombination.sample_crossover`), or, without
+        ``sample_crossovers``, uniformly from all the allowed breaks; with map nodes,
+        either way, in proportion to the rates of the breaks of ``focal_parent``. The rules
+        aren't symmetrical (a chain's length is the stretch of ``focal_parent`` it spans),
+        so swapping the two can change which crossovers are allowed: the caller chooses
+        which is focal (in a simulation, the first of the parent's genomes, which are given
+        in a random order). Random numbers are drawn from ``rng``.
+        """
+        if self.sample_crossovers:
+            breaks = recombination.sample_crossover(
+                self.tables,
+                focal_parent,
+                other_parent,
+                rng,
+                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0),
+                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0),
+                min_chain_length=self.min_chain_length,
+                max_gap=self.max_gap,
+                rates=self._recombination_rates(),
+            )
+        else:
+            allowed = recombination.allowed_crossovers(
+                self.tables,
+                focal_parent,
+                other_parent,
+                min_chain_length=self.min_chain_length,
+                max_gap=self.max_gap,
+                rates=self._recombination_rates(),
+            )
+            breaks = recombination.random_crossover(allowed, rng, rates=self._recombination_rates(), u=focal_parent)
+        if breaks is None:
+            raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
+        return breaks
+
+    def crossover_segments(self, parent_nodes, rng):
+        """
+        Make a child genome from a crossover between the two parental genomes in
+        ``parent_nodes``, and return ``(left_parent, left_break, right_parent, right_break,
+        segments)``: the parent that gives the left of the child (up to ``left_break``) and
+        the one that gives the right (from ``right_break``), chosen at random, and the child's
+        genome as a list of ``[parent, parent_start, length]`` segments in order
+        """
+        # The first parental genome is the focal one for the crossover (see find_crossover):
+        # new_population gives the parent's genomes in a random order (random_genome_order)
+        focal_parent, other_parent = parent_nodes
+        focal_break, other_break = self.find_crossover(focal_parent, other_parent, rng)
+        breaks = {focal_parent: focal_break, other_parent: other_break}
+        # Choose at random which parent gives the left of the child's genome
+        left_parent, right_parent = (focal_parent, other_parent) if rng.random() < 0.5 else (other_parent, focal_parent)
+        left_break, right_break = breaks[left_parent], breaks[right_parent]
+        right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
+        segments = [
+            segment
+            for segment in ([left_parent, 0, left_break], [right_parent, right_break, right_length - right_break])
+            if segment[2] > 0
+        ]
+        return left_parent, left_break, right_parent, right_break, segments
+
+    def plan_inheritance(self, parent_nodes, _, rng):
+        """
+        Plan a child genome from a crossover between the two parent genomes, as a list of
+        iedges (see :meth:`~giglib.tools.simulation.dtwf.DTWF_simulator.plan_inheritance`)
+        """
+        *_, segments = self.crossover_segments(parent_nodes, rng)
+        return segment_iedges(segments)
+
+
+def segment_iedges(segments):
+    """
+    The iedges of a child genome made of ``segments`` (a list of ``[parent, parent_start,
+    length]``, in order), as a list of keyword arguments for
+    :meth:`~giglib.tables.IEdgeTable.add_row` (other than the child), merging consecutive
+    segments that continue each other in the same parent
+    """
+    iedges = []
+    child_left = 0
+    for parent, parent_start, length in merge_segments(segments):
+        iedges.append(
+            {
+                "parent": parent,
+                "child_left": child_left,
+                "child_right": child_left + length,
+                "parent_left": parent_start,
+                "parent_right": parent_start + length,
+            }
+        )
+        child_left += length
+    return iedges
+
+
+def segment_source(segments, x):
+    """
+    The (parent, parent position) of position ``x`` of a genome made of ``segments``
+    """
+    start = 0
+    for parent, parent_start, length in segments:
+        if x < start + length:
+            return parent, parent_start + x - start
+        start += length
+    raise ValueError(f"Position {x} is beyond the end of the genome")
+
+
+def split_segments(segments, x):
+    """
+    Split the segments (in place) so that one starts at position ``x``, and return its
+    index (``len(segments)`` if ``x`` is the end of the genome)
+    """
+    start = 0
+    for i, (parent, parent_start, length) in enumerate(segments):
+        if x == start:
+            return i
+        if x < start + length:
+            segments[i : i + 1] = [
+                [parent, parent_start, x - start],
+                [parent, parent_start + x - start, start + length - x],
+            ]
+            return i + 1
+        start += length
+    if x == start:
+        return len(segments)
+    raise ValueError(f"Position {x} is beyond the end of the genome")
+
+
+def merge_segments(segments):
+    """
+    Merge consecutive segments that continue each other in the same parent
+    """
+    merged = []
+    for parent, parent_start, length in segments:
+        if merged and merged[-1][0] == parent and merged[-1][1] + merged[-1][2] == parent_start:
+            merged[-1][2] += length
+        else:
+            merged.append([parent, parent_start, length])
+    return merged
