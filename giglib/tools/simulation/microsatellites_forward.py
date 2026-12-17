@@ -170,6 +170,12 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self._rates = None
         return pop
 
+    def new_population(self, time, size=None, recombination_rate=0, node_flags=None):
+        super().new_population(time, size, recombination_rate, node_flags)
+        # Keep only the loci of the new generation: the parents' are no longer needed
+        self._loci = {u: self._loci[u] for nodes in self.pop.values() for u in nodes}
+        self._loci_snapshot = None
+
     def _remap_nodes(self, node_map, current):
         super()._remap_nodes(node_map, current)
         # Only the current population's loci are needed for the next generation
@@ -188,15 +194,16 @@ class DTWF_microsatellite_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     @property
     def loci(self):
         """
-        The microsatellites (and centromere, if any) of each genome of the simulation, as
-        :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start, unit_length, num_units)``
-        tuples, in order along genome ``u``. Every genome has the same loci, in the same
+        The microsatellites (and centromere, if any) of each genome of the current
+        generation, as :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start,
+        unit_length, num_units)`` tuples, in order along genome ``u``. Only the current
+        generation's are kept, as a cache of what the ancestry gives (the parents' are
+        dropped once their children are added). Every genome has the same loci, in the same
         order (a crossover in a locus joins the two parents' pieces of it into one), so the
         ``i``-th locus of each genome is the same
         locus, and :attr:`Loci.centromere` says which, if any, is the centromere. To
-        continue a simulation with :meth:`run_from_graph`, give it the loci of the last
-        generation (the founders must be at time 0), e.g.
-        ``sim.loci.subset(gig.sample_nodes(time=0).ids)``.
+        continue a simulation with :meth:`run_from_graph`, give it these loci (the founders
+        must be at time 0).
 
         It is a snapshot, which doesn't change as the simulation continues, and is made
         once each time the loci change, so reading it repeatedly is cheap.
