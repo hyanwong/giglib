@@ -91,7 +91,7 @@ simulations with structural variants and recombination: see the
 - **Multiple chromosomes.** A node can carry several chromosomes, and an iedge can move material
   between them (e.g. translocations).
 - **Validate only what you need.** Validity is tracked as a set of separate guarantees
-  ([`ValidFlags`](https://hyanwong.github.io/giglib/python-api.html#sec-python-api-tables-validity)),
+  ([`ValidityFlags`](https://hyanwong.github.io/giglib/python-api.html#sec-python-api-tables-validity)),
   such as "parents are older than children" or "iedges for each child are sorted". They are
   checked with `tables.validate()`, which only checks the rows added since it was last called, so
   is cheap to call often. Each table algorithm checks for just the guarantees it needs, and refuses to

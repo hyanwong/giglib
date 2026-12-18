@@ -588,12 +588,12 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     tables.sort()
     # These properties follow from those of the tree sequence's edges
     tables.iedges.set_bitflag(
-        giglib.ValidFlags.IEDGES_INTEGERS
-        | giglib.ValidFlags.IEDGES_INTERVALS
-        | giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING
-        | giglib.ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD
-        | giglib.ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE
-        | giglib.ValidFlags.IEDGES_CHILD_INTERVAL_POSITIVE
+        giglib.ValidityFlags.IEDGES_INTEGERS
+        | giglib.ValidityFlags.IEDGES_INTERVALS
+        | giglib.ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING
+        | giglib.ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD
+        | giglib.ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE
+        | giglib.ValidityFlags.IEDGES_CHILD_INTERVAL_POSITIVE
     )
     return tables.graph()
 

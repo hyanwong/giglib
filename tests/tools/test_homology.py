@@ -277,7 +277,7 @@ class TestReviewCases:
         tables.iedges.add_row(0, 0, child_right=10)
         tables.iedges.add_row(1, 0, child_right=10)
         tables.iedges.set_bitflag(
-            gigl.ValidFlags.IEDGES_FOR_CHILD_ADJACENT | gigl.ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
+            gigl.ValidityFlags.IEDGES_FOR_CHILD_ADJACENT | gigl.ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
         )
         with pytest.raises(ValueError, match="validity flags"):
             tables.find_homology(0, 1)

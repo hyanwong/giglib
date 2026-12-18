@@ -109,7 +109,7 @@ for a GIG are also listed in {meth}`Tables.graph`.
 :::
 
 ```{eval-rst}
-.. autoclass:: ValidFlags
+.. autoclass:: ValidityFlags
   :members:
 ```
 

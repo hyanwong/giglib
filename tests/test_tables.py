@@ -6,7 +6,7 @@ import pytest
 import tskit
 
 import giglib as gigl
-from giglib.constants import Const, ValidFlags
+from giglib.constants import Const, ValidityFlags
 from giglib.tools.homology import random_homologous_positions
 from tests.gigutil import homologous_positions, random_tables, same_homology, valid_tables_without_flags
 
@@ -154,7 +154,7 @@ class TestFreeze:
         with pytest.raises(AttributeError):
             tables.tables.sort()
         with pytest.raises(ValueError, match="dump_tables"):
-            tables.iedges.flags = ValidFlags.NONE
+            tables.iedges.validity_flags = ValidityFlags.NONE
         tables = tables.copy()
         # we can modify the copy
         tables.sort()
@@ -183,10 +183,10 @@ class TestCopy:
 
     def test_iedges_flags_in_equality(self, trivial_gig):
         tables = trivial_gig.tables
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         tables_copy = tables.copy()
         assert tables_copy.iedges == tables.iedges
-        tables_copy.iedges.flags = ValidFlags.NONE
+        tables_copy.iedges.validity_flags = ValidityFlags.NONE
         assert tables_copy.iedges != tables.iedges
 
 
@@ -318,7 +318,7 @@ class TestIEdgeTable:
         tables.iedges.add_row(1, 0, child_right=10)
         tables.iedges.add_row(1, 0, child_left=10, child_right=15, parent_left=5, parent_right=0)
         tables.validate()
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_ALL)
+        assert tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_ALL)
         assert list(tables.iedges.parent_left) == [0, 5]
         assert list(tables.iedges.parent_right) == [10, 0]
 
@@ -369,27 +369,27 @@ class TestIEdgeTable:
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         tables.iedges.add_row(0, 1, child_right=1)
-        assert tables.iedges.flags != ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags != ValidityFlags.IEDGES_ALL
 
     def test_validate_after_add_row(self):
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         tables.iedges.add_row(1, 0, child_right=1)
-        assert tables.iedges.flags == 0
+        assert tables.iedges.validity_flags == 0
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         # Make a valid addition but simply assume that it's valid
         tables.iedges.add_row(1, 0, child_left=1, child_right=2)
-        tables.iedges.set_bitflag(ValidFlags.IEDGES_ALL)
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        tables.iedges.set_bitflag(ValidityFlags.IEDGES_ALL)
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
 
     def test_child_iterator(self, all_sv_types_2re_gig):
         tables = all_sv_types_2re_gig.tables
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         seen = set()
         for ie_row in tables.iedges:
             if ie_row.child not in seen:
@@ -407,12 +407,12 @@ class TestIEdgeTable:
 
     def test_bad_child_iterator(self, all_sv_types_2re_gig):
         tables = all_sv_types_2re_gig.tables.copy()
-        tables.iedges.unset_bitflag(ValidFlags.IEDGES_FOR_CHILD_ADJACENT)
+        tables.iedges.unset_bitflag(ValidityFlags.IEDGES_FOR_CHILD_ADJACENT)
         with pytest.raises(ValueError, match="Cannot use this method"):
             tables.iedges.ids_for_child(10)
 
     def test_good_child_iterator(self, all_sv_types_2re_gig):
-        flags = ValidFlags.IEDGES_FOR_CHILD_ADJACENT | ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
+        flags = ValidityFlags.IEDGES_FOR_CHILD_ADJACENT | ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
         tables = all_sv_types_2re_gig.tables.copy()
         # Add a valid edge and check it
         last_child = tables.iedges[-1].child
@@ -438,10 +438,10 @@ class TestIEdgeTable:
     def test_clear(self, trivial_gig):
         tables = trivial_gig.tables.copy()
         tables.iedges.add_row(0, 4, child_left=10, child_right=20)
-        assert tables.iedges.flags != ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags != ValidityFlags.IEDGES_ALL
         assert len(tables.iedges) > 0
         tables.iedges.clear()
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         assert len(tables.iedges) == 0
         assert len(tables.iedges.ids_for_child(0)) == 0
 
@@ -458,7 +458,7 @@ class TestIEdgeTable:
         tables.iedges.add_row(0, 4, child_left=10, child_right=20)
         with pytest.raises(ValueError, match="have not been validated"):
             tables.iedges.max_pos_as_child(0, chromosome=0)
-        tables.iedges.unset_bitflag(ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING)
+        tables.iedges.unset_bitflag(ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING)
         with pytest.raises(ValueError, match="Cannot use this method"):
             tables.iedges.max_pos_as_child(1, chromosome=0)
 
@@ -485,34 +485,34 @@ class TestBitflags:
     Tests for setting and checking the validity flags on an iedge table
     """
 
-    ADJ = ValidFlags.IEDGES_FOR_CHILD_ADJACENT
-    CHR = ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
-    INTS = ValidFlags.IEDGES_INTEGERS
+    ADJ = ValidityFlags.IEDGES_FOR_CHILD_ADJACENT
+    CHR = ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC
+    INTS = ValidityFlags.IEDGES_INTEGERS
 
     def test_has_all_bitflags(self):
         iedges = gigl.Tables().iedges
-        iedges.flags = self.ADJ | self.INTS
+        iedges.validity_flags = self.ADJ | self.INTS
         assert iedges.has_all_bitflags(self.ADJ) is True
         assert iedges.has_all_bitflags(self.ADJ | self.INTS) is True
         # Only one of the two flags is set: must be False
         assert iedges.has_all_bitflags(self.ADJ | self.CHR) is False
         assert iedges.has_all_bitflags(self.CHR) is False
-        assert iedges.has_all_bitflags(ValidFlags.NONE) is True
+        assert iedges.has_all_bitflags(ValidityFlags.NONE) is True
 
     def test_set_unset_bitflag(self):
         iedges = gigl.Tables().iedges
-        iedges.flags = ValidFlags.NONE
+        iedges.validity_flags = ValidityFlags.NONE
         iedges.set_bitflag(self.ADJ | self.CHR)
         assert iedges.has_all_bitflags(self.ADJ | self.CHR)
         iedges.unset_bitflag(self.CHR | self.INTS)
-        assert iedges.flags == self.ADJ
+        assert iedges.validity_flags == self.ADJ
 
     def test_ids_for_child_requires_all_flags(self):
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
         tables.iedges.add_row(1, 0, child_right=1)
-        tables.iedges.flags = self.ADJ  # not guaranteed sorted by chromosome
+        tables.iedges.validity_flags = self.ADJ  # not guaranteed sorted by chromosome
         with pytest.raises(ValueError, match="ordered by chromosome"):
             tables.iedges.ids_for_child(1)
         tables.iedges.set_bitflag(self.CHR)
@@ -523,14 +523,14 @@ class TestBitflags:
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
         tables.iedges.add_row(1, 0, child_right=1)
-        tables.iedges.flags = ValidFlags.IEDGES_WITHIN_CHILD_SORTED  # overlap not checked
+        tables.iedges.validity_flags = ValidityFlags.IEDGES_WITHIN_CHILD_SORTED  # overlap not checked
         for method in (tables.iedges.max_pos_as_child, tables.iedges.min_pos_as_child):
             with pytest.raises(ValueError, match="nonoverlapping"):
                 method(1)
 
     def test_from_tree_sequence_flags(self, simple_ts):
         tables = gigl.Tables.from_tree_sequence(simple_ts)
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_ALL)
+        assert tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_ALL)
 
 
 class TestReadOnlyColumns:
@@ -610,7 +610,7 @@ class TestReadOnlyColumns:
         tables.nodes.add_row(0.5)  # not referenced by any iedge, so will be removed
         tables.change_times(1)
         assert list(tables.nodes.time) == [2, 1, 1.5]
-        tables.iedges.set_bitflag(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
+        tables.iedges.set_bitflag(ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
         mapping = tables.remove_non_ancestral_nodes()
         assert list(mapping) == [0, 1]
         # columns remain read-only after internal edits
@@ -649,20 +649,20 @@ class TestIedgesAddRow:
         tables = gigl.Tables()
         tables.nodes.add_row(time=1)
         tables.nodes.add_row(time=0)
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL  # an empty table is valid
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL  # an empty table is valid
         tables.iedges.add_row(1, 0, child_right=1)
-        assert tables.iedges.flags == 0
-        tables.validate(ValidFlags.IEDGES_INTERVALS)
-        assert tables.iedges.flags == ValidFlags.IEDGES_INTERVALS
+        assert tables.iedges.validity_flags == 0
+        tables.validate(ValidityFlags.IEDGES_INTERVALS)
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_INTERVALS
 
 
 class TestFromTreeSequenceFlags:
     def test_flags(self):
         ts = msprime.sim_ancestry(4, sequence_length=50, recombination_rate=0.01, random_seed=1)
         tables = gigl.Tables.from_tree_sequence(ts)
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FROM_TSKIT)
+        assert tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_FROM_TSKIT)
         # Integer coordinates are checked, and sorting gives the ordering flags
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
 
 
 class TestValidate:
@@ -675,21 +675,21 @@ class TestValidate:
 
     def test_sets_flags(self):
         tables = self.valid_tables()
-        assert tables.iedges.flags == 0
+        assert tables.iedges.validity_flags == 0
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         tables.graph()
 
     def test_subset(self):
         tables = self.valid_tables()
-        tables.validate(ValidFlags.IEDGES_INTERVALS | ValidFlags.IEDGES_FOR_CHILD_ADJACENT)
-        assert tables.iedges.flags == ValidFlags.IEDGES_INTERVALS | ValidFlags.IEDGES_FOR_CHILD_ADJACENT
+        tables.validate(ValidityFlags.IEDGES_INTERVALS | ValidityFlags.IEDGES_FOR_CHILD_ADJACENT)
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_INTERVALS | ValidityFlags.IEDGES_FOR_CHILD_ADJACENT
 
     def test_empty(self):
         tables = gigl.Tables()
-        tables.iedges.unset_bitflag(ValidFlags.IEDGES_ALL)
+        tables.iedges.unset_bitflag(ValidityFlags.IEDGES_ALL)
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
 
     def test_from_tree_sequence_rechecks(self):
         ts = msprime.sim_ancestry(5, sequence_length=100, recombination_rate=0.01, random_seed=1)
@@ -699,10 +699,10 @@ class TestValidate:
     def test_trusts_set_flags_unless_rechecked(self):
         tables = self.valid_tables()
         tables.iedges.add_row(1, 0, child_left=10, child_right=11)  # child 1 is no longer adjacent
-        tables.iedges.set_bitflag(ValidFlags.IEDGES_FOR_CHILD_ADJACENT)  # a false claim
-        tables.validate(ValidFlags.IEDGES_FOR_CHILD_ADJACENT)  # trusted, so not checked
+        tables.iedges.set_bitflag(ValidityFlags.IEDGES_FOR_CHILD_ADJACENT)  # a false claim
+        tables.validate(ValidityFlags.IEDGES_FOR_CHILD_ADJACENT)  # trusted, so not checked
         with pytest.raises(ValueError, match="not adjacent"):
-            tables.validate(ValidFlags.IEDGES_FOR_CHILD_ADJACENT, recheck=True)
+            tables.validate(ValidityFlags.IEDGES_FOR_CHILD_ADJACENT, recheck=True)
 
     def test_node_dependent_flags_rechecked_if_nodes_changed(self):
         # Guarantees that depend on node times are rechecked if the node table has been
@@ -712,7 +712,7 @@ class TestValidate:
         tables.nodes.add_row(0)
         tables.iedges.add_row(1, 0, child_right=1)
         tables.validate()
-        assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
         tables.nodes.clear()
         tables.nodes.add_row(0)
         tables.nodes.add_row(1)  # now the parent is younger than the child
@@ -743,14 +743,14 @@ class TestValidate:
         tables.nodes.add_row(gigl.UNKNOWN_TIME)
         tables.iedges.add_row(0, 0, child_right=1)
         with pytest.raises(ValueError, match="not older than child"):
-            tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
+            tables.validate(ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD)
 
     def test_negative_parent_chromosome(self):
         tables = self.valid_tables()
-        tables.validate(ValidFlags.IEDGES_INTEGERS)  # so only the new row is checked
+        tables.validate(ValidityFlags.IEDGES_INTEGERS)  # so only the new row is checked
         new_id = tables.iedges.add_row(3, 1, child_left=0, child_right=5, parent_chromosome=-1)
         with pytest.raises(ValueError, match=f"Iedge {new_id} has a negative parent_chromosome"):
-            tables.validate(ValidFlags.IEDGES_INTEGERS)
+            tables.validate(ValidityFlags.IEDGES_INTEGERS)
 
     def test_negative_child_chromosome(self):
         # Rejected when added, as the index of iedges by child can't hold it
@@ -763,11 +763,11 @@ class TestValidate:
     @pytest.mark.parametrize("method", ["find_homology", "trim_to_ancestry"])
     def test_tracing_requires_all_its_flags(self, method):
         tables = self.valid_tables()
-        tables.validate(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # but not e.g. adjacency
+        tables.validate(ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # but not e.g. adjacency
         args = (2, 3) if method == "find_homology" else ()
         with pytest.raises(ValueError, match="FOR_CHILD_ADJACENT"):
             getattr(tables, method)(*args)
-        tables.validate(ValidFlags.IEDGES_FOR_TRACING)
+        tables.validate(ValidityFlags.IEDGES_FOR_TRACING)
         getattr(tables, method)(*args)
 
     @pytest.mark.parametrize(
@@ -787,7 +787,7 @@ class TestValidate:
         for child in (1, 2):
             tables.iedges.add_row(child, 0, **ends)
         with pytest.raises(ValueError, match=message):
-            tables.validate(ValidFlags.IEDGES_FOR_TRACING)
+            tables.validate(ValidityFlags.IEDGES_FOR_TRACING)
 
     def test_frozen(self):
         gig = self.valid_tables().graph()
@@ -797,61 +797,61 @@ class TestValidate:
     @pytest.mark.parametrize(
         ("flag", "make_invalid", "match"),
         [
-            (ValidFlags.IEDGES_INTEGERS, lambda t: t.iedges.add_row(2, 0, child_left=-1, child_right=0), "negative"),
+            (ValidityFlags.IEDGES_INTEGERS, lambda t: t.iedges.add_row(2, 0, child_left=-1, child_right=0), "negative"),
             (
-                ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD,
+                ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD,
                 lambda t: t.iedges.add_row(2, 9, child_left=10, child_right=11),
                 "num nodes",
             ),
             (
-                ValidFlags.IEDGES_INTERVALS,
+                ValidityFlags.IEDGES_INTERVALS,
                 lambda t: t.iedges.add_row(2, 0, child_left=10, child_right=11, parent_left=0, parent_right=2),
                 "spans",
             ),
             (
-                ValidFlags.IEDGES_CHILD_INTERVAL_POSITIVE,
+                ValidityFlags.IEDGES_CHILD_INTERVAL_POSITIVE,
                 lambda t: t.iedges.add_row(2, 0, child_left=12, child_right=11, parent_left=0, parent_right=1),
                 "child_left >= child_right",
             ),
             (
-                ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD,
+                ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD,
                 lambda t: t.iedges.add_row(0, 2, child_left=10, child_right=11),
                 "not older than child",
             ),
             (
-                ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE,
+                ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE,
                 lambda t: t.iedges.add_row(3, 0, child_left=10, child_right=11, edge=1),
                 "same edge ID",
             ),
             (
-                ValidFlags.IEDGES_FOR_CHILD_ADJACENT,
+                ValidityFlags.IEDGES_FOR_CHILD_ADJACENT,
                 lambda t: t.iedges.add_row(1, 0, child_left=10, child_right=11),
                 "not adjacent",
             ),
             (
-                ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC,
+                ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC,
                 lambda t: t.iedges.add_row(3, 1, child_right=1),
                 "sorted by chromosome",
             ),
             (
-                ValidFlags.IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC,
+                ValidityFlags.IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC,
                 lambda t: t.iedges.add_row(3, 1, child_right=1, child_chromosome=1, parent_chromosome=0),
                 "sorted by left pos",
             ),
             (
-                ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+                ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
                 lambda t: t.iedges.add_row(
                     3, 0, child_left=5, child_right=11, child_chromosome=1, parent_left=0, parent_right=6
                 ),
                 "multiple or duplicate parents",
             ),
             (
-                ValidFlags.IEDGES_PRIMARY_ORDER_CHILD_TIME_DESC,
+                ValidityFlags.IEDGES_PRIMARY_ORDER_CHILD_TIME_DESC,
                 lambda t: t.iedges.add_row(1, 0, child_left=10, child_right=11),
                 "not sorted by child time, descending",
             ),
             (
-                ValidFlags.IEDGES_SECONDARY_ORDER_CHILD_ID_ASC,
+                ValidityFlags.IEDGES_SECONDARY_ORDER_CHILD_ID_ASC,
                 lambda t: t.iedges.add_row(2, 0, child_left=10, child_right=11),
                 "then ID",
             ),
@@ -913,10 +913,10 @@ class TestSquash:
         tables = original.copy()
         self.split_iedges(tables, np.random.default_rng(1))
         assert len(tables.iedges) > len(original.iedges)
-        flags = tables.iedges.flags
+        flags = tables.iedges.validity_flags
         tables.iedges.squash()
         assert list(tables.iedges) == list(original.iedges)
-        assert tables.iedges.flags == flags
+        assert tables.iedges.validity_flags == flags
 
     def test_squash_inversions(self, all_sv_types_2re_gig):
         original = all_sv_types_2re_gig.tables.copy()
@@ -1058,10 +1058,10 @@ class TestFlagsKeptByTableAlgorithms:
     @pytest.mark.parametrize("name", ["trim_to_ancestry", "decapitate"])
     def test_valid_input_keeps_all_flags(self, name, all_sv_types_2re_gig):
         for tables in (self.ts_tables(), all_sv_types_2re_gig.tables.copy()):
-            assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+            assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
             self.run(name, tables)
             assert len(tables.iedges) > 0
-            assert tables.iedges.flags == ValidFlags.IEDGES_ALL
+            assert tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL
             tables.validate(recheck=True)  # the flags are correct
 
     def test_find_homology_after_trim_to_ancestry(self):
@@ -1074,12 +1074,12 @@ class TestFlagsKeptByTableAlgorithms:
     def test_flags_not_added(self):
         # (trim_to_ancestry validates its output, as simplify does)
         tables = self.ts_tables()
-        tables.iedges.unset_bitflag(ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
+        tables.iedges.unset_bitflag(ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
         self.run("decapitate", tables)
         assert len(tables.iedges) > 0
         # Not claimed, as the input didn't have it (the others are still kept)
-        assert not tables.iedges.has_all_bitflags(ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_TRACING)
+        assert not tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE)
+        assert tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_FOR_TRACING)
 
     @pytest.mark.parametrize("name", ["trim_to_ancestry", "decapitate"])
     def test_stale_node_time_flags_rechecked(self, name):
@@ -1091,7 +1091,7 @@ class TestFlagsKeptByTableAlgorithms:
         tables.nodes.clear()
         for t, f in zip(times.max() - times, flags):  # reverse the order of node times
             tables.nodes.add_row(t, flags=f)
-        assert tables.iedges.has_all_bitflags(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # stale
+        assert tables.iedges.has_all_bitflags(ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD)  # stale
         with pytest.raises(ValueError, match="not older than child"):
             self.run(name, tables)
 
@@ -2446,7 +2446,7 @@ class TestIncrementalValidation:
         source = gigl.Tables.from_tree_sequence(ts)
         rows = [row._asdict() for row in source.iedges]
         # Add the (valid) rows a few at a time, sometimes with an extra random row
-        flag_sets = [*ValidFlags.IEDGES_ALL, ValidFlags.GIG]
+        flag_sets = [*ValidityFlags.IEDGES_ALL, ValidityFlags.GIG]
         states = {}
         for flags in flag_sets:
             states[flags] = gigl.Tables()
@@ -2489,10 +2489,10 @@ class TestValidatedRows:
     def test_num_validated(self):
         tables = self.tables_with_new_rows()
         assert tables.iedges.num_validated == 2
-        assert tables.iedges.flags == 0
-        tables.iedges.set_bitflag(ValidFlags.IEDGES_INTERVALS)  # a promise about all rows
+        assert tables.iedges.validity_flags == 0
+        tables.iedges.set_bitflag(ValidityFlags.IEDGES_INTERVALS)  # a promise about all rows
         assert tables.iedges.num_validated == 4
-        assert tables.iedges.flags == ValidFlags.IEDGES_INTERVALS
+        assert tables.iedges.validity_flags == ValidityFlags.IEDGES_INTERVALS
 
     def test_find_homology(self):
         tables = self.tables_with_new_rows()
@@ -2547,14 +2547,14 @@ class TestValidationEdgeCases:
         tables = gigl.Tables()
         tables.iedges.add_row(1, 0, child_left=0, child_right=1, parent_left=-(2**63), parent_right=2**63 - 1)
         with pytest.raises(ValueError, match="different child and parent spans"):
-            tables.validate(ValidFlags.IEDGES_INTERVALS)
+            tables.validate(ValidityFlags.IEDGES_INTERVALS)
 
     def test_chromosome_order_overflow(self):
         tables = gigl.Tables()
         for chromosome in (0, 30000, 0):
             tables.iedges.add_row(1, 0, child_right=1, child_chromosome=chromosome)
         with pytest.raises(ValueError, match="not sorted by chromosome"):
-            tables.validate(ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC)
+            tables.validate(ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC)
 
     @pytest.mark.parametrize("incremental", [False, True])
     def test_overlap_with_previous_iedge(self, incremental):

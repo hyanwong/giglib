@@ -24,7 +24,7 @@ flags, and {ref}`validated rows <sec_validation_validated_rows>`),
 ## Summary
 
 - **Each position of a genome has at most one parent** (the requirement
-  {data}`~giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), so tracing a position up the graph
+  {data}`~giglib.ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), so tracing a position up the graph
   follows a single path. Each step finds the iedge above the current node that contains the
   position, and maps the position through it into the parent.
 - **A step needs the iedges above a node, in order.** The iedges table keeps an index of the rows
@@ -165,7 +165,7 @@ builds one when it is created, as it is needed less often during a simulation (s
 
 ## Open questions
 
-- {data}`~giglib.ValidFlags.IEDGES_FOR_TRACING` (needed by `find_homology()` and `simplify()`)
+- {data}`~giglib.ValidityFlags.IEDGES_FOR_TRACING` (needed by `find_homology()` and `simplify()`)
   includes the iedges of each child being adjacent and ordered by chromosome, but not by
   `child_left`, nor non-overlapping, which {meth}`~giglib.Tables.lineage` also requires for its
   binary search. Should the combination include them, so that all tracing has the same

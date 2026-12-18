@@ -57,7 +57,7 @@ class TestLineage:
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         tables.iedges.add_row(1, 0, child_left=0, child_right=100)
         tables.iedges.add_row(1, 0, child_left=10, child_right=20)
-        tables.iedges.set_bitflag(gigl.ValidFlags.IEDGES_FOR_TRACING | gigl.ValidFlags.IEDGES_WITHIN_CHILD_SORTED)
+        tables.iedges.set_bitflag(gigl.ValidityFlags.IEDGES_FOR_TRACING | gigl.ValidityFlags.IEDGES_WITHIN_CHILD_SORTED)
         with pytest.raises(ValueError, match="non-overlapping"):
             tables.iedges.id_for_child_at(1, 30)
         with pytest.raises(ValueError, match="NONOVERLAPPING"):

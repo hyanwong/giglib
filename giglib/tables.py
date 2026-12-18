@@ -14,7 +14,7 @@ import tskit
 
 from . import fileformat
 from . import intervals as interval_sets
-from .constants import Const, ValidFlags
+from .constants import Const, ValidityFlags
 from .util import (
     DEFAULT_ALLELE_COMPLEMENTS,
     complement_allele,
@@ -26,9 +26,9 @@ from .util import (
 
 NULL = Const.NULL  # alias for tskit.NULL
 _node_table_versions = itertools.count()
-# The ValidFlags as plain ints, for speed when testing many flags (see Tables._check_iedges)
+# The ValidityFlags as plain ints, for speed when testing many flags (see Tables._check_iedges)
 _BITS = types.SimpleNamespace(
-    **{name: int(flag) for name, flag in ValidFlags.__members__.items()}
+    **{name: int(flag) for name, flag in ValidityFlags.__members__.items()}
 )  # unique versions of node tables (see NodeTable._changed)
 NODE_IS_SAMPLE = Const.NODE_IS_SAMPLE  # alias for tskit.NODE_IS_SAMPLE
 NODE_HAS_RECOMBINATION_RATE = Const.NODE_HAS_RECOMBINATION_RATE
@@ -821,7 +821,7 @@ class BaseExtraTable(BaseTable):
 _iedge_table_serials = itertools.count()  # a new number for each iedge table (see IEdgeTable.clear)
 
 
-class _ValidityFlags:
+class _Validity:
     """
     The record of which validity flags hold for a table, shared by the tables that have
     flags (iedges and mutations): the flags guaranteed for its first ``_num_validated``
@@ -831,21 +831,21 @@ class _ValidityFlags:
     """
 
     def _derived_flags(self):
-        return ValidFlags.NONE
+        return ValidityFlags.NONE
 
     @property
-    def flags(self):
+    def validity_flags(self):
         """
-        The :class:`~giglib.ValidFlags` guaranteed for the whole table (see
+        The :class:`~giglib.ValidityFlags` guaranteed for the whole table (see
         :ref:`sec_validation`). Adding a row removes the flags (other than any kept up to
         date as rows are added), until :meth:`~giglib.Tables.validate` checks the new rows.
         """
         # Internally, _flags are guaranteed for the first _num_validated rows
-        return ValidFlags(self._flags if self._num_validated == len(self) else 0) | self._derived_flags()
+        return ValidityFlags(self._flags if self._num_validated == len(self) else 0) | self._derived_flags()
 
-    @flags.setter
-    def flags(self, value):
-        self._flags = ValidFlags(value)
+    @validity_flags.setter
+    def validity_flags(self, value):
+        self._flags = ValidityFlags(value)
         self._num_validated = len(self)
 
     @property
@@ -866,15 +866,15 @@ class _ValidityFlags:
         checked, so this avoids the cost of checking (see :ref:`sec_validation_choosing`).
         To check them instead, use :meth:`~giglib.Tables.validate`.
 
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        :param int flags: One or more :class:`~giglib.ValidityFlags`, combined using ``|``
         """
-        self.flags = self.flags | flags
+        self.validity_flags = self.validity_flags | flags
 
     def unset_bitflag(self, flags):
         """
         Mark the given validity flags as no longer guaranteed for this table.
 
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        :param int flags: One or more :class:`~giglib.ValidityFlags`, combined using ``|``
         """
         self._flags &= ~flags
 
@@ -882,24 +882,24 @@ class _ValidityFlags:
         """
         Check whether this table is guaranteed to satisfy *all* of the given validity
         flags. For example,
-        ``iedges.has_all_bitflags(ValidFlags.IEDGES_FOR_CHILD_ADJACENT | ValidFlags.IEDGES_INTERVALS)``
+        ``iedges.has_all_bitflags(ValidityFlags.IEDGES_FOR_CHILD_ADJACENT | ValidityFlags.IEDGES_INTERVALS)``
         returns ``True`` only if both flags are set. Passing ``0`` (no flags) returns ``True``.
 
-        :param int flags: One or more :class:`~giglib.ValidFlags`, combined using ``|``
+        :param int flags: One or more :class:`~giglib.ValidityFlags`, combined using ``|``
         :return: ``True`` if every bit in ``flags`` is set for this table, otherwise ``False``
         :rtype: bool
         """
-        return (self.flags & flags) == flags
+        return (self.validity_flags & flags) == flags
 
 
-class IEdgeTable(_ValidityFlags, BaseTable):
+class IEdgeTable(_Validity, BaseTable):
     """
     A table containing the iedges. This contains more complex logic than other
     GIG tables as we want to store and check various forms of
     :ref:`validity<sec_python_api_tables_validity>`, so that we can run algorithms
     directly on the tables rather than on a frozen GIG. For example, the
     :meth:`ids_for_child` method requires
-    :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT` to be true.
+    :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_ADJACENT` to be true.
     """
 
     _RowClass = IEdgeTableRow
@@ -969,7 +969,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         # The index of the rows of each child (see sec_design_indexes)
         self._child_rows = _RowRanges()
         super().clear()
-        self.flags = ValidFlags.IEDGES_ALL  # an empty table satisfies all the requirements
+        self.validity_flags = ValidityFlags.IEDGES_ALL  # an empty table satisfies all the requirements
         # A new serial number whenever the table is created or cleared, so that the
         # mutations can tell whether the iedges they were checked against have been
         # replaced (see Tables.validate)
@@ -993,7 +993,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         and then that the iedges of each node are validated rows
         """
         self._require_flags(
-            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_WITHIN_CHILD_SORTED | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Cannot use this method unless the iedges of each child are adjacent, ordered by chromosome and "
             "then by left position, and non-overlapping",
         )
@@ -1023,7 +1023,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
                 )
 
     def __eq__(self, other):
-        if self.flags != other.flags or self._child_rows != other._child_rows:
+        if self.validity_flags != other.validity_flags or self._child_rows != other._child_rows:
             return False
         return super().__eq__(other)
 
@@ -1177,7 +1177,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
 
         This requires the iedges for each child to be adjacent, and in order of
         chromosome and then position, e.g. as after :meth:`~giglib.Tables.sort`
-        (i.e. the :data:`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED` flags).
+        (i.e. the :data:`~giglib.ValidityFlags.IEDGES_WITHIN_CHILD_SORTED` flags).
         """
         self._squash()
 
@@ -1187,7 +1187,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         array, one value per row) is True, if given
         """
         self._check_not_frozen()
-        if not self.has_all_bitflags(ValidFlags.IEDGES_WITHIN_CHILD_SORTED):
+        if not self.has_all_bitflags(ValidityFlags.IEDGES_WITHIN_CHILD_SORTED):
             raise ValueError(
                 "Squashing requires the iedges for each child to be adjacent, and ordered by chromosome and "
                 "position (e.g. by sorting the tables)"
@@ -1221,11 +1221,11 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         merged = data[first]  # (a copy)
         merged["child_right"] = data["child_right"][last]
         merged["parent_right"] = data["parent_right"][last]
-        flags, nodes_version = self.flags, self._nodes_version
+        flags, nodes_version = self.validity_flags, self._nodes_version
         self.clear()
         self._append_rows(merged)
         # merging adjacent iedges keeps all the guarantees
-        self.flags, self._nodes_version = flags, nodes_version
+        self.validity_flags, self._nodes_version = flags, nodes_version
 
     def edges_exist_for_child(self, u, *, chromosome=None):
         if chromosome is None:
@@ -1240,7 +1240,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
 
         .. note::
             The returned IDs are only guaranteed to be ordered by left position if
-            :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC` is set.
+            :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_SECONDARY_ORDER_LEFT_ASC` is set.
 
         :param int u: The child ID
         :param int chromosome: The chromosome number. If ``None`` (default), ruturn
@@ -1254,7 +1254,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         """
         self._require_flags_for_child(
             u,
-            ValidFlags.IEDGES_FOR_CHILD_ADJACENT | ValidFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC,
+            ValidityFlags.IEDGES_FOR_CHILD_ADJACENT | ValidityFlags.IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC,
             "Cannot use this method unless iedges have adjacent child IDs and are ordered by chromosome",
         )
         if chromosome is None:
@@ -1296,8 +1296,8 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         Returns None if there are no such iedges.
 
         This is fast because it relies on the iedges for each child being sorted
-        and nonoverlapping (:data:`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED`
-        and :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), and raises
+        and nonoverlapping (:data:`~giglib.ValidityFlags.IEDGES_WITHIN_CHILD_SORTED`
+        and :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), and raises
         an error unless both flags are set, at least for the
         :ref:`validated rows<sec_validation_validated_rows>`, which must include all
         the iedges of ``u``.
@@ -1308,7 +1308,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         """
         self._require_flags_for_child(
             u,
-            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_WITHIN_CHILD_SORTED | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Cannot use this method unless iedges for a child are adjacent, "
             "nonoverlapping, and ordered by chromosome then position",
         )
@@ -1324,8 +1324,8 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         Returns None if there are no such iedges.
 
         This is fast because it relies on the iedges for each child being sorted
-        and nonoverlapping (:data:`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED`
-        and :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), and raises
+        and nonoverlapping (:data:`~giglib.ValidityFlags.IEDGES_WITHIN_CHILD_SORTED`
+        and :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`), and raises
         an error unless both flags are set, at least for the
         :ref:`validated rows<sec_validation_validated_rows>`, which must include all
         the iedges of ``u``.
@@ -1336,7 +1336,7 @@ class IEdgeTable(_ValidityFlags, BaseTable):
         """
         self._require_flags_for_child(
             u,
-            ValidFlags.IEDGES_WITHIN_CHILD_SORTED | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_WITHIN_CHILD_SORTED | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Cannot use this method unless iedges for a child are adjacent, "
             "nonoverlapping, and ordered by chromosome then position",
         )
@@ -1554,7 +1554,7 @@ class IndividualTable(BaseExtraTable):
         return self.add_row(**{k: v for k, v in self.to_dict(obj).items() if k in self._RowClass._fields})
 
 
-class MutationTable(_ValidityFlags, BaseExtraTable):
+class MutationTable(_Validity, BaseExtraTable):
     """
     A table of mutations. Each mutation lies above a node, at a single position in
     that node's own coordinates (there is no sites table). See
@@ -1576,7 +1576,8 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         self._reset_flags()
 
     def _reset_flags(self):
-        self.flags = ValidFlags.MUTATIONS_ALL & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED  # (none to check)
+        # An empty table satisfies all the requirements (the order is kept by the index)
+        self.validity_flags = ValidityFlags.MUTATIONS_ALL & ~ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED
         # What the flags that depend on other tables were checked against: the version of
         # the node table, and the iedge table's serial number and number of rows (as adding
         # iedges can give a mutation a younger parent). See Tables.validate.
@@ -1585,7 +1586,7 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
 
     def _derived_flags(self):
         # The order of the mutations is recorded by the index, as rows are added
-        return ValidFlags.MUTATIONS_WITHIN_NODE_SORTED if self._node_ranges_valid else ValidFlags.NONE
+        return ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED if self._node_ranges_valid else ValidityFlags.NONE
 
     def _reset_index(self):
         # The index of the rows of each node (see sec_design_indexes). It is only
@@ -1742,7 +1743,7 @@ class MutationTable(_ValidityFlags, BaseExtraTable):
         flags that held for the whole table still hold (with the same node times).
         """
         self._check_not_frozen()
-        flags = self.flags
+        flags = self.validity_flags
         ids = np.asarray(ids, dtype=np.int64)
         self._datastore[0 : len(ids)] = self._data[ids]  # indexing makes a copy
         self._data = self._datastore[0 : len(ids)]
@@ -2005,8 +2006,8 @@ class Tables:
         # The sort order uses the current node times. Other node-time flags may be out
         # of date if the node table has changed, so they are removed.
         if iedges._nodes_version != self.nodes._version:
-            iedges.unset_bitflag(ValidFlags.IEDGES_COMBO_NODE_TABLE)
-        iedges.set_bitflag(ValidFlags.IEDGES_SORTED)
+            iedges.unset_bitflag(ValidityFlags.IEDGES_COMBO_NODE_TABLE)
+        iedges.set_bitflag(ValidityFlags.IEDGES_SORTED)
         iedges._nodes_version = self.nodes._version
 
     def _mutation_sort_order(self):
@@ -2037,7 +2038,7 @@ class Tables:
         """
         Return a genetic inheritance graph (Graph) object based on these tables. This
         requires the tables to satisfy all the validity requirements of a GIG
-        (:data:`~giglib.ValidFlags.GIG`). In summary:
+        (:data:`~giglib.ValidityFlags.GIG`). In summary:
 
             * Iedges have non-negative integer node IDs, coordinates and chromosome IDs, and child and
               parent intervals of the same length, with ``child_left < child_right``.
@@ -2081,18 +2082,18 @@ class Tables:
         :meth:`~tables.IEdgeTable.set_bitflag` are trusted in the same way, without
         being checked.
 
-        :param int flags: The :class:`~giglib.ValidFlags` to check, combined using ``|``
+        :param int flags: The :class:`~giglib.ValidityFlags` to check, combined using ``|``
             (default: ``None``, meaning all the requirements of a GIG, i.e.
-            :data:`~giglib.ValidFlags.GIG`)
+            :data:`~giglib.ValidityFlags.GIG`)
         :param bool recheck: If ``True``, check all the requirements in ``flags`` for
             all the rows, even if they have been checked before. This is mainly intended
             for testing. Default: ``False``.
         :raises ValueError: If a requirement is not satisfied
         """
         if flags is None:
-            flags = ValidFlags.GIG
-        mutation_flags = ValidFlags(flags & ValidFlags.MUTATIONS_ALL)
-        flags = ValidFlags(flags & ValidFlags.IEDGES_ALL)
+            flags = ValidityFlags.GIG
+        mutation_flags = ValidityFlags(flags & ValidityFlags.MUTATIONS_ALL)
+        flags = ValidityFlags(flags & ValidityFlags.IEDGES_ALL)
         iedges = self.iedges
         num_rows = len(iedges)
         self._recheck_node_flags(flags)
@@ -2105,7 +2106,7 @@ class Tables:
             self._check_iedges(flags & known, start=start)  # only the new rows
         # Requirements that were not checked only hold for the whole table if there
         # are no new rows
-        new = (ValidFlags(flags), num_rows, self.nodes._version)
+        new = (ValidityFlags(flags), num_rows, self.nodes._version)
         if start == num_rows:
             new = (new[0] | known, *new[1:])
         current = (iedges._flags, iedges._num_validated, iedges._nodes_version)
@@ -2124,11 +2125,11 @@ class Tables:
         checked
         """
         mutations = self.mutations
-        flags = mutations.flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        flags = mutations.validity_flags & ~ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED
         if mutations._nodes_version != self.nodes._version:
-            flags &= ~ValidFlags.MUTATIONS_COMBO_NODE_TABLE
+            flags &= ~ValidityFlags.MUTATIONS_COMBO_NODE_TABLE
         if mutations._iedges_seen != (self.iedges._serial, len(self.iedges)):
-            flags &= ~ValidFlags.MUTATIONS_PARENT_TIMES
+            flags &= ~ValidityFlags.MUTATIONS_PARENT_TIMES
         return flags
 
     def _validate_mutations(self, flags, *, recheck=False):
@@ -2140,15 +2141,15 @@ class Tables:
         """
         mutations = self.mutations
         # Their order is recorded by the index as rows are added, so only needs checking
-        self._check_mutations(flags & ValidFlags.MUTATIONS_WITHIN_NODE_SORTED)
-        flags &= ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        self._check_mutations(flags & ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED)
+        flags &= ~ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED
         num_rows = len(mutations)
         start = mutations._num_validated
-        known = mutations._flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED
+        known = mutations._flags & ~ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED
         if mutations._nodes_version != self.nodes._version:
-            known &= ~ValidFlags.MUTATIONS_COMBO_NODE_TABLE
+            known &= ~ValidityFlags.MUTATIONS_COMBO_NODE_TABLE
         if mutations._iedges_seen != (self.iedges._serial, len(self.iedges)):
-            known &= ~ValidFlags.MUTATIONS_PARENT_TIMES
+            known &= ~ValidityFlags.MUTATIONS_PARENT_TIMES
         if recheck:
             self._check_mutations(flags)
         else:
@@ -2157,7 +2158,7 @@ class Tables:
         if self._frozen:
             return  # (the checks are all that's needed: frozen tables can't change)
         new_flags = flags | known if start == num_rows else flags
-        mutations._flags, mutations._num_validated = ValidFlags(new_flags), num_rows
+        mutations._flags, mutations._num_validated = ValidityFlags(new_flags), num_rows
         mutations._nodes_version = self.nodes._version
         mutations._iedges_seen = (self.iedges._serial, len(self.iedges))
 
@@ -2167,7 +2168,7 @@ class Tables:
         table, as checked against the current node table and iedges
         """
         mutations = self.mutations
-        mutations._flags, mutations._num_validated = ValidFlags(flags), len(mutations)
+        mutations._flags, mutations._num_validated = ValidityFlags(flags), len(mutations)
         mutations._nodes_version = self.nodes._version
         mutations._iedges_seen = (self.iedges._serial, len(self.iedges))
 
@@ -2179,24 +2180,24 @@ class Tables:
         validity rules for mutations. Checks are made on whole columns.
         """
         mutations = self.mutations
-        if flags & ValidFlags.MUTATIONS_WITHIN_NODE_SORTED and not mutations._node_ranges_valid:
+        if flags & ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED and not mutations._node_ranges_valid:
             raise ValueError(
                 "Mutations are not in the required order (grouped by node, then by chromosome and "
                 "position): call tables.sort() first"
             )
         stop = len(mutations) if stop is None else stop
-        if start >= stop or not flags & ~ValidFlags.MUTATIONS_WITHIN_NODE_SORTED:
+        if start >= stop or not flags & ~ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED:
             return
         node, position, time = mutations.node[start:stop], mutations.position[start:stop], mutations.time[start:stop]
         known = ~is_unknown_time(time)
         node_time = self.nodes.time
-        if flags & ValidFlags.MUTATIONS_POSITIONS:
+        if flags & ValidityFlags.MUTATIONS_POSITIONS:
             if np.any(position < 0):
                 raise ValueError(f"Mutations {start + np.flatnonzero(position < 0)} have negative positions")
             chromosome = mutations.chromosome[start:stop]
             if np.any(chromosome < 0):
                 raise ValueError(f"Mutations {start + np.flatnonzero(chromosome < 0)} have negative chromosome IDs")
-        if flags & ValidFlags.MUTATIONS_NODE_TIMES:
+        if flags & ValidityFlags.MUTATIONS_NODE_TIMES:
             missing = (node < 0) | (node >= len(self.nodes))
             if np.any(missing):
                 raise ValueError(
@@ -2211,9 +2212,9 @@ class Tables:
                 raise ValueError(
                     f"Mutation {start + i} has time {time[i]}, younger than its node ({node_time[node[i]]})"
                 )
-        if flags & ValidFlags.MUTATIONS_TIME_ORDERED:
+        if flags & ValidityFlags.MUTATIONS_TIME_ORDERED:
             self._check_mutation_time_order(start, stop)
-        if flags & ValidFlags.MUTATIONS_PARENT_TIMES:
+        if flags & ValidityFlags.MUTATIONS_PARENT_TIMES:
             self._check_mutation_parent_times(start, stop)
 
     def _check_mutation_time_order(self, start, stop):
@@ -2261,9 +2262,9 @@ class Tables:
         node's iedges, so this needs those to be sorted and non-overlapping.
         """
         self._require_iedge_flags(
-            ValidFlags.IEDGES_FOR_TRACING
-            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
-            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_FOR_TRACING
+            | ValidityFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "Checking the times of mutations against their parents",
             validated_rows=True,
         )
@@ -2302,7 +2303,7 @@ class Tables:
         iedges = self.iedges
         if iedges._nodes_version == self.nodes._version:
             return
-        node_flags = ValidFlags.IEDGES_COMBO_NODE_TABLE
+        node_flags = ValidityFlags.IEDGES_COMBO_NODE_TABLE
         recheck = flags & iedges._flags & node_flags
         self._check_iedges(recheck, stop=iedges._num_validated)
         if self._frozen:
@@ -2325,7 +2326,7 @@ class Tables:
         with node times unchanged). Those that depend on node times are rechecked first
         if the node table has changed, raising an error if they no longer hold.
         """
-        flags = self.iedges.flags & ValidFlags.IEDGES_ORDER_INDEPENDENT
+        flags = self.iedges.validity_flags & ValidityFlags.IEDGES_ORDER_INDEPENDENT
         self._recheck_node_flags(flags)
         return flags
 
@@ -2339,10 +2340,10 @@ class Tables:
         checked.
         """
         self._recheck_node_flags(flags)
-        have = self.iedges._flags if validated_rows else self.iedges.flags
-        missing = ValidFlags(flags & ~have)
+        have = self.iedges._flags if validated_rows else self.iedges.validity_flags
+        missing = ValidityFlags(flags & ~have)
         if missing:
-            names = ", ".join(flag.name for flag in ValidFlags if flag in missing and flag.bit_count() == 1)
+            names = ", ".join(flag.name for flag in ValidityFlags if flag in missing and flag.bit_count() == 1)
             raise ValueError(
                 f"{method} requires the iedges to have these validity flags, which are not set: {names}. "
                 "Use tables.validate() to check and set them (see the Validation page of the docs)."
@@ -2358,16 +2359,16 @@ class Tables:
 
         Most rules only involve each row, or each row and the previous one, so only the
         new rows (and the one before them) are read. The exceptions are
-        :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT` and
-        :data:`~giglib.ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`, which use the index
-        of rows for each child, and :data:`~giglib.ValidFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE`,
+        :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_ADJACENT` and
+        :data:`~giglib.ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING`, which use the index
+        of rows for each child, and :data:`~giglib.ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE`,
         which looks at any earlier rows with the same edge IDs as the new ones.
         """
         iedges = self.iedges
         stop = len(iedges) if stop is None else stop
         if flags == 0 or start >= stop:
             return
-        flags = int(flags)  # (testing bits of an int is much faster than of a ValidFlags)
+        flags = int(flags)  # (testing bits of an int is much faster than of a ValidityFlags)
         # Rules that compare each row with the previous one also need the row before
         # `start`. Columns are read from `prev`, and new rows start at index `first`.
         prev = max(start - 1, 0)
@@ -2774,7 +2775,7 @@ class Tables:
         tables.sort()
         # A valid tree sequence guarantees these properties of its edges (the
         # sort above guarantees the canonical iedge ordering flags)
-        tables.iedges.set_bitflag(ValidFlags.IEDGES_FROM_TSKIT)
+        tables.iedges.set_bitflag(ValidityFlags.IEDGES_FROM_TSKIT)
         return tables
 
     def trim_to_ancestry(self, nodes=None):
@@ -2872,7 +2873,7 @@ class Tables:
             raise ValueError(
                 'iedges_only=True needs keep="ancestral": bypassing a node would move its mutations to other nodes'
             )
-        self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "simplify()")
+        self._require_iedge_flags(ValidityFlags.IEDGES_FOR_TRACING, "simplify()")
         # A mutation moved down to a node below its own is at least as old as that node,
         # and still younger than its parent there (the next kept ancestor, as old as its
         # original parent, or older), and moved mutations are added oldest first, so the
@@ -3155,7 +3156,7 @@ class Tables:
         """
         self._check_not_frozen()
         # Requires the child and parent IDs to refer to existing nodes
-        self._require_iedge_flags(ValidFlags.IEDGES_PARENT_OLDER_THAN_CHILD, "remove_non_ancestral_nodes()")
+        self._require_iedge_flags(ValidityFlags.IEDGES_PARENT_OLDER_THAN_CHILD, "remove_non_ancestral_nodes()")
         keep_nodes = np.zeros(len(self.nodes), dtype=bool)
         keep_nodes[self.iedges.child] = True
         keep_nodes[self.iedges.parent] = True
@@ -3246,7 +3247,7 @@ class Tables:
           positions, so ``time_cutoff`` can be used to limit it.
 
         This needs the iedges to have the flags in
-        :data:`~giglib.ValidFlags.IEDGES_FOR_TRACING`, but only for the rows that have been
+        :data:`~giglib.ValidityFlags.IEDGES_FOR_TRACING`, but only for the rows that have been
         validated, so it can be used on tables that are still growing (see
         :ref:`sec_validation`).
 
@@ -3275,7 +3276,7 @@ class Tables:
 
         # Only the iedges above u and v are read (using ids_for_child, which checks that
         # each node's iedges are validated), so the validated rows are enough
-        self._require_iedge_flags(ValidFlags.IEDGES_FOR_TRACING, "find_homology()", validated_rows=True)
+        self._require_iedge_flags(ValidityFlags.IEDGES_FOR_TRACING, "find_homology()", validated_rows=True)
 
         if (u_left != 0 or u_right is not None) and u_chromosome is None:
             raise ValueError("u_chromosome must be given with u_left or u_right")
@@ -3427,7 +3428,7 @@ class Tables:
         node's iedges. See :ref:`sec_design_finding_homology`.
 
         This needs the iedges to have the flags in
-        :data:`~giglib.ValidFlags.IEDGES_FOR_TRACING`, and those of each child to be
+        :data:`~giglib.ValidityFlags.IEDGES_FOR_TRACING`, and those of each child to be
         ordered by left position and non-overlapping, but only for the rows that have been
         validated.
 
@@ -3438,9 +3439,9 @@ class Tables:
         :rtype: list(LineageStep)
         """
         self._require_iedge_flags(
-            ValidFlags.IEDGES_FOR_TRACING
-            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
-            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_FOR_TRACING
+            | ValidityFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "lineage()",
             validated_rows=True,
         )
@@ -3540,9 +3541,9 @@ class Tables:
         if u == v and u_chromosome == v_chromosome:
             raise ValueError("u and v must be different genomes, or different chromosomes of one genome")
         self._require_iedge_flags(
-            ValidFlags.IEDGES_FOR_TRACING
-            | ValidFlags.IEDGES_WITHIN_CHILD_SORTED
-            | ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
+            ValidityFlags.IEDGES_FOR_TRACING
+            | ValidityFlags.IEDGES_WITHIN_CHILD_SORTED
+            | ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING,
             "find_homology_block()",
             validated_rows=True,
         )

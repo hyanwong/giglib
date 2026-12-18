@@ -51,8 +51,8 @@ def check_invariants(gig, samples, horizon=None):
     tables = gig.tables.copy()
     node_map = tables.simplify(samples, horizon=horizon)
     # The mutation flags that simplify keeps (rather than checking them) really hold
-    assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
-    tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
+    assert tables.mutations.validity_flags & gigl.ValidityFlags.MUTATIONS_ALL == gigl.ValidityFlags.MUTATIONS_ALL
+    tables.validate(gigl.ValidityFlags.MUTATIONS_ALL, recheck=True)
     simplified = tables.graph()
     for u in samples:
         for chromosome in gig.chromosomes(u):

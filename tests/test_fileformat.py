@@ -179,7 +179,7 @@ class TestRoundTrip:
     def test_loaded_tables_are_not_validated(self, tmp_path):
         tables = parent_and_child()
         tables.validate()
-        assert round_trip(tables, tmp_path).iedges.flags == 0
+        assert round_trip(tables, tmp_path).iedges.validity_flags == 0
 
     def test_invalid_tables(self, tmp_path):
         # Tables that aren't a valid GIG (e.g. a simulation part way through) can be saved

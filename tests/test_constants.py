@@ -1,25 +1,25 @@
-from giglib.constants import ValidFlags
+from giglib.constants import ValidityFlags
 
 
-class TestValidFlags:
-    def test_valid_flags(self):
-        for flag in ValidFlags:
+class TestValidityFlags:
+    def test_validity_flags(self):
+        for flag in ValidityFlags:
             if flag.name.startswith("IEDGES_"):
-                assert flag in ValidFlags.IEDGES_ALL
+                assert flag in ValidityFlags.IEDGES_ALL
 
     def test_gig(self):
-        assert ValidFlags.IEDGES_ALL in ValidFlags.GIG
-        assert ValidFlags.IEDGES_COMBO_NODE_TABLE in ValidFlags.GIG
-        assert ValidFlags.IEDGES_COMBO_STANDALONE in ValidFlags.GIG
+        assert ValidityFlags.IEDGES_ALL in ValidityFlags.GIG
+        assert ValidityFlags.IEDGES_COMBO_NODE_TABLE in ValidityFlags.GIG
+        assert ValidityFlags.IEDGES_COMBO_STANDALONE in ValidityFlags.GIG
 
     def test_iedges_standalone(self):
         # The standalone requirements are those that don't need the node table
-        assert ValidFlags.IEDGES_COMBO_STANDALONE | ValidFlags.IEDGES_COMBO_NODE_TABLE == ValidFlags.IEDGES_ALL
-        assert ValidFlags.IEDGES_COMBO_STANDALONE & ValidFlags.IEDGES_COMBO_NODE_TABLE == 0
+        assert ValidityFlags.IEDGES_COMBO_STANDALONE | ValidityFlags.IEDGES_COMBO_NODE_TABLE == ValidityFlags.IEDGES_ALL
+        assert ValidityFlags.IEDGES_COMBO_STANDALONE & ValidityFlags.IEDGES_COMBO_NODE_TABLE == 0
 
     def test_iedges_from_tskit(self):
-        flags = ValidFlags.IEDGES_FROM_TSKIT
-        assert flags in ValidFlags.IEDGES_ALL
+        flags = ValidityFlags.IEDGES_FROM_TSKIT
+        assert flags in ValidityFlags.IEDGES_ALL
         # tskit edges are sorted differently
-        assert flags & ValidFlags.IEDGES_SORTED == 0
-        assert flags | ValidFlags.IEDGES_SORTED == ValidFlags.IEDGES_ALL
+        assert flags & ValidityFlags.IEDGES_SORTED == 0
+        assert flags | ValidityFlags.IEDGES_SORTED == ValidityFlags.IEDGES_ALL

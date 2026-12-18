@@ -26,7 +26,7 @@ import numbers
 import numpy as np
 
 from giglib import intervals
-from giglib.constants import Const, ValidFlags
+from giglib.constants import Const, ValidityFlags
 from giglib.tools import homology
 
 
@@ -509,7 +509,7 @@ def flag_lineage_ends(tables):
     :rtype: numpy.ndarray
     """
     # Summing the spans of a node's iedges as a child needs them not to overlap
-    tables._require_iedge_flags(ValidFlags.IEDGES_FOR_CHILD_NONOVERLAPPING, "flag_lineage_ends")
+    tables._require_iedge_flags(ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING, "flag_lineage_ends")
     iedges, mutations, num_nodes = tables.iedges, tables.mutations, len(tables.nodes)
     chromosomes = np.unique(np.concatenate((iedges.child_chromosome, iedges.parent_chromosome, mutations.chromosome)))
     ends = np.zeros(num_nodes, dtype=bool)
