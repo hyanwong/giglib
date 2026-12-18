@@ -557,6 +557,12 @@ class TestMalformedFiles:
         with pytest.raises(gigl.FileFormatError, match="nodes/metadata of row 0 is not valid"):
             self.load(path)
 
+    def test_mark_with_derived_state(self, tmp_path):
+        path, root = self.saved(tmp_path)
+        root["mutations/flags"][:] = [gigl.MUTATION_IS_MARK]
+        with pytest.raises(ValueError, match="derived_state must be empty"):
+            self.load(path)
+
     def test_derived_state_not_utf8(self, tmp_path):
         path, root = self.saved(tmp_path)
         root["mutations/derived_state"][:] = [0xFF]

@@ -601,3 +601,19 @@ class TestMarks:
         marks = [m for m in gig.mutations if m.is_mark()]
         assert [(m.node, m.position, m.derived_state) for m in marks] == [(node_map[2], 2, "")]
         assert gig.haplotype(node_map[2]) == "ACGT"
+
+    def test_not_complemented(self):
+        # Moved down across an inversion, a mark has no allele to complement, even if the
+        # map would complement an empty one
+        tables = gigl.Tables()
+        for time in (2, 1, 0):
+            tables.nodes.add_row(time, flags=gigl.NODE_IS_SAMPLE if time == 0 else 0)
+        tables.iedges.add_row(1, 0, child_right=4)
+        tables.iedges.add_row(2, 1, child_right=4, parent_left=4, parent_right=0)
+        tables.mutations.add_row(1, 1, "", time=1.5, flags=gigl.MUTATION_IS_MARK)
+        tables.allele_complements = {**tables.allele_complements, "": "-", "-": ""}
+        tables.sort()
+        tables.validate()
+        node_map = tables.simplify()
+        marks = [m for m in tables.mutations if m.is_mark()]
+        assert [(m.node, m.position, m.derived_state) for m in marks] == [(node_map[2], 2, "")]

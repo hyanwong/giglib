@@ -1611,6 +1611,13 @@ class MutationTable(_Validity, BaseExtraTable):
         if len(nodes) > 0 and nodes.min() < 0:
             raise ValueError(f"Mutation node IDs must be non-negative, not {int(nodes.min())}")
 
+    @staticmethod
+    def _check_mark(flags, derived_state):
+        # A mark changes no base, so has no derived state (an empty one would otherwise
+        # be a deletion)
+        if flags & MUTATION_IS_MARK and derived_state != "":
+            raise ValueError(f"A mark changes no base, so its derived_state must be empty, not {derived_state!r}")
+
     def _index_row(self, node, chromosome, position, row):
         # Add ``row`` to the index, recording whether it keeps the order (as _index_rows
         # does for many rows: this is quicker for one)
@@ -1648,6 +1655,9 @@ class MutationTable(_Validity, BaseExtraTable):
         # Checked before the rows are added, so that an error leaves the table unchanged
         self._check_nodes(rows["node"])
         _RowRanges._check_chromosomes(rows["chromosome"])
+        state_col = self._extra_data_cols["derived_state"]
+        for i in np.flatnonzero(rows["flags"] & MUTATION_IS_MARK).tolist():
+            self._check_mark(int(rows["flags"][i]), extra_data[i][state_col])
         start = super()._append_rows(rows, extra_data)
         self._index_rows(start)
         return start
@@ -1709,8 +1719,7 @@ class MutationTable(_Validity, BaseExtraTable):
             raise TypeError(f"derived_state must be a string, not {derived_state!r}")
         if flags is None:
             flags = 0
-        if flags & MUTATION_IS_MARK and derived_state != "":
-            raise ValueError(f"A mark changes no base, so its derived_state must be empty, not {derived_state!r}")
+        self._check_mark(flags, derived_state)
         node = int(node)
         if node < 0:
             raise ValueError(f"Mutation node IDs must be non-negative, not {node}")
@@ -3082,7 +3091,7 @@ class Tables:
                 for (out, out_chromosome, to_out), intervals in keys.items():
                     if interval_sets.contains(intervals, m.position):
                         derived_state = m.derived_state
-                        if to_out.is_reversing:
+                        if to_out.is_reversing and not m.is_mark():  # (a mark has no allele)
                             derived_state = complement_allele(derived_state, self.allele_complements)
                         # (with the time of the node it was above, to order it below)
                         mutation_rows.append(
