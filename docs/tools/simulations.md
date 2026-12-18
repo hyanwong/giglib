@@ -169,6 +169,18 @@ levels of variation. There are two ways to avoid it, and a third starting point 
    inversions, duplications or transpositions in the forward simulation. And as the forward
    simulation never sees founders that differ, it is no use for testing how homology is found
    between genomes whose coordinates differ.
+
+   **Recapitation has to leave the other +inf nodes alone.** A simulation can have several roots
+   at time +inf: the default homology root, which stands in for the founders' history, and the
+   anchors of repeated material, such as a centromere's repeat ancestor or a transposable
+   element's node of origin (see {ref}`sec_design_simulators_tes`), which are not stand-ins and
+   must stay. So recapitation replaces the founders' iedges to the *default homology root* only,
+   at the same coordinates, leaving the other roots and their material untouched. A tool for it
+   would therefore take the ID of the root to replace, rather than guess which +inf node is the
+   stand-in. Where crossover rates come from map nodes
+   ({ref}`sec_design_recombination_map_nodes`), the new roots from msprime are flagged as map
+   nodes with no map, so that lineages ending there take the default rate, as the default
+   homology root did. This is not yet implemented.
 2. **Start from founders with an msprime-generated history** (e.g. with
    `run_from_tree_sequence()` in the
    {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`), with their
