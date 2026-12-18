@@ -243,73 +243,159 @@ must still be able to get at the information it needs.
 
 ### A simulator of transposable elements
 
-**Status: Proposed** ({issue}`412`)
+**Status: Proposed** ({issue}`412`, {pr}`419`)
 
-A first model of transposable elements, as a separate forward simulator, which also tests keeping
-simulator state as a cache that can be rebuilt from the GIG ({issue}`410`):
+A first model of transposable elements, as two forward simulators with different rules for which
+copies can still transpose, which also test keeping simulator state as a cache that can be rebuilt
+from the GIG ({issue}`410`). They share:
 
 - **Founders:** one chromosome, with a few copies of one family. The family has its own node at
-  time +inf, its *family node*, whose genome is the family's consensus element (positions 0 to
-  $L$), and each copy in a founder inherits from it (in either orientation), as the units of a
-  centromere inherit from their repeat ancestor, so that all copies are homologous. Copies in
-  founders converted from data are connected to it in the same way. Families related by a tree
-  (e.g. subfamilies of Alu) can be in the same GIG: their family nodes are then at finite, very
-  old times, each inheriting from an ancestral family node (with the differences between their
-  consensus sequences as indels and mutations), and only the topmost at +inf, so that copies of
-  different subfamilies are homologous through their common ancestor. Such old nodes can be cut
-  off when displaying a GIG. A family tree built once could also be grafted onto the founders of
-  each simulation. Family nodes are anchors, so simplification must keep them even where they
-  aren't branch points. A family node at +inf is a root, which is always kept (as are map nodes,
-  which so far are only roots), but one with a parent isn't: it needs the option to keep nodes
-  by their flags, proposed in {issue}`244`, with family nodes flagged.
+  time +inf, its *node of origin*, whose genome is the family's consensus element (positions 0 to
+  $L$). Each copy in a founder inherits from it, in either orientation, so all copies are
+  homologous, as the units of a centromere are through their repeat ancestor. Copies in founders
+  converted from data can be connected to it in the same way. (Several related families are
+  discussed {ref}`below <sec_design_simulators_te_families>`.)
 - **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
   given probability, inserted at a uniformly random position in a random orientation, with
   iedges to the source copy in the parent.
-- **Competence:** a copy is competent if and only if it is a whole, unmutated copy of the source
-  element (its whole interval maps, in one orientation and without gaps, to the whole genome of
-  the family node), **and every piece of it descends only through competent copies.** So any
-  mutation in a copy inactivates it, irreversibly: a mutation back doesn't restore it, and no
-  piece of an inactive copy, even an unmutated one, makes a competent copy again. A crossover
-  inside two competent copies (at the same offset in each) leaves a competent copy. Inactivation
-  is a property of the copy, not of each position, so that tracing a family can stop wherever a
-  copy is inactivated (below). Allowing an unmutated piece of an inactive copy to make a
-  competent copy, after a crossover inside the element between a mutated and an unmutated copy,
-  would be hardly different biologically, but nothing could then be pruned, as mutations are rare
-  at each position, so most of every inactive copy would have to be followed.
+- **The cache:** the simulator keeps what it needs about the current genomes only, updated from
+  each child's planned segments in `plan_inheritance()`, and the parents' entries are dropped once
+  their children are added. It needs no tracing while the simulation runs.
+- **Rebuilding:** when resuming a simulation, or in a test, the cache is worked out again from the
+  GIG alone, by tracing *down* from the node of origin, once ({meth}`~giglib.Graph.trace_down`, using
+  the index of iedges by parent that a {class}`~giglib.Graph` builds). The node of origin records the
+  family's name in its metadata, and its genome is the element, so the founders' copies need nothing
+  more. Tests check that the rebuild equals the cache, after simulating and after simplifying.
+
+#### Repair by recombination
+
+In the first simulator (`DTWF_TE_sim`), a copy is competent if it is a whole copy of the element, in
+one orientation (its interval maps without gaps onto the whole genome of the node of origin), and
+**none of its positions has a mutation on its path back to the node of origin.** So a crossover
+between two copies at the same place, each broken by a mutation in a different part, can make a
+competent copy again.
+
+- **What it keeps:** every unmutated piece of the element in each current genome, from dead copies
+  as well as competent ones, as any of them might be repaired. So the cache holds fragments, each
+  with the part of the element it is (a start, a length, an offset within the element, and an
+  orientation), and a genome's competent copies are only some of its entries.
+- **Mutations during the run:** every unmutated position of the element can be hit, at a rate
+  $\mu$ per position (mutations at positions already mutated make no difference, so needn't be
+  simulated).
+- **Rebuilding:** trace the whole element down from the node of origin, leaving out each position
+  from the node where it is mutated. The rule only depends on what happened to each position,
+  which is what simplification keeps (where each position came from, and the mutations on its
+  path), so this gives the same copies after simplification.
+- **Which copies can jump, as it runs:** the cache holds pieces, not copies, so the competent
+  copies are those whose pieces tile the whole element in one orientation, worked out for each
+  child as it is planned (and so for the current generation at any time). This is work at every
+  birth, over all of a genome's pieces, where the second simulator has the answer already, so
+  transposition costs more here as dead copies accumulate. How much more is to be measured
+  ({ref}`below <sec_design_simulators_tests>`).
+- **Cost:** the cache, and the rebuild, grow with all the element's material, dead or alive. Most
+  copies of a real family are dead (e.g. about a million copies of Alu, of which only a few are
+  active), so this suits small simulations, and testing.
+
+#### A faster alternative: once dead, always dead
+
+The second simulator (`DTWF_TE_mark_sim`) keeps only the competent copies (start and orientation).
+A copy is competent if every piece of it descends from a competent copy in a parent, and it isn't
+mutated, so a copy that dies stays dead, and a crossover between two competent copies at the same
+place leaves a competent copy. This rule is about the history of each copy as a whole, so the
+ancestry and mutations alone can't give it after simplification, which doesn't keep which nodes
+held a whole copy, or when a copy was split. So **the simulator records each death in the GIG, as
+a mark** (a mutation row that changes no base, see {ref}`sec_design_mutations_marks`) **at the
+copy's activity site**, the position of its first base. Wherever a child inherits the activity
+site of a parent's competent copy, but the copy is no longer competent (mutated, broken by an
+insertion, or by a crossover with part of a dead copy), the activity site is marked, on the child.
+A mutation is also recorded where it falls.
+
+- **The rule, as it can be read from the GIG:** a copy is competent exactly when its activity site
+  has no mark on its path back to the node of origin. The activity site of any copy comes from a
+  single lineage, so two dead copies can't make a competent one.
 - **Mutations during the run:** only those in competent copies affect the ancestry, so only they
-  are simulated: in each meiosis, each competent copy is hit with probability $1 - e^{-\mu L}$,
-  for a rate $\mu$ per position and an element of length $L$, and the mutation, at a random
-  position of the copy, is recorded in the GIG. Other mutations can be added afterwards, but not
-  on the stretches of branch where a copy was competent, as a mutation there would have
-  inactivated it. Rebuilding the competent copies (below) gives those stretches.
-- **The cache:** the competent copies (start and orientation) of the current genomes only, updated
-  from each child's planned segments in `plan_inheritance()`, keeping a generation's plans
-  independent. A copy split between two parents stays competent if each piece comes from a
-  competent copy, at the same offset within the element. Inactive copies leave the cache, but stay
-  in the GIG, and the parents' entries are dropped once their children are added, so the cache
-  holds one generation, needing no tracing while the simulation runs.
-- **Rebuilding, and the test:** the competent copies of the current genomes can be found from the
-  GIG by tracing *down* from the family node, once, when resuming a simulation or in a test.
-  Nodes are visited from oldest to youngest, passing each competent copy's interval down the
-  iedges below it, with each piece's offset within the element. At each node, the pieces from
-  both its parents are gathered: a copy is competent if its pieces tile the element in one
-  orientation, and the node has no mutation in it (using the index of mutations by node). Tracing
-  stops at inactive copies, so their descendants aren't visited, and new copies from
-  transposition are found in the same way, as their iedges are to a competent copy. This needs an
-  index of iedges by parent, which a {class}`~giglib.Graph` builds (the tables don't keep one), so
-  for a one-off rebuild, a graph is made once. Where to start is recorded in the GIG, on the
-  anchor: the family node records the family's name in its metadata (perhaps also with a node
-  flag, as for map nodes, so that family nodes can be found without reading every node's
-  metadata). As its genome is the element, no interval needs recording, and the founders' copies
-  need nothing more, as they inherit from it. Microsatellites are harder, as each locus is unique
-  rather than one of a family ({issue}`410`). Tests check that this equals the cache, after
-  simulating and after simplifying. Tracing upwards from each copy would be harder, as the rule
-  needs every ancestral copy to have been competent, not only each piece.
+  are simulated: each competent copy is hit with probability $1 - e^{-\mu L}$ in each meiosis, for
+  an element of length $L$. Other mutations can be added afterwards, but not on the stretches of
+  branch where a copy was competent.
+- **Rebuilding:** trace only the activity sites down from the node of origin (one position for each
+  copy), stopping at marks. Marks are moved down by simplification, or removed where no sample
+  inherits them, as for other mutations, so this gives the same copies after simplification, with
+  no metadata, node flags or extra nodes kept.
+- **What it keeps:** only competent copies, and a competent copy is always a whole, intact element,
+  so each entry in the cache is just a start and an orientation, and never a fragment.
+- **Which copies can jump, as it runs:** the cache is exactly the competent copies, so no work is
+  needed to find them.
+- **Cost:** the cache and the rebuild grow only with the competent copies. This saves memory as
+  well as time: one small entry for each competent copy, rather than an entry for every unmutated
+  fragment of every copy, dead or alive, as in the first simulator.
+
+#### Every copy, dead or alive
+
+Both simulators keep only what their rules need, so **every copy of the family, fragments and dead
+copies included, is found from the graph,** which records all of them through their shared node of
+origin. Two directions suit two questions, and both leave the simulator's state alone:
+
+- **One genome, tracing up** (e.g. to draw its copies, or count them): the homology between the
+  genome and the node of origin ({meth}`~giglib.Graph.find_homology`, which traces intervals up the
+  graph), which gives each piece of the genome that descends from the element, with the part of the
+  element it came from and its orientation. {func}`~giglib.tools.features.painted` does this, taking
+  the nodes of origin as its "founders", and gives the pieces ready for
+  {func}`~giglib.tools.viz.plot_genome`. Its `first_mrca` mode finds every copy in the genome, the
+  paralogous copies of one insertion included, as they are homologous to the same part of the
+  element. The cost is one search over that genome's ancestry, whatever the size of the population,
+  so this suits a handful of genomes.
+- **The whole current population, tracing down** (e.g. to count copies per genome over time, or to
+  draw the family's history): trace the element down from the node of origin
+  ({meth}`~giglib.Graph.trace_down`), keeping everything, which gives every piece of the element in
+  every genome it reaches, in one pass, sharing the work between genomes (each ancestral branch is
+  visited once, rather than once for each descendant). Its cost grows with all the material that
+  descends from the node of origin, across the whole graph, which for a real family is a large part
+  of it (Alu is about 10% of a human genome), so this is for occasional use, not every generation.
+
+**Live against all** is then the competent copies (the cache, or the rebuild) against these. A
+plot can show each genome's copies with the competent ones marked, and the counts of each over the
+generations show transposition against the accumulation of dead copies.
+
+#### Comparing and combining the two
+
+**The two can be combined:** some causes of death can be permanent, while others can be repaired.
+E.g. a copy can be *silenced* (by the host, or a gene that evolves to suppress the family), which
+marks its activity site, in either simulator. In the first, mutations elsewhere in a copy can still
+be repaired by recombination, but a silenced copy can't: a copy's identity is its activity site,
+so a copy repaired by recombination takes its activity site, and its fate, from one of the copies
+it is made from. Marks have a flag of their own as well as {data}`~giglib.MUTATION_IS_MARK` (one of
+the bits 16-31 for tools, listed in {ref}`sec_tools`), so that the rebuild can tell them from any
+other marks.
+
+| | Repair by recombination (`DTWF_TE_sim`) | Once dead, always dead (`DTWF_TE_mark_sim`) |
+|---|---|---|
+| A copy is competent if | it is whole, and none of its positions is mutated since the node of origin (or its activity site silenced) | its activity site has no mark since the node of origin |
+| Can a dead copy become competent? | yes, by a crossover with another copy | no |
+| The cache holds | every unmutated piece of the element, dead or alive (fragments) | the competent copies (each a whole element) |
+| Which copies can jump | worked out from the pieces at each birth | the cache, as it stands |
+| The rebuild traces | the whole element, leaving out mutated positions | the activity sites, stopping at marks |
+| Records in the GIG | the mutations (and marks for silencing) | the mutations, and a mark for each death |
+
+(sec_design_simulators_te_families)=
+
+#### Families related by a tree
+
+- **Subfamilies in one GIG:** families related by a tree (e.g. the subfamilies of Alu) can be in
+  the same GIG. Their nodes of origin are then at finite, very old times, each inheriting from an
+  ancestral node of origin, with the differences between their consensus sequences as indels and
+  mutations. Only the topmost is at +inf, so copies of different subfamilies are homologous
+  through their common ancestor.
+- **Displaying:** such old nodes can be cut off when displaying a GIG.
+- **Reusing a family tree:** one built once could be grafted onto the founders of each simulation.
+- **Keeping nodes of origin:** they are anchors, so simplification must keep them even where they
+  aren't branch points. A node of origin at +inf is a root, which is always kept (as are map nodes,
+  which so far are only roots), but one with a parent isn't: it needs the option to keep nodes by
+  their flags, proposed in {issue}`244`, with nodes of origin flagged.
 
 Placing crossovers, and building a child's segments, are shared with the
 {ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, so would move
-into a common base. Left for later: reversible silencing (activity, as distinct from competence),
-several families, non-allelic homologous recombination between copies, preferences for insertion
+into a common base. Left for later: silencing that can be reversed (activity, as distinct from
+competence), several families, non-allelic homologous recombination between copies, preferences for insertion
 sites, and selection.
 
 ### Recombination
@@ -359,7 +445,9 @@ take space in proportion to features × genomes, and could disagree with the gra
 - **Changes that the arrangement of a genome can't show** (recorded changes, kind C in
   {ref}`sec_design_annotations`), e.g. a copy of a transposable element inactivated by a
   mutation, rather than by being broken up (which its arrangement shows, kind B). These must be
-  recorded at nodes that simplification keeps, or moved down, as that note discusses.
+  recorded at nodes that simplification keeps, or moved down, as that note discusses: e.g. as
+  marks at a single point, which simplification moves down as it does mutations
+  ({ref}`above <sec_design_simulators_tes>`).
 - **For resuming exactly,** the state of the random number generator. A NumPy generator's state
   is a dict, so it can be saved as JSON.
 
@@ -383,10 +471,8 @@ There are two ways, which give the same result:
 2. **Tracing, one feature in one genome at a time,** found on demand (above). This suits finding
    a few features, not all of them, at 0.2 to 0.5 ms for each.
 
-So loading would use the first. For transposable elements, the same pass works, skipping copies
-that have lost the ability to transpose. Passing down only from each node of origin instead would
-visit only the nodes that carry such copies, but needs an index of iedges by parent on the tables
-({issue}`392`).
+So loading would use the first. For transposable elements, the simulators pass down only from the
+family's node of origin, visiting only the nodes that carry its copies ({ref}`above <sec_design_simulators_tes>`).
 
 ## Lessons from SLiM
 
@@ -421,6 +507,8 @@ over (others, about annotations themselves, are in {ref}`sec_design_annotations`
   be stored once in the same way, which may save much of the memory of annotations that are mostly
   fixed.
 
+(sec_design_simulators_tests)=
+
 ## Tests and benchmarks
 
 The helpers are worth having only if they are tested, as a simulation that resumes with wrong
@@ -438,6 +526,12 @@ features is silently wrong:
   mutations, placing crossovers, look-ups and simplification, varying genome length, density of
   features, rates of events, depth of ancestry and fragmentation, compared with the existing `Loci`
   simulator: replacing it should have a clear benefit, and no unexplained slowdown.
+- **The two simulators of transposable elements against each other**
+  ({ref}`above <sec_design_simulators_tes>`), as dead copies accumulate: time and memory per birth,
+  and for the rebuild. Both should grow with the competent copies in the second, and with all the
+  element's material in the first, which also works out which copies are competent at each birth
+  rather than keeping them. The measurements say how far the first can be run, and go in the
+  findings table of `evaluation/README.md`.
 
 The first three are the tests that {ref}`sec_design_performance` asks of any cache: a record kept
 between calls gives the same results as working it out again.
