@@ -34,7 +34,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         # to locate comparable regions for recombination in the parent genomes
         self.tables.clear()
         self.pop = None
-        self.grand_mrca = self.tables.nodes.add_row(time=np.inf)
+        self.default_homology_root = self.tables.nodes.add_row(time=np.inf)
         temp_pop = dict(
             zip(
                 *self.make_diploids(
@@ -52,18 +52,18 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
 
     def _remap_nodes(self, node_map, current):
         super()._remap_nodes(node_map, current)
-        if self.grand_mrca is not None:
-            new_id = int(node_map[self.grand_mrca])
-            self.grand_mrca = None if new_id == gigl.NULL else new_id
+        if self.default_homology_root is not None:
+            new_id = int(node_map[self.default_homology_root])
+            self.default_homology_root = None if new_id == gigl.NULL else new_id
 
     def add_founder_iedges(self, u, chromosome, length):
         """
         Add the iedges by which founder ``u`` inherits a chromosome of the given length
-        from the grand MRCA: by default, the whole chromosome, as one iedge
+        from the default homology root: by default, the whole chromosome, as one iedge
         """
         self.add_iedge_row(
             u,
-            self.grand_mrca,
+            self.default_homology_root,
             child_right=length,
             child_chromosome=chromosome,
             parent_chromosome=chromosome,

@@ -137,7 +137,7 @@ class FoundersWithInversion(DTWF_one_break_no_rec_inversions_slow_sim):
         ]:
             self.add_iedge_row(
                 u,
-                self.grand_mrca,
+                self.default_homology_root,
                 child_left=child_left,
                 child_right=child_right,
                 parent_left=parent_left,
@@ -171,7 +171,7 @@ from giglib.tools.features import homologous_intervals, painted
 def region(u):
     # The region of u homologous to the inverted region of the founders' common ancestor
     left, right = FoundersWithInversion.inversion
-    return homologous_intervals(gig, u, simulator.grand_mrca, left, right)
+    return homologous_intervals(gig, u, simulator.default_homology_root, left, right)
 
 
 def carries_inversion(u):

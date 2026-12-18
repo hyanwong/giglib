@@ -133,7 +133,7 @@ The design for recombination rates (see {ref}`sec_design_recombination_map_nodes
 putting the ideas in this note together, for a sparse, numeric kind of annotation:
 
 - **Anchors** are *map nodes*: nodes with a core flag, `NODE_HAS_RECOMBINATION_RATE`, and a map of
-  rates in their metadata. By default this is the grand MRCA of a simulation's founders, or the
+  rates in their metadata. By default this is the default homology root of a simulation's founders, or the
   founders themselves.
 - **Recorded changes** are new map nodes: a hotspot that arises in one lineage is a map node where
   it arose, with the new map, which its descendants inherit (model 2, "adopt", in
@@ -149,7 +149,7 @@ putting the ideas in this note together, for a sparse, numeric kind of annotatio
   simplification can keep them).
 - **Simplification** keeps the map nodes, and where each kept position traces to in them, so the
   rates are reconstructable. For now, maps are only put on nodes where lineages end (e.g. the
-  grand MRCA, or a repeat ancestor), which simplification always keeps; a map on any other node
+  default homology root, or a repeat ancestor), which simplification always keeps; a map on any other node
   needs simplification to keep flagged nodes ({issue}`244`).
 - **Breaks:** the rate of a break is taken to be the rate of the base before it, so that it is a
   property of positions, and a break at a new adjacency needs no rule (see

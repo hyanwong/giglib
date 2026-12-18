@@ -46,21 +46,31 @@ Subclasses decide how a child inherits from its parents, by overriding `plan_inh
 {ref}`single-origin simulator <sec_tools_simulation_single_origin>` is different: a haploid
 Wright-Fisher model, written as a single function.
 
-As _giglib_ is reference-free, genomes are only homologous where they share ancestry. So that
-the founders (the first generation) are homologous, the simulators with recombination give them
-a common ancestor, the *grand MRCA*, from which each founder inherits its whole genome. Its age is
-unknown, so it is at time +inf, and it is kept in the output, so that the founders are homologous
-in the result, as during the simulation (see {issue}`292`). Converting the result to a tree
-sequence therefore needs a finite time for it (e.g.
-`gig.to_tree_sequence(infinite_time=...)`). A simulation continued from an existing population
-(e.g. with `run_from_tree_sequence()` in the
-{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`) uses the
-population's real ancestry instead.
-
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.dtwf
   :members:
 ```
+
+### Homology roots
+
+As _giglib_ is reference-free, genomes are only homologous where they share ancestry. So that
+the founders (the first generation) are homologous, the simulators with recombination give them
+a common ancestor, the *default homology root*, from which each founder inherits its genome
+(`sim.default_homology_root`; called the "grand MRCA" before). Its age is unknown, so it is at
+time +inf, and it is kept in the output, so that the founders are homologous in the result, as
+during the simulation (see {issue}`292`). Converting the result to a tree sequence therefore
+needs a finite time for it (e.g. `gig.to_tree_sequence(infinite_time=...)`). A simulation
+continued from an existing population (e.g. with `run_from_tree_sequence()` in the
+{ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`) uses the
+population's real ancestry instead.
+
+A *homology root* is any such node at time +inf, whose job is to give sequences a shared origin,
+so that they are homologous. The default one stands in for the founders' unknown ancestry, and
+could be replaced by a simulated one (e.g. from msprime) after the simulation. Others are real
+ancestors of particular sequences, and would be kept: e.g. the node from which every copy of a
+repeat descends (see {ref}`sec_design_simulators`).
+
+### Crossovers in chains of homology
 
 Simulators that place crossovers in chains of homology, such as the
 {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, share a base class,

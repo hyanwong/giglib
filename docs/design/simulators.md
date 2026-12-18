@@ -174,10 +174,10 @@ simulator could choose the events first, and then find only the features that mu
    microsatellite of the anchor").
 2. **Find the feature in that genome,** by searching from a guess
    ({meth}`~giglib.Tables.find_homology_block`, {ref}`sec_design_finding_homology_uses`): an anchor whose features are known (e.g. the
-   grand MRCA of identical founders) plays the part of `u`, the start of the feature in it is the
+   default homology root of identical founders) plays the part of `u`, the start of the feature in it is the
    position in `u`, and the genome is `v`. A guess at the same position of `v` is traced up and
    corrected until it is homologous. The feature's extent is then found by tracing: a position is
-   in it if its lineage ends in the feature's node of origin (its interval of the grand MRCA, or
+   in it if its lineage ends in the feature's node of origin (its interval of the default homology root, or
    its repeat ancestor).
 3. **Accept or reject the event:** a feature deleted in that lineage isn't found, and rates that
    depend on its size (e.g. its number of units) are applied by accepting with probability (rate /
@@ -444,7 +444,7 @@ between calls gives the same results as working it out again.
 
 ## Open questions
 
-- **The anchors must survive simplification.** The grand MRCA is a root, so it is always kept.
+- **The anchors must survive simplification.** The default homology root is a root, so it is always kept.
   Founders from a tree sequence are removed by full simplification, so the anchors would be the
   repeat ancestors (also roots), or nodes that simplification is told to keep ({issue}`244`).
 - **Duplicated features.** A pass from the oldest nodes finds every copy, but stabbing finds one.

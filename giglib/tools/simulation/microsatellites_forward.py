@@ -44,7 +44,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
     inserted after the run) or deleted (never all of the array), with equal probability,
     where ``k`` is drawn from a geometric distribution with mean ``centromere_mean_units``
     (and drawn again if it is too long). In the founders, every unit of the centromere is a
-    copy of the same unit of their common ancestor (the grand MRCA, at time +inf, which is
+    copy of the same unit of their common ancestor (the default homology root, at time +inf, which is
     kept in the output), so all the units are homologous. The centromere is recorded with the
     microsatellites in :attr:`loci`. Tracking it in each genome is the
     same as defining it on the founders and inheriting it through homology (see
@@ -68,7 +68,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
     :param float centromere_recombination_rate: The rate of crossovers in the centromere,
         relative to the rest of the genome (whose rate is 1: only relative rates matter, as
         there is one crossover per meiosis). Every unit of the centromere traces up to the
-        same unit of a root (the grand MRCA, or the centromere's repeat ancestor), which is
+        same unit of a root (the default homology root, or the centromere's repeat ancestor), which is
         given this rate in a recombination map when the founders are made (making it a *map
         node*, see :class:`~giglib.tools.recombination.RecombinationRates`), so every copy
         of the unit inherits it, however the array expands or contracts. Continuing a GIG
@@ -158,9 +158,9 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._loci = {u: (offsets, nums) for nodes in pop.values() for u in nodes}
         self._loci_snapshot = None
         if self.has_centromere:
-            # Every genome is a copy of the grand MRCA, so the centromere's units all trace
+            # Every genome is a copy of the default homology root, so the centromere's units all trace
             # to its unit at the centromere's position, the only lineage end
-            self._centromere_map(self.tables, self.grand_mrca, self._founder_loci[-1][0], seq_lens[0])
+            self._centromere_map(self.tables, self.default_homology_root, self._founder_loci[-1][0], seq_lens[0])
             self._rates = None  # (as a map node was made)
         return pop
 
@@ -356,7 +356,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
                     "as simplification can remove other nodes"
                 )
         self.rng = np.random.default_rng(random_seed)
-        self.grand_mrca = None  # the founders' ancestry is in the GIG
+        self.default_homology_root = None  # the founders' ancestry is in the GIG
         genomes = {}  # each founder's nodes
         for u in founders:
             genomes.setdefault(int(self.tables.nodes.individual[u]), []).append(u)
@@ -394,7 +394,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
     def add_founder_iedges(self, u, chromosome, length):
         """
         As for the base class, but each unit of the centromere (if any) inherits the same
-        unit of the grand MRCA, so that the founders' centromeres are arrays of copies of a
+        unit of the default homology root, so that the founders' centromeres are arrays of copies of a
         single unit, all homologous to each other
         """
         if not self.has_centromere:
@@ -409,7 +409,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             if child_right > child_left:
                 self.add_iedge_row(
                     u,
-                    self.grand_mrca,
+                    self.default_homology_root,
                     child_left=child_left,
                     child_right=child_right,
                     parent_left=parent_left,
