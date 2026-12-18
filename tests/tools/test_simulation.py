@@ -84,7 +84,7 @@ class tskit_DTWF_simulator:
             edges.add_row(left=breakpt, right=L, child=child, parent=rgt_parent)
 
     def initialise_population(self, time, size) -> dict[int, tuple[int, int]]:
-        # The founders' common ancestor, as in the GIG simulator, whose grand MRCA is at
+        # The founders' common ancestor, as in the GIG simulator, whose default homology root is at
         # time +inf (so compare with its tree sequence with infinite_time=time + 1)
         root = self.tables.nodes.add_row(time=time + 1)
         pop = dict(self.make_diploid(time) for _ in range(size))
@@ -183,9 +183,9 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         gens = self.default_gens
         self.simulator = DTWF_one_break_no_rec_inversions_slow_sim()
         gig = self.simulator.run(num_diploids=10, seq_lens=self.seq_lens, gens=gens, random_seed=1)
-        # The generations, and the founders' common ancestor (the grand MRCA) at time +inf
+        # The generations, and the founders' common ancestor (the default homology root) at time +inf
         assert len(np.unique(gig.tables.nodes.time)) == gens + 2
-        assert gig.nodes[self.simulator.grand_mrca].time == np.inf
+        assert gig.nodes[self.simulator.default_homology_root].time == np.inf
         assert len(gig.iedges) > 0
         ts = gig.to_tree_sequence(infinite_time=gens + 1)
         assert ts.num_samples == len(gig.tables.sample_nodes())
@@ -199,7 +199,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         new_gens = 2
         gig = self.simulator.run_more(num_diploids=(4, 2), gens=new_gens, random_seed=1)
         times, counts = np.unique(gig.tables.nodes.time, return_counts=True)
-        assert len(times) == gens + new_gens + 2  # including the grand MRCA, at time +inf
+        assert len(times) == gens + new_gens + 2  # including the default homology root, at time +inf
         assert times[0] == 0
         assert counts[0] == 4  # 2 * 2
         assert times[1] == 1
@@ -304,7 +304,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
         # Insert an inversion by editing the tables
         tables = self.simulator.tables
         times, inverses = np.unique(tables.nodes.time, return_inverse=True)
-        assert len(times) == 3  # also includes the grand MRCA
+        assert len(times) == 3  # also includes the default homology root
         first_gen = np.where(inverses == np.where([times == 1])[0])[0]
         second_gen = np.where(inverses == np.where([times == 0])[0])[0]
         assert len(first_gen) == 4  # haploid genomes
@@ -372,7 +372,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
             gens=self.default_gens - 1,
             random_seed=1,
         )
-        # The output keeps the grand MRCA, so has the same nodes as the simulation
+        # The output keeps the default homology root, so has the same nodes as the simulation
         assert len(gig.nodes) == len(self.simulator.tables.nodes)
         assert len(gig.sample_nodes()) == 100 * 2
         # check we still have a single inversion in the ancestry (not lost by drift)
@@ -389,7 +389,7 @@ class TestDTWF_one_break_no_rec_inversions_slow:
 
         # Check we can turn the decapitated gig tables into a tree sequence
         # (as long as this isn't simplified, decapitation should remove the only SV)
-        # (at the founders' time: the grand MRCA, at time +inf, is older)
+        # (at the founders' time: the default homology root, at time +inf, is older)
         times = gig.tables.nodes.time
         founder_time = times[np.isfinite(times)].max()
         tables = gig.tables.copy()
@@ -565,7 +565,7 @@ class TestMicrosatelliteSim:
         parents = {}
         for ie in sim.tables.iedges:
             parents.setdefault(ie.child, set()).add(ie.parent)
-        children = [u for u, ps in parents.items() if sim.grand_mrca not in ps]
+        children = [u for u, ps in parents.items() if sim.default_homology_root not in ps]
         assert len(children) > 0
         assert all(len(parents[u]) == 2 for u in children)
 
@@ -678,7 +678,7 @@ class TestMicrosatelliteSim:
 
     def test_founders_centromere_units_are_all_homologous(self):
         # Each of the 10 units of one founder's centromere is homologous to each of the 10
-        # of another's (through the grand MRCA), as well as the arms either side
+        # of another's (through the default homology root), as well as the arms either side
         sim = DTWF_microsatellite_sim(
             [(20, 2, 5)], mutation_rate=0, min_chain_length=100, max_gap=20, centromere=(200, 10, 10)
         )
@@ -723,18 +723,18 @@ class TestMicrosatelliteSim:
         with pytest.raises(ValueError, match="within the sequence"):
             sim.run(num_diploids=2, seq_lens=[200], gens=1, random_seed=1)
 
-    def test_centromere_rate_on_the_grand_mrca(self):
-        # Every unit of the centromere is a copy of the grand MRCA's 200-209, which has the
-        # centromere's rate, and the grand MRCA's other positions the default rate (1)
+    def test_centromere_rate_on_the_default_homology_root(self):
+        # Every unit of the centromere is a copy of the default homology root's 200-209, which has the
+        # centromere's rate, and the default homology root's other positions the default rate (1)
         sim, gig = self.simulate_with_centromere(gens=1, centromere_recombination_rate=0.5)
-        root = gig.nodes[sim.grand_mrca]
+        root = gig.nodes[sim.default_homology_root]
         assert root.flags & giglib.NODE_HAS_RECOMBINATION_RATE
         assert root.metadata == {"recombination_rate": [{"position": [0, 200, 210, 400], "rate": [1, 0.5, 1]}]}
 
     @pytest.mark.parametrize("sample_crossovers", [False, True])
     def test_crossovers_in_the_centromere(self, sample_crossovers):
         # With a rate in the centromere, some children inherit it from both parents, and
-        # each centromere unit still traces to the grand MRCA's unit, in phase. The arrays
+        # each centromere unit still traces to the default homology root's unit, in phase. The arrays
         # change only by unequal crossovers, so stay long enough for crossovers to be seen
         sim, gig = self.simulate_with_centromere(
             centromere_rate=0, centromere_recombination_rate=1, sample_crossovers=sample_crossovers, gens=10

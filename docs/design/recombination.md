@@ -829,7 +829,7 @@ between two genomes is rare, so can be slower.
    rather than 7.7 s, with 9.7 rather than 0.66 million segments, mostly pairs of units).
 2. **Maps on map nodes** (done for the centromere of the forward microsatellite simulator,
    {issue}`399`): piecewise constant maps, stored in the metadata of flagged nodes (e.g.
-   the grand MRCA), and found by tracing each proposed break up to the nearest such node, rather
+   the default homology root), and found by tracing each proposed break up to the nearest such node, rather
    than carried down to every genome ({ref}`below <sec_design_recombination_map_nodes>`). The
    excluded regions then become the parts of the map with rate zero.
 3. **Maps that change during a simulation** (e.g. a hotspot that arises in one lineage): with map
@@ -903,14 +903,14 @@ marks a node where lineages can end (below). For example:
   them. A lineage that ends at a node that isn't a map node raises an error, which catches e.g.
   flags lost by simplification or by an edit.
 - **Repeat ancestors:** the repeat units of a centromeric array trace to the array's own repeat
-  ancestor (or, from identical founders, to one unit of the grand MRCA), which is a root. Giving
+  ancestor (or, from identical founders, to one unit of the default homology root), which is a root. Giving
   that unit a rate in the root's map gives every unit that rate, however much the array expands
   or contracts: suppression of recombination is inherited, as above. This is how the forward
   microsatellite simulator gives its centromere a rate (`centromere_recombination_rate`, 0 by
   default), in place of excluding it from crossovers. In real genomes, recombination is also
   suppressed around the centromere, over megabases of pericentromeric sequence beyond the array
   itself. The simulator doesn't model that, but could: from identical founders the centromere's
-  map is on the grand MRCA, which covers the whole genome, so the map could give the flanks a
+  map is on the default homology root, which covers the whole genome, so the map could give the flanks a
   gradient of rates as well as the array its own rate. From a tree sequence, the flanks trace
   to msprime's roots instead (the repeat ancestor covers only one unit), so each of those roots
   would need a map for the part of the flanks it covers. Rules that only allow crossovers in
@@ -976,7 +976,7 @@ either
   back) without depending on _msprime_.
 
 For example, `{"recombination_rate": [0]}` for a repeat ancestor, `{"recombination_rate": [1e-8]}`
-for a grand MRCA with one chromosome and a uniform rate, or, for a node with two chromosomes, whose
+for a default homology root with one chromosome and a uniform rate, or, for a node with two chromosomes, whose
 chromosome 0 has a cold region from 4000 to 4300, and whose chromosome 1 has a uniform rate,
 
 ```json
@@ -1000,7 +1000,7 @@ settings can record them itself, e.g. under its own key in the top-level metadat
 
 There is no shortcut for "the same rate on every chromosome": an entry applied to the wrong
 chromosome would give wrong rates without any error. Most map nodes, such as repeat ancestors and
-the grand MRCA of a single-chromosome simulation, have one chromosome, so need one entry. A trace
+the default homology root of a single-chromosome simulation, have one chromosome, so need one entry. A trace
 that reaches a chromosome with no entry raises an error, which shows when a map node needs more
 (this can't easily be checked in advance, as the chromosomes of a root are only known from the
 iedges below it).
@@ -1083,7 +1083,7 @@ break of the same map node, so have the same rate, and the question of combining
 
 - **The cost of tracing.** Each proposal traces to the nearest map node, which may be many
   generations further back than `u`'s MRCA with `v`. How long do traces take, and how often should
-  checkpoints be made? In a prototype (not merged), with the map on the grand MRCA of the
+  checkpoints be made? In a prototype (not merged), with the map on the default homology root of the
   microsatellite simulator (1 Mb, 50 diploids, 30 generations from identical founders,
   simplified fully every 10), an accepted proposal cost nothing extra, as the homology search
   traces `u` to its root anyway and reuses that trace: about 0.6 ms per meiosis with no map, a
