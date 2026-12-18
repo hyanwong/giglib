@@ -12,6 +12,10 @@ class Const:
     # Marks a *map node*, whose metadata has a recombination map, found by tracing (the
     # first of the bits 10-15 used by the core, see sec_design_recombination_map_nodes)
     NODE_HAS_RECOMBINATION_RATE = np.uint32(1 << 10)
+    # Mutation flags follow the same rules for bits as node flags. Makes a mutation row a
+    # *mark*, which records something about a point without changing the sequence (the
+    # first of the bits 10-15 used by the core, see sec_design_mutations_marks)
+    MUTATION_IS_MARK = np.uint32(1 << 10)
 
     #: The default NULL integer value, identical to :data:`tskit:tskit.NULL`
     NULL = tskit.NULL

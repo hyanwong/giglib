@@ -23,7 +23,7 @@ import numpy as np
 FORMAT_NAME = "giglib"
 #: The version of the file format, as (major, minor). The format is experimental: a file
 #: can only be loaded by a version of giglib that writes the same format version.
-FORMAT_VERSION = (0, 1)
+FORMAT_VERSION = (0, 2)
 
 # The logical schema. The fixed-width columns of each table, with their types, which
 # are part of the format (not taken from the in-memory tables)
@@ -41,7 +41,7 @@ COLUMNS = {
         "edge": "<i8",
     },
     "individuals": {"flags": "<u4"},
-    "mutations": {"node": "<i8", "position": "<i8", "chromosome": "<i2", "time": "<f8"},
+    "mutations": {"node": "<i8", "position": "<i8", "chromosome": "<i2", "time": "<f8", "flags": "<u4"},
 }
 # The ragged columns of each table, with the type of their values. Each is saved as two
 # arrays: "<column>" (the values of all rows, concatenated) and "<column>_offset" (of

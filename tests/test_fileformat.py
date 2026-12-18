@@ -9,7 +9,7 @@ import zarr
 
 import giglib as gigl
 from giglib import fileformat
-from tests.gigutil import random_tables
+from tests.gigutil import chain_with_marks, random_tables
 
 
 def round_trip(tables, tmp_path):
@@ -51,6 +51,14 @@ class TestRoundTrip:
         tables = random_tables(seed, generations=20, size=10, recombination=0.2)
         assert np.any(tables.iedges.parent_left > tables.iedges.parent_right)  # inversions
         assert_same_tables(round_trip(tables, tmp_path), tables)
+
+    def test_mutation_flags(self, tmp_path):
+        tables = chain_with_marks((1, 2, 1.5))
+        tables.mutations.add_row(2, 0, "T", flags=1 << 20)
+        tables.sort()
+        loaded = round_trip(tables, tmp_path)
+        assert_same_tables(loaded, tables)
+        assert sorted(loaded.mutations.flags.tolist()) == [0, 0, 0, 0, int(gigl.MUTATION_IS_MARK), 1 << 20]
 
     def test_graph(self, tmp_path):
         gig = random_tables(1, generations=20, size=10, recombination=0.2).graph()
@@ -393,7 +401,7 @@ class TestMalformedFiles:
     def test_file_format_error_is_value_error(self):
         assert issubclass(gigl.FileFormatError, ValueError)
 
-    @pytest.mark.parametrize("version", [[0, 2], [1, 0], [0], "0.1", None, [False, True], [0.0, 1.0]])
+    @pytest.mark.parametrize("version", [[0, 1], [0, 3], [1, 0], [0], "0.2", None, [False, True], [0.0, 2.0]])
     def test_unsupported_version(self, tmp_path, version):
         path, root = self.saved(tmp_path)
         root.attrs["format_version"] = version
@@ -565,7 +573,7 @@ class TestFormat:
         tables.mutations.add_row(0, 1, "AC")
         arrays, attributes = fileformat.to_arrays(tables)
         assert attributes["format_name"] == "giglib"
-        assert attributes["format_version"] == [0, 1]
+        assert attributes["format_version"] == [0, 2]
         assert arrays["nodes/time"].dtype == np.dtype("<f8")
         assert arrays["iedges/child_chromosome"].dtype == np.dtype("<i2")
         assert arrays["nodes/metadata"].tobytes() == b'nullnull{"a":1}'

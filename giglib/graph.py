@@ -175,6 +175,7 @@ class Graph:
 
         Each position is traced rootwards until it reaches a mutation (the most recent
         one at that node and position), or a node with no parent at that position.
+        Marks change no base, so are passed over.
         Each position has at most one parent, so tracing never branches. We track
         intervals in the coordinates of the current node, with a
         :class:`~giglib.PositionMap` back to the coordinates of ``u``, which reverses
@@ -185,12 +186,15 @@ class Graph:
         iedges = self.tables.iedges
         mutations = self.tables.mutations
         mut_position = mutations.position
+        mut_flags = mutations.flags
+        mark = int(Const.MUTATION_IS_MARK)
         state_col = mutations._extra_data_cols["derived_state"]
         stack = [(u, chromosome, left, right, PositionMap(1, 0))]
         while stack:
             v, c, a, b, to_u = stack.pop()
             # Resolve positions with mutations above v. The last mutation at a position
-            # is the most recent, so determines the allele inherited from v.
+            # (other than a mark) is the most recent, so determines the allele inherited
+            # from v.
             resolved = []
             start, end = mutations._range_for_node(v, c)
             if end > start:
@@ -198,12 +202,15 @@ class Graph:
                 hi = start + np.searchsorted(mut_position[start:end], b, side="left")
                 while j < hi:
                     x = mut_position[j]
-                    while j + 1 < hi and mut_position[j + 1] == x:
+                    last = None
+                    while j < hi and mut_position[j] == x:
+                        if not mut_flags.item(j) & mark:
+                            last = j
                         j += 1
-                    state = mutations._extra_data[j][state_col]
-                    result[to_u.position(x)] = complement_allele(state, complements) if to_u.is_reversing else state
-                    resolved.append(x)
-                    j += 1
+                    if last is not None:
+                        state = mutations._extra_data[last][state_col]
+                        result[to_u.position(x)] = complement_allele(state, complements) if to_u.is_reversing else state
+                        resolved.append(x)
             # Trace the unresolved intervals up through the iedges above v
             ie_ids = iedges.ids_for_child(v, chromosome=c)
             if len(ie_ids) == 0:
@@ -286,8 +293,8 @@ class Graph:
         Return the ancestral allele at a position in node ``u``'s genome. This is found
         by tracing the position up through the iedges to a node with no parent at that
         position (the "root" of that position, which may be ``u`` itself), and taking
-        the *first* mutation above the root at the traced position, which by convention
-        gives its ancestral state (see :ref:`sec_design_mutations`). As in
+        the *first* mutation above the root at the traced position (other than a mark),
+        which by convention gives its ancestral state (see :ref:`sec_design_mutations`). As in
         :meth:`allele_at`, the allele is complemented if the path includes an odd
         number of inversions. Unlike :meth:`allele_at`, mutations below the root are
         ignored.
@@ -308,6 +315,8 @@ class Graph:
         mutations = self.tables.mutations
         start, end = mutations._range_for_node(u, chromosome)
         j = start + np.searchsorted(mutations.position[start:end], position, side="left")
+        while j < end and mutations.position[j] == position and mutations[j].is_mark():
+            j += 1
         if j == end or mutations.position[j] != position:
             return None
         allele = mutations[j].derived_state  # the first at this position, in table order
@@ -674,7 +683,9 @@ class Graph:
         site gives that site's ancestral state. This can only be done if all the roots
         at the site have such a mutation, and they all agree. All other mutations
         become mutations in the tree sequence, and the mutations at a site must
-        either all have known times, or all have unknown times.
+        either all have known times, or all have unknown times. Marks are left out, as
+        they change no base, and the flags of other mutations are lost, as _tskit_
+        mutations have no flags (see :ref:`sec_design_mutations_marks`).
 
         Nodes may have infinite times in a GIG (e.g. a common ancestor of unknown age), but
         not in a tree sequence, so ``infinite_time`` is needed to convert them. Any finite
@@ -773,7 +784,7 @@ class Graph:
             )
         tables.provenances.add_row(record=json.dumps({"parameters": {"command": "gig.to_tree_sequence"}}))
         tables.sort()
-        mutations = [m for m in self.mutations if m.chromosome == chromosome]
+        mutations = [m for m in self.mutations if m.chromosome == chromosome and not m.is_mark()]
         if len(mutations) > 0:
             self._add_tskit_mutations(tables, mutations)
         return tables.tree_sequence()

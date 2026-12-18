@@ -166,3 +166,21 @@ def two_samples(iedges_u, iedges_v, *, root_length=None):
     tables.sort()
     tables.validate()
     return tables
+
+
+def chain_with_marks(*marks):
+    """
+    A root 0 (time 2) with the bases "ACGT", its child 1 (time 1), and a sample 2 (time 0),
+    each inheriting all four positions, with marks given as (node, position, time)
+    """
+    tables = gigl.Tables()
+    for time in (2, 1, 0):
+        tables.nodes.add_row(time, flags=gigl.NODE_IS_SAMPLE if time == 0 else 0)
+    tables.iedges.add_row(1, 0, child_right=4)
+    tables.iedges.add_row(2, 1, child_right=4)
+    for position, base in enumerate("ACGT"):
+        tables.mutations.add_row(0, position, base)
+    for node, position, time in marks:
+        tables.mutations.add_row(node, position, "", time=time, flags=gigl.MUTATION_IS_MARK)
+    tables.sort()
+    return tables

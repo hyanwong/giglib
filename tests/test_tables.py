@@ -8,7 +8,13 @@ import tskit
 import giglib as gigl
 from giglib.constants import Const, ValidityFlags
 from giglib.tools.homology import random_homologous_positions
-from tests.gigutil import homologous_positions, random_tables, same_homology, valid_tables_without_flags
+from tests.gigutil import (
+    chain_with_marks,
+    homologous_positions,
+    random_tables,
+    same_homology,
+    valid_tables_without_flags,
+)
 
 
 class TestCreation:
@@ -1943,7 +1949,27 @@ class TestMutationTable:
         assert mutations.time[1] == 1.5
         row = mutations[1]
         assert isinstance(row, gigl.tables.MutationTableRow)
-        assert row == (0, 3, 2, 1.5, "T", b"x")
+        assert row == (0, 3, 2, 1.5, 0, "T", b"x")
+
+    def test_flags(self):
+        mutations = gigl.Tables().mutations
+        mutations.add_row(0, 0, "A")
+        mutations.add_row(0, 1, "C", flags=1 << 20)
+        assert mutations.flags.dtype == np.uint32
+        assert list(mutations.flags) == [0, 1 << 20]
+        assert mutations[1].flags == 1 << 20
+        assert not mutations[1].is_mark()
+
+    def test_mark(self):
+        mutations = gigl.Tables().mutations
+        mutations.add_row(0, 0, "", flags=gigl.MUTATION_IS_MARK)
+        mutations.add_row(0, 1, "")  # a deletion
+        assert mutations[0].is_mark()
+        assert not mutations[1].is_mark()
+
+    def test_mark_has_no_derived_state(self):
+        with pytest.raises(ValueError, match="derived_state must be empty"):
+            gigl.Tables().mutations.add_row(0, 0, "A", flags=gigl.MUTATION_IS_MARK)
 
     @pytest.mark.parametrize("state", [b"A", 1, None, ["A"]])
     def test_derived_state_must_be_string(self, state):
@@ -2166,7 +2192,7 @@ class TestMutationsInAlgorithms:
         assert hash(row) == hash(mutations[0])
         assert len({row, mutations[0]}) == 1
         assert row != mutations[1]
-        assert mutations[1] == (0, 0, 0, 0.0, "A", None)
+        assert mutations[1] == (0, 0, 0, 0.0, 0, "A", None)
         assert row != (0, 0, 0)
 
     def test_copy_keeps_index(self):
@@ -2199,6 +2225,17 @@ class TestDecapitateWithMutations:
         for u, new_u in enumerate(node_map):
             if new_u != gigl.NULL:
                 assert new_gig.haplotype(new_u, right=60) == gig.haplotype(u, right=60)
+
+    def test_marks(self):
+        # A mark changes no base, so needs no replacement when it is removed (being older
+        # than the cut), and a younger mark is kept
+        tables = chain_with_marks((1, 2, 1.5), (2, 3, 0.5))
+        node_map = tables.decapitate(1.2)
+        gig = tables.graph()
+        assert gig.haplotype(node_map[1]) == "ACGT"
+        assert gig.haplotype(node_map[2]) == "ACGT"
+        marks = [m for m in gig.mutations if m.is_mark()]
+        assert [(m.node, m.position) for m in marks] == [(node_map[2], 3)]
 
     @pytest.mark.parametrize("seed", [1, 2])
     def test_discard_old_mutations(self, seed):

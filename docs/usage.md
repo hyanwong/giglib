@@ -178,6 +178,9 @@ compatibility with _tskit_. In particular:
     {data}`~giglib.NODE_HAS_RECOMBINATION_RATE` (see {ref}`sec_design_recombination_map_nodes`).
   - Bits 16-31 are for `giglib.tools` and other applications. The tools avoid the bits that other
     programs are known to use, and list the bits they use in {ref}`sec_tools`.
+- **Mutation flags** follow the same rules as node flags, although _tskit_ mutations have no flags.
+  So far, only bit 10 is defined: {data}`~giglib.MUTATION_IS_MARK`, which makes a row a *mark*,
+  changing no base (see {ref}`sec_design_mutations_marks`).
 - **Positions and chromosomes** A position always comes before the chromosome it refers to, and
   the chromosome is always given by keyword, e.g. `gig.allele_at(u, 100, chromosome=1)`,
   `gig.haplotype(u, chromosome=1, left=0, right=50)` or
@@ -262,6 +265,10 @@ compatibility with _tskit_. In particular:
 - **Mutations, but no sites** Each mutation records its position in the coordinates of the node it
   lies above, so there is no sites table, and ancestral states are given by mutations above roots
   (see {ref}`sec_usage_mutations` below).
+- **Mutation flags** Mutation rows have `flags`, as nodes do, e.g. to make a row a *mark*, which
+  changes no base (see {ref}`sec_design_mutations_marks`). Mutations converted from a tree sequence
+  have flags 0. When converting to a tree sequence, marks are left out, and the flags of other
+  mutations are lost.
 
 ## Examples
 

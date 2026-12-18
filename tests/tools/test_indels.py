@@ -10,6 +10,7 @@ import tskit
 
 import giglib as gigl
 from giglib.tools import indels
+from tests.gigutil import chain_with_marks
 
 BASES = "ACGT"
 
@@ -434,6 +435,11 @@ def tables_with_insertion():
 
 
 class TestToTreeSequence:
+    def test_marks_left_out(self):
+        ts = indels.to_tree_sequence(chain_with_marks((1, 2, 1.5)).graph())
+        assert ts.num_mutations == 0
+        assert indels.alignments(ts) == ["ACGT"]
+
     def test_infinite_time(self):
         # A root at time +inf needs a finite time in the tree sequence
         tables = gigl.Tables()

@@ -58,6 +58,13 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
     nearest map node with a map; a map node with no map marks a node where lineages end,
     which gives them a default rate (see :ref:`sec_design_recombination_map_nodes`). The tools use it to
     place crossovers (see :class:`giglib.tools.recombination.RecombinationRates`).
+
+.. py:data:: MUTATION_IS_MARK
+    :module: giglib
+
+    The mutation flag (bit 10, 1024) of a *mark*: a mutation row with an empty derived state,
+    which changes no base, but is otherwise inherited, moved and removed like other mutations
+    (see :ref:`sec_design_mutations_marks`).
 ```
 
 (sec_python_api_files)=
