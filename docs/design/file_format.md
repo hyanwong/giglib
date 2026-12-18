@@ -50,7 +50,7 @@ The root group of the store has these attributes:
 | Attribute | Value |
 |---|---|
 | `format_name` | `"giglib"` |
-| `format_version` | `[major, minor]`, now `[0, 1]` |
+| `format_version` | `[major, minor]`, now `[0, 2]` |
 
 While the major version is 0, the format is **experimental**: giglib only loads files of the
 exact version it writes, and raises {class}`~giglib.FileFormatError` otherwise. Once the
@@ -82,6 +82,7 @@ is a little-endian 64-bit signed integer, `u1` an unsigned byte, and so on):
 | `mutations` | `node`, `position` | `<i8` | |
 | | `chromosome` | `<i2` | |
 | | `time` | `<f8` | {data}`~giglib.UNKNOWN_TIME` is kept bit for bit |
+| | `flags` | `<u4` | e.g. {data}`~giglib.MUTATION_IS_MARK` |
 | | `derived_state`, `derived_state_offset` | `u1`, `<u8` | ragged: UTF-8 |
 | | `metadata`, `metadata_offset` | `u1`, `<u8` | ragged: JSON |
 

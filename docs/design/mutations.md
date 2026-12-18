@@ -30,6 +30,8 @@ Discussion: {issue}`5`. Related: {issue}`140` (portable reference sequences),
   decoded, not how ancestry is encoded.
 - Genomes with no mutation above them at a position, including isolated nodes, have **unknown
   (missing)** state there.
+- A mutation row can have **flags**, like a node. A row flagged as a **mark** changes no base: it
+  records something about a point that is inherited down the graph, e.g. for a simulator.
 
 ## Why no sites table?
 
@@ -53,7 +55,8 @@ are not stored in the tables.
 | `position` | The (integer) position, in `node`'s coordinates for that chromosome |
 | `chromosome` | The chromosome, in `node`'s genome |
 | `time` | The time of the mutation, or unknown (see below) |
-| `derived_state` | The allele produced by the mutation |
+| `flags` | 32 bits, e.g. {data}`~giglib.MUTATION_IS_MARK` (see {ref}`sec_design_mutations_marks`) |
+| `derived_state` | The allele produced by the mutation (empty for a mark) |
 | `metadata` | Arbitrary metadata |
 
 A mutation above node `u` at position `x` occurred on the branch between `u` and its parent at
@@ -83,6 +86,35 @@ equal or unknown, the table order defines the order in which the mutations occur
 
 Grouping mutations by node means that when an interval is traced rootwards through a node, the
 mutations within it can be found with a binary search on position.
+
+(sec_design_mutations_marks)=
+
+### Flags and marks
+
+**Status: Implemented** ({issue}`423`).
+
+The `flags` of a mutation are 32 bits, and follow the same rules as node flags (see
+{ref}`sec_usage_consistency`): bits 10-15 are for the core of _giglib_, and bits 16-31 for
+`giglib.tools` and other programs. _tskit_ mutations have no flags.
+
+A **mark** is a row with the flag {data}`~giglib.MUTATION_IS_MARK` (bit 10). It records something
+about a point, inherited down the graph, without changing the sequence:
+
+- Its `derived_state` is empty. An empty derived state otherwise means a deletion (see below): the
+  flag, not the state, decides which it is.
+- Decoding alleles passes over it, so {meth}`~giglib.Graph.allele_at`,
+  {meth}`~giglib.Graph.haplotype` and {meth}`~giglib.Graph.ancestral_allele_at` are unchanged by
+  it.
+- Otherwise it is a mutation like any other: it has a node, position, chromosome and time, follows
+  the same validity rules and order, and {meth}`~giglib.Tables.simplify` moves it down, or removes
+  it if no sample inherits its position, as for other mutations.
+
+The meaning of a mark is up to the program that writes it, which can set a flag of its own in bits
+16-31 to say what kind of mark it is. Marks let a simulator record a decision in the GIG, in a form
+that simplification keeps wherever the samples inherit it, so that its state can be rebuilt from
+the GIG alone (see {ref}`sec_design_annotations`). For example, a simulator of transposable elements
+can mark the *activity site* of a copy when the copy dies: a copy is then active exactly when its
+activity site has no mark on its path back to its family ({issue}`423`).
 
 (sec_design_mutations_one_position)=
 
@@ -351,6 +383,7 @@ an inversion.
   {meth}`~giglib.Tables.simplify`, as in _tskit_ (mutations above sample nodes are always kept),
   except with `iedges_only=True` (as in {meth}`~giglib.Tables.trim_to_ancestry`), which leaves
   the mutations unchanged.
+- Marks are moved and removed in the same way, keeping their flags.
 
 ## Decapitation
 
@@ -362,7 +395,8 @@ above roots, removing them would turn known alleles into missing data. So by def
 (old) mutations, mutations with unknown time are added above it, recording the alleles it
 inherited there. These include the effect of any removed mutations on the node's own branch,
 and come before the node's other mutations at the same position. Any of those other mutations
-that came before a removed one are overwritten by it, so they are removed too. The haplotypes of
+that came before a removed one are overwritten by it, so they are removed too. (Marks change no
+base, so a removed mark needs no replacement, and overwrites nothing.) The haplotypes of
 all remaining nodes are therefore unchanged. Only positions with mutations above them are
 examined, so the time taken does not depend on the lengths of the iedges. With
 `discard_old_mutations=True`, old mutations are simply removed, as in _tskit_, so haplotypes may
@@ -375,7 +409,8 @@ gain missing data.
   times stay unknown. Each site's ancestral state becomes a mutation with unknown time above each
   root of the local tree at that position, placed before any other mutations at that root and
   position. Isolated nodes (roots with no children) get no such mutation, so are left as missing
-  data. This matches _tskit_'s default treatment of isolated samples as missing.
+  data. This matches _tskit_'s default treatment of isolated samples as missing. Every mutation
+  has flags 0.
 - **To _tskit_**: this is mainly for testing, so only the simplest cases are supported.
   Mutations at the same position are grouped into sites. At each site, the first mutation above
   each (non-isolated) root of the local tree gives the site's ancestral state: every root must
@@ -384,7 +419,8 @@ gain missing data.
   times. The iedges must also be convertible (i.e. there are no rearrangements), and all iedges
   and mutations must be on the same chromosome. Converting a tree sequence to a GIG and back
   gives the same sites and mutations (although if times are unknown, mutations at a site may be
-  reordered).
+  reordered). Marks are left out, as they change no base, and the flags of other mutations are
+  lost, as _tskit_ mutations have no flags.
 
 (sec_design_mutations_future)=
 

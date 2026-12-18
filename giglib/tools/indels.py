@@ -770,6 +770,8 @@ def to_tree_sequence(gig, *, infinite_time=None):
         if ie.is_inversion():
             raise ValueError(f"Cannot convert iedge {ie.id} to a tree sequence: inversions are not supported")
     for m in gig.mutations:
+        if m.is_mark():
+            continue  # (marks change no base, so are left out, as by haplotype())
         if len(m.derived_state) != 1 or m.derived_state in (GAP, _MISSING):
             raise ValueError(
                 f"Cannot convert mutation {m.id} to a tree sequence: alleles must be a single character, "

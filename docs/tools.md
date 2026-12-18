@@ -14,13 +14,14 @@ _giglib_, but is **not part of the core API**:
 - **Tested.** Tools are tested along with the rest of _giglib_.
 - **Node flags in bits 16-31.** A tool that needs a node flag uses one of bits 16-31, avoiding
   those used by other programs (e.g. bits 17-22, used by _msprime_), and lists it below, so that
-  tools don't clash (see the rules for node flags in {ref}`sec_usage_consistency`).
+  tools don't clash (see the rules for node flags in {ref}`sec_usage_consistency`). Mutation flags
+  follow the same rules, and are listed below too.
 
 | Bit | Flag | Module | Status |
 |---|---|---|---|
 | 17-22 | (used by _msprime_, e.g. `msprime.NODE_IS_RE_EVENT`) | | avoided |
 
-No tools define a node flag yet.
+No tools define a node or mutation flag yet.
 
 The tools are:
 

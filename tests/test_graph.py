@@ -8,6 +8,7 @@ import tskit
 import giglib as gigl
 from giglib.constants import Const
 from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim
+from tests.gigutil import chain_with_marks
 
 
 class TestConstructor:
@@ -1624,6 +1625,47 @@ class TestInversions:
         self.inverted_tables((2, "AT"), (3, "1"), (4, "AXY"), complements={"AXY": "AXY", "A": "T", "T": "A"}).graph()
         TestHaplotypes.two_node_tables((0, 5, 0, 5), root_mutations=[(2, "AXY")]).graph()
         assert len([w for w in recwarn if issubclass(w.category, UserWarning)]) == 0
+
+
+class TestMarks:
+    def test_change_no_base(self):
+        gig = chain_with_marks((1, 2, 1.5), (2, 2, 0.5)).graph()
+        assert gig.haplotype(1) == "ACGT"
+        assert gig.haplotype(2) == "ACGT"
+        assert gig.allele_at(2, 2) == "G"
+
+    def test_after_a_mutation(self):
+        # The mark is more recent, but the allele is still the mutation's
+        tables = chain_with_marks()
+        tables.mutations.add_row(1, 1, "T", time=1.5)
+        tables.mutations.add_row(1, 1, "", time=1.5, flags=gigl.MUTATION_IS_MARK)
+        tables.sort()
+        assert tables.graph().allele_at(2, 1) == "T"
+
+    def test_before_the_ancestral_state(self):
+        # The first mutation above the root at a position gives the ancestral state,
+        # unless it is a mark
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(1, 0, child_right=1)
+        tables.mutations.add_row(0, 0, "", flags=gigl.MUTATION_IS_MARK)
+        tables.mutations.add_row(0, 0, "A")
+        tables.sort()
+        gig = tables.graph()
+        assert gig.ancestral_allele_at(1, 0) == "A"
+        assert gig.allele_at(1, 0) == "A"
+
+    def test_is_mark(self):
+        gig = chain_with_marks((1, 2, 1.5)).graph()
+        assert [m.is_mark() for m in gig.mutations] == [False] * 4 + [True]
+
+    def test_left_out_of_tree_sequence(self):
+        gig = chain_with_marks((1, 2, 1.5)).graph()
+        ts = gig.to_tree_sequence()
+        assert ts.num_sites == 4
+        assert ts.num_mutations == 0  # the root's mutations give the ancestral states
+        assert list(ts.haplotypes()) == ["ACGT"]
 
 
 class TestAlleleComplements:

@@ -32,6 +32,7 @@ _BITS = types.SimpleNamespace(
 )  # unique versions of node tables (see NodeTable._changed)
 NODE_IS_SAMPLE = Const.NODE_IS_SAMPLE  # alias for tskit.NODE_IS_SAMPLE
 NODE_HAS_RECOMBINATION_RATE = Const.NODE_HAS_RECOMBINATION_RATE
+MUTATION_IS_MARK = Const.MUTATION_IS_MARK
 
 
 class _UnpackableAsKeywords:
@@ -396,6 +397,13 @@ class _MutationMethods:
         """
         return not is_unknown_time(self.time)
 
+    def is_mark(self):
+        """
+        Return ``True`` if this mutation is a *mark*, which records something about a
+        point without changing the sequence (see :ref:`sec_design_mutations_marks`)
+        """
+        return bool(self.flags & MUTATION_IS_MARK)
+
     # Unknown times are NaNs, which would otherwise make identical rows compare unequal
     def _comparable(self):
         return tuple(
@@ -418,12 +426,14 @@ class _MutationMethods:
 
 class MutationTableRow(
     _MutationMethods,
-    collections.namedtuple("MutationTableRow", "node, position, chromosome, time, derived_state, metadata"),
+    collections.namedtuple("MutationTableRow", "node, position, chromosome, time, flags, derived_state, metadata"),
 ):
     """
     A row in a :class:`MutationTable`. The ``position`` is in the coordinates of
     ``node`` for the given ``chromosome``, and the ``derived_state`` replaces the
-    base at that position. See :ref:`sec_design_mutations` for details.
+    base at that position, unless the row is a *mark* (its ``flags`` include
+    :data:`~giglib.MUTATION_IS_MARK`), which changes no base. See
+    :ref:`sec_design_mutations` for details.
     """
 
 
@@ -1567,7 +1577,7 @@ class MutationTable(_Validity, BaseExtraTable):
     """
 
     _RowClass = MutationTableRow
-    _non_int64_fieldtypes = types.MappingProxyType({"chromosome": np.int16, "time": np.float64})
+    _non_int64_fieldtypes = types.MappingProxyType({"chromosome": np.int16, "time": np.float64, "flags": np.uint32})
     _extra_names = ("derived_state", "metadata")
 
     def __init__(self, initial_size=None):
@@ -1600,6 +1610,13 @@ class MutationTable(_Validity, BaseExtraTable):
         # The index is an array indexed by node ID, so can't hold negative IDs
         if len(nodes) > 0 and nodes.min() < 0:
             raise ValueError(f"Mutation node IDs must be non-negative, not {int(nodes.min())}")
+
+    @staticmethod
+    def _check_mark(flags, derived_state):
+        # A mark changes no base, so has no derived state (an empty one would otherwise
+        # be a deletion)
+        if flags & MUTATION_IS_MARK and derived_state != "":
+            raise ValueError(f"A mark changes no base, so its derived_state must be empty, not {derived_state!r}")
 
     def _index_row(self, node, chromosome, position, row):
         # Add ``row`` to the index, recording whether it keeps the order (as _index_rows
@@ -1638,6 +1655,9 @@ class MutationTable(_Validity, BaseExtraTable):
         # Checked before the rows are added, so that an error leaves the table unchanged
         self._check_nodes(rows["node"])
         _RowRanges._check_chromosomes(rows["chromosome"])
+        state_col = self._extra_data_cols["derived_state"]
+        for i in np.flatnonzero(rows["flags"] & MUTATION_IS_MARK).tolist():
+            self._check_mark(int(rows["flags"][i]), extra_data[i][state_col])
         start = super()._append_rows(rows, extra_data)
         self._index_rows(start)
         return start
@@ -1665,11 +1685,15 @@ class MutationTable(_Validity, BaseExtraTable):
         return self._column("time")
 
     @property
+    def flags(self) -> npt.NDArray[np.uint32]:
+        return self._column("flags")
+
+    @property
     def derived_state(self):
         idx = self._extra_data_cols["derived_state"]
         return [row[idx] for row in self._extra_data]
 
-    def add_row(self, node, position, derived_state, *, chromosome=0, time=None, metadata=None) -> int:
+    def add_row(self, node, position, derived_state, *, chromosome=0, time=None, flags=None, metadata=None) -> int:
         """
         Add a mutation to the table.
 
@@ -1682,6 +1706,10 @@ class MutationTable(_Validity, BaseExtraTable):
         :param int chromosome: The chromosome in ``node``'s genome (default: 0)
         :param float time: The time of the mutation. If ``None`` (default), the time is
             :data:`~giglib.UNKNOWN_TIME`.
+        :param int flags: The flags for this mutation (default: ``None``, treated as 0).
+            With :data:`~giglib.MUTATION_IS_MARK`, the row is a *mark*, which changes no
+            base, and whose ``derived_state`` must be empty (see
+            :ref:`sec_design_mutations_marks`)
         :param metadata: Any metadata for the mutation
         :return: The ID of the newly added mutation
         :rtype: int
@@ -1689,6 +1717,9 @@ class MutationTable(_Validity, BaseExtraTable):
         self._check_not_frozen()
         if not isinstance(derived_state, str):
             raise TypeError(f"derived_state must be a string, not {derived_state!r}")
+        if flags is None:
+            flags = 0
+        self._check_mark(flags, derived_state)
         node = int(node)
         if node < 0:
             raise ValueError(f"Mutation node IDs must be non-negative, not {node}")
@@ -1699,7 +1730,7 @@ class MutationTable(_Validity, BaseExtraTable):
         num_rows = len(self._data)
         if len(self._datastore) == num_rows:
             self._expand_datastore()
-        self._datastore[num_rows] = (node, position, chromosome, time)
+        self._datastore[num_rows] = (node, position, chromosome, time, flags)
         self._extra_data.append([derived_state, metadata])
         self._data = self._datastore[0 : num_rows + 1]
         self._index_row(node, int(chromosome), position, num_rows)
@@ -2626,6 +2657,7 @@ class Tables:
                 m.derived_state,
                 chromosome=m.chromosome,
                 time=None if is_unknown_time(m.time) else m.time,
+                flags=m.flags,
                 metadata=m.metadata,
             )
         self.mutations = mutations
@@ -2662,7 +2694,9 @@ class Tables:
         mutations = self.mutations
         replacements = {}
         last_removed = {}
-        removed = (mutations.time >= time) & (node_time[mutations.node] < time)
+        # (marks change no base, so they need no replacement, and supersede nothing)
+        is_mark = (mutations.flags & MUTATION_IS_MARK) != 0
+        removed = (mutations.time >= time) & (node_time[mutations.node] < time) & ~is_mark
         for i in np.flatnonzero(removed):  # in table order, so the last one wins
             m = mutations[i]
             key = (m.node, m.chromosome, m.position)
@@ -2671,7 +2705,7 @@ class Tables:
         superseded = []
         if len(last_removed) > 0:
             nodes = np.unique([key[0] for key in last_removed])
-            for j in np.flatnonzero(np.isin(mutations.node, nodes)):
+            for j in np.flatnonzero(np.isin(mutations.node, nodes) & ~is_mark):
                 key = (mutations.node[j], mutations.chromosome[j], mutations.position[j])
                 if j < last_removed.get(key, -1):
                     superseded.append(j)
@@ -3057,7 +3091,7 @@ class Tables:
                 for (out, out_chromosome, to_out), intervals in keys.items():
                     if interval_sets.contains(intervals, m.position):
                         derived_state = m.derived_state
-                        if to_out.is_reversing:
+                        if to_out.is_reversing and not m.is_mark():  # (a mark has no allele)
                             derived_state = complement_allele(derived_state, self.allele_complements)
                         # (with the time of the node it was above, to order it below)
                         mutation_rows.append(
@@ -3067,6 +3101,7 @@ class Tables:
                                 derived_state=derived_state,
                                 chromosome=out_chromosome,
                                 time=m.time,
+                                flags=m.flags,
                                 metadata=m.metadata,
                             )
                         )

@@ -581,6 +581,13 @@ event would need to be kept separately, if they matter. A table of interval chan
 mutation table, but for intervals) could hold the same records as node metadata, but adding a table
 to the core of _giglib_ would need very strong justification.
 
+**A change at a single point can be recorded as a mark:** a mutation row flagged to change no base
+(see {ref}`sec_design_mutations_marks`). Simplification already moves marks down, and removes those
+that no sample inherits, as for other mutations, so they need neither kept nodes nor metadata. This
+only works for a value that can be read at one point, though: changes to intervals still need the
+records above. The planned simulator of transposable elements will record the death of a copy this
+way ({issue}`423`, and see below).
+
 ## Storing and computing annotations
 
 A reconstructable annotation has a primary record (the GIG, the annotations' sources, any recorded
@@ -703,7 +710,9 @@ with the same family label.
 - **A TE inserted into another** leaves the outer TE's material on either side of it, with the same
   ID, so the two pieces can be recognised as one disrupted element. Whether it is still intact can
   be worked out by tracing its arrangement (kind B), or the simulator can record a change of its
-  activity. An excision, a partial deletion, or recombination between a retrotransposon's long
+  activity, e.g. as a mark at a fixed *activity site* of the copy, placed when it dies
+  ({issue}`423`). A copy's activity site comes from a single lineage, so two dead copies can't join
+  into an active one. An excision, a partial deletion, or recombination between a retrotransposon's long
   terminal repeats can leave fragments, which keep the ID.
 - **For non-allelic homologous recombination (NAHR)** between copies (see
   {ref}`sec_design_recombination`), their family and orientation can identify candidates, but don't
