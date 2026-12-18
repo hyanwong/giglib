@@ -25,7 +25,7 @@ class Const:
 
 # There are quite a lot of validity flags, so these
 # are kept separate from the other constants.
-class ValidFlags(IntFlag):
+class ValidityFlags(IntFlag):
     r"""
     Flags involving validity of the GIG. Those starting with ``IEDGES\_`` are
     specific to the iedges table.

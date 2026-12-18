@@ -11,7 +11,7 @@ except PackageNotFoundError:
 
 from .constants import (
     Const,
-    ValidFlags,  # noqa: F401
+    ValidityFlags,  # noqa: F401
 )
 from .fileformat import FileFormatError  # noqa: F401
 from .graph import Descent, Graph  # noqa: F401

@@ -18,7 +18,7 @@ accepted, implemented, deferred or rejected.
 | `giglib/tables.py` | The tables (`Tables`, `IEdgeTable`, `NodeTable`, `MutationTable`, ...), validation, and table algorithms (`sort`, `trim_to_ancestry`, `decapitate`, `find_homology`, ...) |
 | `giglib/fileformat.py` | Saving and loading tables (experimental): the logical schema of a file, and Zarr reading and writing |
 | `giglib/graph.py` | `Graph`: a validated, frozen view of a set of tables, with indexes and allele decoding |
-| `giglib/constants.py` | `ValidFlags` (the validity requirements) and other constants |
+| `giglib/constants.py` | `ValidityFlags` (the validity requirements) and other constants |
 | `giglib/tools/` | Tools that build on the core, e.g. converting tree sequences with indels (`giglib.tools.indels`) and simple forward simulators (`giglib.tools.simulation`) |
 | `tests/` | Unit tests (`tests/tools/` for the tools). `tests/gigutil.py` has small helpers for building test fixtures |
 | `docs/` | Documentation (jupyter-book; code cells are executed). `docs/design/` has design notes, which record decisions and open questions |
@@ -73,7 +73,7 @@ python evaluation/performance.py --quick           # a quick performance smoke t
 
 ## Validity
 
-Validity is tracked as separate requirements (`ValidFlags`), not as a single yes or no; see
+Validity is tracked as separate requirements (`ValidityFlags`), not as a single yes or no; see
 `docs/validation.md`. In particular:
 
 - Table algorithms must check for the flags they need (e.g. with `Tables._require_iedge_flags()`),

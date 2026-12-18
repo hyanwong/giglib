@@ -768,8 +768,8 @@ class TestSampleResolving:
         ts = msprime.sim_mutations(ts, rate=0.01, random_seed=1)
         tables = gigl.Graph.from_tree_sequence(ts).dump_tables()
         tables.trim_to_ancestry()
-        assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
-        tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
+        assert tables.mutations.validity_flags & gigl.ValidityFlags.MUTATIONS_ALL == gigl.ValidityFlags.MUTATIONS_ALL
+        tables.validate(gigl.ValidityFlags.MUTATIONS_ALL, recheck=True)
 
     def test_trim_to_ancestry_no_edges(self):
         tables = gigl.Tables()

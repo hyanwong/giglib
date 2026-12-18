@@ -37,16 +37,16 @@ algorithms on tables can only give correct answers if the tables satisfy certain
 as parents being older than their children.
 
 So _giglib_ tracks validity as a set of **separate guarantees**, each recorded by a flag (see
-{class}`~giglib.ValidFlags`), rather than as a single yes or no. Each guarantee is an
+{class}`~giglib.ValidityFlags`), rather than as a single yes or no. Each guarantee is an
 **invariant** of the tables: a property that must keep holding as rows are added, if algorithms
 that rely on it are to keep giving correct answers.
 
 - **Each algorithm checks for just the guarantees it needs,** and refuses to run without them.
   For example, {meth}`~giglib.Tables.find_homology` needs what is required to trace intervals
-  up through the iedges ({data}`~giglib.ValidFlags.IEDGES_FOR_TRACING`: parents older than their
+  up through the iedges ({data}`~giglib.ValidityFlags.IEDGES_FOR_TRACING`: parents older than their
   children, valid intervals, and the iedges for each child adjacent and ordered by chromosome),
   but not e.g. the full canonical sort order.
-- **A {class}`~giglib.Graph` requires all the guarantees** ({data}`~giglib.ValidFlags.GIG`).
+- **A {class}`~giglib.Graph` requires all the guarantees** ({data}`~giglib.ValidityFlags.GIG`).
   Creating one checks any guarantees that are not already flagged, and then freezes the tables.
 - **Guarantees are checked with {meth}`~giglib.Tables.validate`,** which only checks the rows
   added since it was last called, so it is cheap to call often (see
@@ -91,24 +91,24 @@ And each of these records one guarantee about the mutations table ({issue}`182`)
 | `MUTATIONS_FOR_NODE_ORDER_CHR_ASC` | ... and ordered by chromosome | |
 | `MUTATIONS_FOR_NODE_ORDER_POS_ASC` | ... and then by position | |
 
-The last three ({data}`~giglib.ValidFlags.MUTATIONS_WITHIN_NODE_SORTED`), needed to find the
+The last three ({data}`~giglib.ValidityFlags.MUTATIONS_WITHIN_NODE_SORTED`), needed to find the
 mutations above a node (e.g. to decode alleles), are always up to date: the index of the mutations
 above each node records them as rows are added. There is no requirement on the order of the nodes
 in the mutations table.
 
 Some useful combinations are also defined, such as:
 
-- {data}`~giglib.ValidFlags.GIG` (`IEDGES_ALL | MUTATIONS_ALL`): everything, as needed to create
+- {data}`~giglib.ValidityFlags.GIG` (`IEDGES_ALL | MUTATIONS_ALL`): everything, as needed to create
   a `Graph`.
-- {data}`~giglib.ValidFlags.IEDGES_WITHIN_CHILD_SORTED`: the iedges for each child are adjacent,
+- {data}`~giglib.ValidityFlags.IEDGES_WITHIN_CHILD_SORTED`: the iedges for each child are adjacent,
   and ordered by chromosome and then position. Needed e.g. by
   {meth}`~giglib.tables.IEdgeTable.squash`.
-- {data}`~giglib.ValidFlags.IEDGES_SORTED`: the full canonical order, as produced by
+- {data}`~giglib.ValidityFlags.IEDGES_SORTED`: the full canonical order, as produced by
   {meth}`~giglib.Tables.sort`.
-- {data}`~giglib.ValidFlags.IEDGES_FOR_TRACING`: what is needed to trace intervals up through
+- {data}`~giglib.ValidityFlags.IEDGES_FOR_TRACING`: what is needed to trace intervals up through
   the iedges of a set of tables (parents older than children, valid intervals, and the iedges for
   each child adjacent and ordered by chromosome).
-- {data}`~giglib.ValidFlags.IEDGES_COMBO_NODE_TABLE`: the flags that need the node table.
+- {data}`~giglib.ValidityFlags.IEDGES_COMBO_NODE_TABLE`: the flags that need the node table.
 
 Some examples of what methods require:
 
@@ -125,12 +125,12 @@ Some examples of what methods require:
 
 ```{code-cell}
 import giglib as gigl
-from giglib import ValidFlags
+from giglib import ValidityFlags
 
 tables = gigl.Tables()
 parent = tables.nodes.add_row(1)
 child = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
-print(tables.iedges.flags == ValidFlags.IEDGES_ALL)  # an empty table satisfies everything
+print(tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL)  # an empty table satisfies everything
 ```
 
 **Adding a row** makes no checks (apart from refusing non-integer values), so the table can no
@@ -138,7 +138,7 @@ longer guarantee anything, and the iedge flags are removed:
 
 ```{code-cell}
 tables.iedges.add_row(child, parent, child_right=100)
-print(tables.iedges.flags == 0)
+print(tables.iedges.validity_flags == 0)
 ```
 
 **Validating** with {meth}`~giglib.Tables.validate` checks the requested guarantees (by default,
@@ -146,7 +146,7 @@ all of them), setting the flag of each, and raising an error for the first that 
 
 ```{code-cell}
 tables.validate()
-print(tables.iedges.flags == ValidFlags.IEDGES_ALL)
+print(tables.iedges.validity_flags == ValidityFlags.IEDGES_ALL)
 
 tables.iedges.add_row(child, parent, child_left=50, child_right=150)  # overlaps the first
 try:
@@ -164,7 +164,7 @@ Other ways that flags are set:
 
 - {meth}`~giglib.Tables.sort` sorts the iedges, and sets the ordering flags.
 - {meth}`~giglib.Tables.from_tree_sequence` sets the flags guaranteed by a valid tree sequence
-  ({data}`~giglib.ValidFlags.IEDGES_FROM_TSKIT`).
+  ({data}`~giglib.ValidityFlags.IEDGES_FROM_TSKIT`).
 - {meth}`~giglib.tables.IEdgeTable.set_bitflag` sets flags for the whole table *without checking
   anything*. It is a promise, which algorithms then trust (see below).
   {meth}`~giglib.tables.IEdgeTable.unset_bitflag` removes flags.
@@ -186,7 +186,7 @@ except ValueError as e:
 Validating just what the algorithm needs is enough:
 
 ```{code-cell}
-tables.validate(ValidFlags.IEDGES_FOR_TRACING)
+tables.validate(ValidityFlags.IEDGES_FOR_TRACING)
 homology = tables.find_homology(child, other_child)
 print("MRCA nodes:", [h.mrca for h in homology])
 ```
@@ -251,7 +251,7 @@ checked at once (e.g. when creating a `Graph` from tables built without validati
 The **validated rows** are the first rows of the iedges table, which were checked when
 {meth}`~giglib.Tables.validate` was last called (their number is
 {attr}`tables.iedges.num_validated<giglib.tables.IEdgeTable.num_validated>`). Rows added since then
-are not validated, so the flags of the whole table ({attr}`~giglib.tables.IEdgeTable.flags`) are
+are not validated, so the flags of the whole table ({attr}`~giglib.tables.IEdgeTable.validity_flags`) are
 removed until they are. But the flags still hold for the validated rows, and methods that only read
 the iedges of particular nodes can use them:
 
@@ -332,7 +332,7 @@ need, and the flags they leave on their output:
 | {meth}`~giglib.Tables.remove_non_ancestral_nodes` | `IEDGES_PARENT_OLDER_THAN_CHILD` (so that node IDs are valid) | all the flags |
 | {meth}`~giglib.Tables.sort` | (none) | adds the ordering flags |
 
-The "order-independent" flags ({data}`~giglib.ValidFlags.IEDGES_ORDER_INDEPENDENT`) are the
+The "order-independent" flags ({data}`~giglib.ValidityFlags.IEDGES_ORDER_INDEPENDENT`) are the
 guarantees that still hold if iedges are removed or reordered, or trimmed to part of their
 interval (at integer positions, with the child and parent intervals trimmed to corresponding
 positions), with node times unchanged. An example is that parents are older than children.

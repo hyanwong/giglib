@@ -222,9 +222,9 @@ class DTWF_simulator:
         genome), or if ``skip_validate`` is True, mark them as valid without checking
         """
         if self.skip_validate:
-            self.tables.iedges.set_bitflag(gigl.ValidFlags.IEDGES_ALL)
+            self.tables.iedges.set_bitflag(gigl.ValidityFlags.IEDGES_ALL)
         else:
-            self.tables.validate(gigl.ValidFlags.IEDGES_ALL)
+            self.tables.validate(gigl.ValidityFlags.IEDGES_ALL)
 
     def output_graph(self):
         """

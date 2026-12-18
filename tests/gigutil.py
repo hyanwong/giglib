@@ -69,7 +69,7 @@ def valid_tables_without_flags():
     tables.iedges.add_row(2, 1, child_right=4, edge=1)
     tables.iedges.add_row(2, 0, child_left=4, child_right=10, parent_left=10, parent_right=4)
     tables.iedges.add_row(3, 1, child_right=10, child_chromosome=1, parent_chromosome=0)
-    tables.iedges.unset_bitflag(gigl.ValidFlags.IEDGES_ALL)
+    tables.iedges.unset_bitflag(gigl.ValidityFlags.IEDGES_ALL)
     return tables
 
 

@@ -89,7 +89,7 @@ can be trusted, is in {ref}`sec_design_indexes`.
 
 ### Validity flags
 
-The iedges table has a bitmask of {class}`~giglib.ValidFlags`, each recording a guarantee about
+The iedges table has a bitmask of {class}`~giglib.ValidityFlags`, each recording a guarantee about
 the table (e.g. that iedges for each child are sorted, or that parents are older than children).
 They are checked by {meth}`~giglib.Tables.validate`, which works on whole columns, and only checks
 the rows added since it was last called (the table records how many rows have been checked).
@@ -127,7 +127,7 @@ must preserve:
 | Rows | `table[i]` returns a row object with named fields; `len(table)` is the number of rows |
 | Adding rows | `add_row()` returns the new row's ID, and refuses non-integer iedge values |
 | Queries | Methods on tables return IDs (e.g. `ids_for_child`, `filter_nodes`); methods on a `Graph` return objects |
-| Validity | `ValidFlags`, `has_all_bitflags()`, `set_bitflag()` and `unset_bitflag()` |
+| Validity | `ValidityFlags`, `has_all_bitflags()`, `set_bitflag()` and `unset_bitflag()` |
 | Immutability | A `Graph`, and the tables it wraps, cannot be changed; `gig.dump_tables()` returns an editable copy |
 | Copying and comparing | `copy()` returns independent, unfrozen tables; `==` compares contents |
 

@@ -161,7 +161,7 @@ the end of the range to just after it. So the range always runs from the first r
 its last. It only lists exactly the child's rows if they are adjacent (with no
 rows of other children between them), and only lists them in order of position if they were added
 in that order. These are requirements recorded by the validity flags
-({data}`~giglib.ValidFlags.IEDGES_FOR_CHILD_ADJACENT`, and the order by chromosome and then by
+({data}`~giglib.ValidityFlags.IEDGES_FOR_CHILD_ADJACENT`, and the order by chromosome and then by
 `child_left`), so the index itself never needs checking: methods that use it require the flags
 instead. Nothing about the index depends on node times, so it doesn't need the iedges to be ordered
 by child time.
