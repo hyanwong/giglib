@@ -2797,7 +2797,7 @@ class Tables:
         """
         self.simplify(nodes, iedges_only=True)
 
-    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
+    def simplify(self, samples=None, *, horizon=None, keep=None, keep_flags=0, iedges_only=False):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the position tree
@@ -2859,6 +2859,11 @@ class Tables:
             ``"coalescent"``, only where they are branch points (and where lineages end), or
             ``"ancestral"``, wherever they are ancestral to the samples. If None (default),
             ``"ancestral"`` if ``iedges_only`` is True, and ``"coalescent"`` otherwise.
+        :param int keep_flags: Node flags: any node with one or more of these flags is kept
+            wherever it is ancestral to the samples, as with ``keep="ancestral"``, whatever
+            the value of ``keep``. It isn't flagged as a sample. For example, a simulator can
+            flag the genomes in which it records an event, so that the event stays in the
+            simplified tables (default: 0, keeping no extra nodes)
         :param bool iedges_only: If True, change only the iedges table (default: False)
         :return: For each node of the original tables, its ID in the simplified tables, or
             ``NULL`` if it was removed (with ``iedges_only``, its own ID)
@@ -2882,6 +2887,9 @@ class Tables:
             samples = self.sample_nodes()
         old_nodes, old_iedges, old_mutations = self.nodes, self.iedges, self.mutations
         samples = [int(u) for u in samples]
+        keep_flags = int(keep_flags)
+        if not 0 <= keep_flags <= np.iinfo(np.uint32).max:
+            raise ValueError("keep_flags must be node flags: a non-negative integer of 32 bits")
         if len(set(samples)) != len(samples):
             raise ValueError("The samples must be distinct")
         for u in samples:
@@ -2962,6 +2970,11 @@ class Tables:
                         add_iedge(key, out, chromosome, left, right)
 
         sample_set = set(samples)
+        # The nodes kept wherever they are ancestral, whatever the value of ``keep``
+        if keep == "ancestral":
+            kept_where_ancestral = None  # (all of them)
+        else:
+            kept_where_ancestral = set(np.flatnonzero(old_nodes.flags & np.uint32(keep_flags)).tolist())
         # Visit the nodes from the youngest to the oldest (in order of ID, at equal times)
         for u in np.lexsort((np.arange(len(old_nodes)), old_nodes.time)):
             u = int(u)
@@ -2983,7 +2996,7 @@ class Tables:
                 inherit_all(arriving, out)
                 for chromosome in old_iedges.chromosomes_as_child(u):
                     passing_up[chromosome] = {(out, chromosome, identity): [(0, math.inf)]}
-            elif keep == "ancestral":
+            elif kept_where_ancestral is None or u in kept_where_ancestral:
                 # u is kept wherever material arrives: it is inherited from u, which passes
                 # up all of it
                 out = output_node(u, is_sample=False)

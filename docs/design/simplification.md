@@ -4,8 +4,9 @@
 
 **Status: Implemented** ({pr}`241`). {meth}`~giglib.Tables.simplify` keeps the branch points of
 the position tree, region by region, with the algorithm below, and the ends of lineages. The
-options `keep` and `iedges_only` are implemented ({ref}`sec_design_simplification_options`);
-further options (e.g. keeping nodes by flags) are proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
+options `keep`, `keep_flags` and `iedges_only` are implemented
+({ref}`sec_design_simplification_options`); a further option (keeping part-coalescent nodes in all
+their ancestral regions) is proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
 simplification, is proposed in {ref}`sec_design_simplification_incremental`. The
 measurements are in {pr}`247` (see {ref}`sec_design_simplification_evaluation`).
 Related: {ref}`sec_design_homology_index` (a cache for locating homologous positions, which
@@ -387,8 +388,18 @@ whose ancestry is kept needn't be samples (and aren't flagged as samples):
 - **`keep`** says where the nodes ancestral to the samples are kept: `"coalescent"` (the
   default), only at branch points of the position tree and where lineages end; or
   `"ancestral"`, wherever they are ancestral to the samples, so that no node is bypassed (like
-  _tskit_'s `keep_unary=True`). Other values (e.g. keeping part-coalescent nodes in all their
-  ancestral regions, or nodes with given flags) are proposed in {issue}`244`.
+  _tskit_'s `keep_unary=True`). Another value (keeping part-coalescent nodes in all their
+  ancestral regions) is proposed in {issue}`244`.
+- **`keep_flags`** keeps the nodes with any of the given node flags as `keep="ancestral"` does,
+  wherever they are ancestral to the samples, whatever the value of `keep` ({pr}`422`). They
+  aren't flagged as samples. This is for simulators that record an event in the genome where it
+  happened, so that it stays in the simplified tables. For example, the transposable element
+  simulator records where a copy of the element stops being able to transpose, in the node's own
+  coordinates, which a kept node keeps (simplification doesn't change a node's positions).
+  Keeping only the ancestral regions is enough when the record says *which* positions it applies
+  to. It isn't enough for an event that must be inferred from the node's genome (e.g. a copy no
+  longer whole, or a mutation in it), as the parts that no sample inherits are removed; the node
+  would then have to be kept in full, as a sample is.
 - **`iedges_only=True`** changes only the iedges table: the nodes (with their IDs and sample
   flags), mutations and individuals are unchanged, as with _tskit_'s `filter_nodes=False`. It
   needs `keep="ancestral"` (the default `keep` when it is set), as a bypassed node's mutations
@@ -558,7 +569,8 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 ends of lineages, so that samples don't lose missing data at the ends of their genomes), and
 evaluation cases showing that it makes finding homology 2.5 to 40 times faster ({pr}`247`).
 Simplifying no longer grows with the population size, per meiosis ({pr}`273`, see
-{ref}`sec_design_simplification_scaling`). **Next:** the options in {issue}`244`. (The homology
+{ref}`sec_design_simplification_scaling`). Keeping nodes by flags ({pr}`422`). **Next:** the
+remaining option in {issue}`244`. (The homology
 index, which measurements in {pr}`272` showed would be needed if homology were found by tracing
 whole genomes, is deferred, now that crossovers are placed by stabbing single positions: see
 {ref}`sec_design_homology_index`.)
@@ -567,8 +579,7 @@ whole genomes, is deferred, now that crossovers are placed by stabbing single po
 
 - Should keeping whole nodes (rather than regions) be an option, if measurements favour it?
 - Should keeping duplication nodes be an option? They are found from the graph, not from flags
-  (see "Finding duplication nodes" above). {issue}`244` also proposes keeping nodes with given
-  flags, for other uses.
+  (see "Finding duplication nodes" above), not from flags, so `keep_flags` doesn't help.
 - Should simplification optionally keep non-coalescent regions of part-coalescent nodes, or
   other nodes (e.g. those with mutations), as _tskit_'s `simplify()` can ({issue}`244`)?
 - Incremental simplification ({ref}`sec_design_simplification_incremental`): measured to save

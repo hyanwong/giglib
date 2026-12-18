@@ -44,12 +44,12 @@ def length_from_ancestry(tables, u, chromosome):
     return max(ends, default=0)
 
 
-def check_invariants(gig, samples, horizon=None):
+def check_invariants(gig, samples, horizon=None, keep_flags=0):
     """
     The invariants of simplify() (see its docstring), for these samples of a GIG
     """
     tables = gig.tables.copy()
-    node_map = tables.simplify(samples, horizon=horizon)
+    node_map = tables.simplify(samples, horizon=horizon, keep_flags=keep_flags)
     # The mutation flags that simplify keeps (rather than checking them) really hold
     assert tables.mutations.flags & gigl.ValidFlags.MUTATIONS_ALL == gigl.ValidFlags.MUTATIONS_ALL
     tables.validate(gigl.ValidFlags.MUTATIONS_ALL, recheck=True)
@@ -66,7 +66,7 @@ def check_invariants(gig, samples, horizon=None):
     for mode in ["first_mrca", "closest_homologues", "all"]:
         check_homology_unchanged(gig.tables, tables, node_map, samples, mode)
     again = tables.copy()
-    again.simplify(horizon=horizon)
+    again.simplify(horizon=horizon, keep_flags=keep_flags)
     assert again == tables
 
 
@@ -527,6 +527,76 @@ class TestInStages:
         samples = [int(u) for u in np.flatnonzero(tables.nodes.time == 0)]
         older = [int(u) for u in np.flatnonzero(tables.nodes.time == 2)]
         self.check(tables, samples, older)
+
+
+KEEP_ME = 1 << 20  # a node flag, for the tests of keep_flags
+
+
+def with_flag(tables, nodes, flag=KEEP_ME):
+    """A copy of the tables, with a flag added to some nodes"""
+    tables = tables.copy()
+    for u in nodes:
+        row = tables.nodes[u]
+        tables.nodes[u] = row._replace(flags=row.flags | flag)
+    return tables
+
+
+def child_positions(tables, u):
+    """The positions of u's genome that it inherits, as a set of (chromosome, position)"""
+    return {
+        (ie.child_chromosome, x)
+        for ie in (tables.iedges[i] for i in range(len(tables.iedges)))
+        if ie.child == u
+        for x in range(ie.child_left, ie.child_right)
+    }
+
+
+class TestKeepFlags:
+    """
+    keep_flags keeps the flagged nodes wherever they are ancestral to the samples, as
+    keep="ancestral" does for every node, without making them samples
+    """
+
+    @pytest.mark.parametrize("seed", range(6))
+    @pytest.mark.parametrize("recombination", [0, 0.3])
+    def test_flagged_nodes_kept_as_with_keep_ancestral(self, seed, recombination):
+        tables = random_tables(seed, recombination=recombination)
+        samples = [int(u) for u in tables.sample_nodes()]
+        flagged = [u for u in some_nodes(tables.graph(), seed) if u not in samples]
+        tables = with_flag(tables, flagged)
+        by_flags = tables.copy()
+        flags_map = by_flags.simplify(samples, keep_flags=KEEP_ME)
+        ancestral = tables.copy()
+        ancestral_map = ancestral.simplify(samples, keep="ancestral")
+        kept = [u for u in flagged if ancestral_map[u] != gigl.NULL]
+        assert [u for u in flagged if flags_map[u] != gigl.NULL] == kept
+        for u in kept:
+            assert child_positions(by_flags, flags_map[u]) == child_positions(ancestral, ancestral_map[u])
+            assert not by_flags.nodes[flags_map[u]].flags & tskit.NODE_IS_SAMPLE
+            assert by_flags.nodes[flags_map[u]].flags & KEEP_ME
+
+    @pytest.mark.parametrize("seed", range(4))
+    def test_invariants(self, seed):
+        tables = random_tables(seed, recombination=0.3)
+        samples = [int(u) for u in tables.sample_nodes()]
+        gig = with_flag(tables, some_nodes(tables.graph(), seed)).graph()
+        check_invariants(gig, samples, keep_flags=KEEP_ME)
+
+    def test_other_flags_ignored(self):
+        tables = random_tables(1, recombination=0.3)
+        samples = [int(u) for u in tables.sample_nodes()]
+        plain = tables.copy()
+        plain.simplify(samples)
+        flagged = with_flag(tables, range(len(tables.nodes)), flag=1 << 21)
+        flagged.simplify(samples, keep_flags=KEEP_ME)
+        assert len(flagged.nodes) == len(plain.nodes)
+        assert len(flagged.iedges) == len(plain.iedges)
+
+    @pytest.mark.parametrize("keep_flags", [-1, 1 << 32])
+    def test_bad_keep_flags(self, keep_flags):
+        tables = random_tables(1)
+        with pytest.raises(ValueError, match="keep_flags"):
+            tables.simplify(keep_flags=keep_flags)
 
 
 class TestKeepAncestral:
