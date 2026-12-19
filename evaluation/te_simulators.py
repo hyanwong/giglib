@@ -115,7 +115,7 @@ def run(cls, rebuild, args):
             flush=True,
         )
     start = time.perf_counter()
-    assert rebuild(gig, sim.origin_node, args.element_length, nodes=current_nodes(sim)) == sim.copies
+    assert rebuild(gig, nodes=current_nodes(sim)) == sim.copies
     rebuild_time = time.perf_counter() - start
     print(f"# {cls.__name__}: rebuild {rebuild_time:.3f} s ({len(gig.nodes)} nodes, {len(gig.iedges)} iedges)")
 

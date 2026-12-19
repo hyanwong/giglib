@@ -11,6 +11,7 @@ import numpy as np
 
 from ...graph import Descent
 from ...tables import MUTATION_IS_MARK, Segment
+from .. import annotations
 from .crossovers import DTWF_crossover_sim, copy_segments, segment_iedges, split_segments
 
 #: The mutation flag of a mark made by these simulators (see :ref:`sec_tools`), set as well as
@@ -98,7 +99,8 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         """
         if self.origin_node is None:
             # The tables have just been cleared, and the default homology root made
-            self.origin_node = self.tables.nodes.add_row(time=np.inf, metadata={"family": self.family})
+            element = {"left": 0, "right": self.element_length, "family": self.family}
+            self.origin_node = self.tables.nodes.add_row(time=np.inf, metadata={"transposable_elements": [element]})
         pieces = []  # (parent, child_left, child_right, parent_left)
         left = 0
         for start in self._founder_copies:
@@ -164,9 +166,10 @@ class DTWF_TE_sim(_DTWF_TE_base):
     family of transposable elements, each ``element_length`` positions long, in which a
     dead copy can be repaired by recombination.
 
-    The family has a node of its own (its *node of origin*, ``origin_node``, at time +inf,
-    whose metadata names the family), whose genome is the family's element. Each copy in
-    the founders inherits the whole element from it, and the rest of their genomes from the
+    The family has a node of its own (its *node of origin*, ``origin_node``, at time +inf),
+    whose genome is the family's element, and whose metadata records the element and its
+    family as an anchored feature (see :ref:`sec_tools_annotations`). Each copy in the
+    founders inherits the whole element from it, and the rest of their genomes from the
     default homology root, so all copies are homologous through the node of origin.
 
     A copy is *competent* (able to transpose) if it is a whole copy of the element, in one
@@ -453,127 +456,152 @@ def remove_positions(pieces, positions):
     return kept
 
 
-def element_pieces(gig, origin_node, element_length, nodes=None):
+def element_pieces(gig, nodes=None, *, family=None):
     """
     The unmutated pieces of an element in the genomes of a GIG, found from the GIG alone,
-    as the cache of :class:`DTWF_TE_sim` holds them (:attr:`~DTWF_TE_sim.pieces`). They are
-    found by tracing the element down from ``origin_node``
-    (:meth:`giglib.Graph.trace_down`), leaving out each position from the genome where it
-    is mutated or marked with :data:`TE_MARK` (below the node of origin, whose own mutations
-    give the ancestral states of the element; other marks, which change no base, are
-    ignored). The rule depends only on what happened to each position, which is what
-    simplification keeps (where a position came from, and the mutations on its path), so
-    simplifying first makes no difference to the pieces of the genomes that are left.
+    as the cache of :class:`DTWF_TE_sim` holds them (:attr:`~DTWF_TE_sim.pieces`). The
+    element is the one recorded by its node of origin, as an anchored feature under
+    ``"transposable_elements"`` (:func:`giglib.tools.annotations.anchored`), and its pieces
+    are found by tracing it down (:func:`giglib.tools.annotations.descent`), leaving out
+    each position from the genome where it is mutated or marked with :data:`TE_MARK` (below
+    the node of origin, whose own mutations give the ancestral states of the element; other
+    marks, which change no base, are ignored). The rule depends only on what happened to
+    each position, which is what simplification keeps (where a position came from, and the
+    mutations on its path), so simplifying first makes no difference to the pieces of the
+    genomes that are left.
 
     :param giglib.Graph gig: The GIG
-    :param int origin_node: The node whose genome is the element
-    :param int element_length: The length of the element
-    :param list nodes: The genomes whose pieces to return (default: all those reached)
+    :param list nodes: The genomes whose pieces to return (default: all those with any)
+    :param str family: The family of the element (default: the only one the GIG records)
     :return: For each genome, its unmutated pieces of the element, as a list of
         ``(left, length, offset, sign)`` tuples in order along it (see
         :func:`whole_copies`), on chromosome 0
     :rtype: dict(int, list(tuple(int, int, int, int)))
-    :raises ValueError: If any of the element descends onto a chromosome other than 0, as
-        the simulators only use one chromosome
+    :raises ValueError: If the GIG doesn't record exactly one element of the family, or any
+        of it descends onto a chromosome other than 0 in the genomes returned, as the
+        simulators only use one chromosome (see :issue:`421`)
     """
-    found = {}
+    element = _element(gig, family)
 
-    def keep(node, descents):
+    def keep(node, pieces):
         # The node of origin's own mutations give the element's ancestral states, and marks
         # of other programs change no base, so neither breaks a copy
-        removed = []
-        if node != origin_node:
-            removed = sorted(m.position for m in _mutations_on(gig, node) if not m.is_mark() or m.flags & TE_MARK)
-        pieces, kept = [], []
-        for segment, to_node in descents:
-            _check_chromosome(segment, node)
-            piece = (segment.left, segment.right - segment.left, to_node.inverse().position(segment.left), to_node.sign)
-            for left, length, offset, sign in remove_positions([piece], removed):
-                pieces.append((left, length, offset, sign))
-                kept.append(Descent(Segment(left, left + length, 0), to_node))
-        found[node] = merge_pieces(pieces)
+        if node == element.node:
+            return pieces
+        kept = []
+        for index, descent in pieces:
+            chromosome = descent.segment.chromosome
+            mutations = _mutations_on(gig, node, chromosome)
+            removed = sorted(m.position for m in mutations if not m.is_mark() or m.flags & TE_MARK)
+            for left, length, _, _ in remove_positions([_piece(descent)], removed):
+                kept.append((index, Descent(Segment(left, left + length, chromosome), descent.to_node)))
         return kept
 
-    gig.trace_down(origin_node, chromosome=0, left=0, right=element_length, keep=keep)
+    descents = annotations.descent(gig, [element], nodes=nodes, keep=keep)
+    annotations.require_chromosome_0(descents)
+    found = {u: merge_pieces([_piece(d) for d in found]) for u, (found,) in descents.items()}
     return _for_nodes(found, nodes)
 
 
-def competent_copies(gig, origin_node, element_length, nodes=None):
+def _piece(descent):
+    """
+    A part of the element in a genome, as a ``(left, length, offset, sign)`` piece (see
+    :func:`whole_copies`)
+    """
+    segment, to_node = descent
+    return (segment.left, segment.right - segment.left, to_node.inverse().position(segment.left), to_node.sign)
+
+
+def competent_copies(gig, nodes=None, *, family=None):
     """
     The competent copies of an element in the genomes of a GIG, found from the GIG alone,
-    by the rule of :class:`DTWF_TE_sim`: whole copies of the element of ``origin_node``,
-    none of whose positions has a mutation on its path back to it, nor its activity site a
-    mark of silencing. They are the whole copies (:func:`whole_copies`) made of the pieces
+    by the rule of :class:`DTWF_TE_sim`: whole copies of the element, none of whose
+    positions has a mutation on its path back to its node of origin, nor its activity site
+    a mark of silencing. They are the whole copies (:func:`whole_copies`) made of the pieces
     that :func:`element_pieces` finds, so simplifying first makes no difference to them
     either.
 
     :param giglib.Graph gig: The GIG
-    :param int origin_node: The node whose genome is the element
-    :param int element_length: The length of the element
     :param list nodes: The genomes whose copies to return (default: all those with any)
+    :param str family: The family of the element (default: the only one the GIG records)
     :return: For each genome, its competent copies, as a list of ``(start, reversed)``
         tuples in order along it (on chromosome 0)
     :rtype: dict(int, list(tuple(int, bool)))
     """
-    pieces = element_pieces(gig, origin_node, element_length, nodes)
+    element = _element(gig, family)
+    element_length = element.right - element.left
+    pieces = element_pieces(gig, nodes, family=family)
     found = {u: _copies_from_pieces(p, element_length) for u, p in pieces.items()}
     return _for_nodes(found, nodes)
 
 
-def unmarked_copies(gig, origin_node, element_length, nodes=None):
+def unmarked_copies(gig, nodes=None, *, family=None):
     """
     The competent copies of an element in the genomes of a GIG, found from the GIG alone,
     by the rule of :class:`DTWF_TE_mark_sim`: those whose activity site has no mark with
-    :data:`TE_MARK` on its path back to ``origin_node`` (other marks, and mutations, are
-    ignored). They are found by tracing only the activity site (position 0 of the element)
-    down from ``origin_node`` (:meth:`giglib.Graph.trace_down`), stopping at marks, so the
-    cost grows with the competent copies, not with all the element's material.
+    :data:`TE_MARK` on its path back to the element's node of origin (other marks, and
+    mutations, are ignored). They are found by tracing only the activity site (position 0
+    of the element) down (:func:`giglib.tools.annotations.descent`), stopping at marks, so
+    the cost grows with the competent copies, not with all the element's material.
     Simplification moves marks down, or removes them where no sample inherits them, so
     simplifying first makes no difference to the copies of the genomes that are left.
 
     :param giglib.Graph gig: The GIG
-    :param int origin_node: The node whose genome is the element
-    :param int element_length: The length of the element
     :param list nodes: The genomes whose copies to return (default: all those with any)
+    :param str family: The family of the element (default: the only one the GIG records)
     :return: For each genome, its competent copies, as a list of ``(start, reversed)``
         tuples in order along it (on chromosome 0)
     :rtype: dict(int, list(tuple(int, bool)))
-    :raises ValueError: If any activity site descends onto a chromosome other than 0, as
-        the simulators only use one chromosome
+    :raises ValueError: If the GIG doesn't record exactly one element of the family, or any
+        activity site descends onto a chromosome other than 0 in the genomes returned, as
+        the simulators only use one chromosome (see :issue:`421`)
     """
-    found = {}
+    element = _element(gig, family)
+    element_length = element.right - element.left
+    site = element._replace(right=element.left + 1)
 
-    def keep(node, descents):
-        marked = {m.position for m in _mutations_on(gig, node) if m.is_mark() and m.flags & TE_MARK}
-        copies, kept = [], []
-        for descent in descents:
-            segment, to_node = descent
-            _check_chromosome(segment, node)
-            if segment.left in marked:
-                continue
-            is_reversed = to_node.sign < 0
-            copies.append((segment.left - element_length + 1 if is_reversed else segment.left, is_reversed))
-            kept.append(descent)
-        found[node] = sorted(copies)
+    def keep(node, pieces):
+        kept = []
+        for index, d in pieces:
+            mutations = _mutations_on(gig, node, d.segment.chromosome)
+            if not any(m.position == d.segment.left and m.is_mark() and m.flags & TE_MARK for m in mutations):
+                kept.append((index, d))
         return kept
 
-    gig.trace_down(origin_node, chromosome=0, left=0, right=1, keep=keep)
+    found = {}
+    sites = annotations.descent(gig, [site], nodes=nodes, keep=keep)
+    annotations.require_chromosome_0(sites)
+    for u, (descents,) in sites.items():
+        copies = []
+        for d in descents:
+            is_reversed = d.to_node.sign < 0
+            copies.append((d.segment.left - element_length + 1 if is_reversed else d.segment.left, is_reversed))
+        found[u] = sorted(copies)
     return _for_nodes(found, nodes)
 
 
-def _mutations_on(gig, node):
+def _element(gig, family):
     """
-    The mutations on chromosome 0 of a node
+    The element recorded by the node of origin of ``family`` (or of the only family the GIG
+    records), as an :class:`~giglib.tools.annotations.Anchor`
     """
-    return gig.mutations_for_node(node, chromosome=0)
+    elements = annotations.anchored(gig, "transposable_elements")
+    if family is not None:
+        elements = [e for e in elements if e.info["family"] == family]
+    if len(elements) != 1:
+        which = "any family" if family is None else f"family {family!r}"
+        raise ValueError(f"The GIG records {len(elements)} elements of {which}: expected one")
+    if elements[0].left != 0:
+        # (the element is positions 0 to its length of the node of origin's genome)
+        raise ValueError("The element recorded by a node of origin must start at position 0")
+    return elements[0]
 
 
-def _check_chromosome(segment, node):
-    if segment.chromosome != 0:
-        raise ValueError(
-            f"Part of the element descends onto chromosome {segment.chromosome} of node {node}: "
-            "only copies on chromosome 0 are supported"
-        )
+def _mutations_on(gig, node, chromosome):
+    """
+    The mutations of a node on a chromosome
+    """
+    return gig.mutations_for_node(node, chromosome=chromosome)
 
 
 def _for_nodes(found, nodes):

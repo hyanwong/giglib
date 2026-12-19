@@ -20,6 +20,7 @@ parts:
     - file: tools/indels
     - file: tools/homology
     - file: tools/features
+    - file: tools/annotations
     - file: tools/viz
     - file: tools/recombination
     - file: tools/simulations

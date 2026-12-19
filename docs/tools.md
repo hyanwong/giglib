@@ -32,6 +32,9 @@ The tools are:
   genomes, and joining it into chains.
 - {ref}`sec_tools_features` (`giglib.tools.features`): features of a genome found from its
   homology with others, e.g. an inversion, indels, or which founder each part descends from.
+- {ref}`sec_tools_annotations` (`giglib.tools.annotations`): features recorded on nodes at
+  time +inf, and found again in the genomes that inherit them, so that a simulator can work out
+  its record of its features from the GIG alone.
 - {ref}`sec_tools_viz` (`giglib.tools.viz`): plots of genomes (genome maps) and of the
   homology between them.
 - {ref}`sec_tools_recombination` (`giglib.tools.recombination`): rules for placing crossovers

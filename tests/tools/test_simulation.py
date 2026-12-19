@@ -5,7 +5,7 @@ import pytest
 import tskit
 
 import giglib
-from giglib.tools import homology, indels, recombination
+from giglib.tools import annotations, homology, indels, recombination
 from giglib.tools.simulation import crossovers
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
@@ -981,7 +981,7 @@ class TestMicrosatellitesBackward:
             assert gig.haplotype(u)[start : start + 50] == "N" * 50
         repeat_ancestor = len(gig.nodes) - 2  # the repeat ancestors are last, in order
         assert gig.nodes[repeat_ancestor].time == np.inf
-        assert gig.nodes[repeat_ancestor].metadata["microsatellite"]["unit_length"] == 5
+        assert gig.nodes[repeat_ancestor].metadata["microsatellites"][0]["unit_length"] == 5
         assert len([ie for ie in gig.iedges if ie.parent == repeat_ancestor]) == 10
 
     def test_centromere_continued_forward(self):
@@ -1005,7 +1005,9 @@ class TestMicrosatellitesBackward:
         # has its rate, and every lineage ends at a map node, including after simplifying
         # (which keeps the nodes where lineages end, so the map nodes)
         sim, gig = self.simulate_with_centromere(5, centromere_recombination_rate=1, **simplify)
-        (ancestor,) = (u for u in gig.nodes if (u.metadata or {}).get("microsatellite", {}).get("position") == 650)
+        (ancestor,) = (
+            gig.nodes[a.node] for a in annotations.anchored(gig, "microsatellites") if a.info["position"] == 650
+        )
         assert ancestor.flags & giglib.NODE_HAS_RECOMBINATION_RATE
         assert ancestor.metadata["recombination_rate"] == [{"position": [0, 5], "rate": [1]}]
         cut = 0
@@ -1037,7 +1039,9 @@ class TestMicrosatellitesBackward:
         loci = converter.loci.subset(founders.sample_nodes().ids)
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
         gig = sim.run_from_graph(founders, 2, loci=loci, random_seed=1)
-        (ancestor,) = (u for u in gig.nodes if (u.metadata or {}).get("microsatellite", {}).get("position") == 650)
+        (ancestor,) = (
+            gig.nodes[a.node] for a in annotations.anchored(gig, "microsatellites") if a.info["position"] == 650
+        )
         assert ancestor.metadata["recombination_rate"] == [{"position": [0, 5], "rate": [1]}]
 
     def test_map_on_a_node_with_a_parent(self):
@@ -1242,7 +1246,7 @@ class TestMicrosatelliteLoci:
 
     def test_no_loci_recorded(self):
         gig = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]).graph()
-        with pytest.raises(ValueError, match="records no microsatellite loci"):
+        with pytest.raises(ValueError, match="records no features"):
             microsatellite_loci(gig, [1, 2])
 
 
@@ -1742,13 +1746,18 @@ class TestWholeCopies:
         assert whole_copies([(10, 10, 0, -1)], 10) == []  # reversed, so must start at 9
 
 
+def origin_metadata(element_length):
+    """The metadata of a node of origin, recording its element, as the TE simulators do"""
+    return {"transposable_elements": [{"left": 0, "right": element_length, "family": "TE"}]}
+
+
 class TestRepairByRecombination:
     # Three genomes that are each a whole copy of a 10 base element: two parents, mutated
     # in different halves, and a child that takes the left half of one and the right half
     # of the other, so is unmutated throughout
     def gig(self, left_parent_mark=None):
         tables = giglib.Tables()
-        origin = tables.nodes.add_row(time=np.inf)
+        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(10))
         left_parent = tables.nodes.add_row(time=1)
         right_parent = tables.nodes.add_row(time=1)
         child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
@@ -1765,29 +1774,29 @@ class TestRepairByRecombination:
 
     def test_parents_are_broken(self):
         gig, origin, (left_parent, right_parent, _) = self.gig()
-        pieces = element_pieces(gig, origin, 10)
+        pieces = element_pieces(gig)
         assert pieces[left_parent] == [(0, 7, 0, 1), (8, 2, 8, 1)]
         assert pieces[right_parent] == [(0, 2, 0, 1), (3, 7, 3, 1)]
-        assert competent_copies(gig, origin, 10, nodes=[left_parent, right_parent]) == {
+        assert competent_copies(gig, nodes=[left_parent, right_parent]) == {
             left_parent: [],
             right_parent: [],
         }
 
     def test_child_is_competent(self):
         gig, origin, (_, _, child) = self.gig()
-        assert element_pieces(gig, origin, 10)[child] == [(0, 10, 0, 1)]
+        assert element_pieces(gig)[child] == [(0, 10, 0, 1)]
         # (the node of origin's own genome is a whole copy of the element too)
-        assert competent_copies(gig, origin, 10) == {origin: [(0, False)], child: [(0, False)]}
+        assert competent_copies(gig) == {origin: [(0, False)], child: [(0, False)]}
 
     def test_silenced_copy_is_not_repaired(self):
         # The child takes its activity site from the left parent, where it is silenced
         gig, origin, (_, _, child) = self.gig(left_parent_mark=giglib.MUTATION_IS_MARK | TE_MARK)
-        assert element_pieces(gig, origin, 10)[child] == [(1, 9, 1, 1)]
-        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: []}
+        assert element_pieces(gig)[child] == [(1, 9, 1, 1)]
+        assert competent_copies(gig, nodes=[child]) == {child: []}
 
     def test_other_marks_are_ignored(self):
         gig, origin, (_, _, child) = self.gig(left_parent_mark=giglib.MUTATION_IS_MARK)
-        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+        assert competent_copies(gig, nodes=[child]) == {child: [(0, False)]}
 
 
 class TestUnmarkedCopies:
@@ -1796,7 +1805,7 @@ class TestUnmarkedCopies:
     # as (position, derived_state, flags)
     def gig(self, *mutations):
         tables = giglib.Tables()
-        origin = tables.nodes.add_row(time=np.inf)
+        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(10))
         parent = tables.nodes.add_row(time=1)
         child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
         tables.iedges.add_row(parent, origin, child_left=20, child_right=30, parent_left=10, parent_right=0)
@@ -1808,15 +1817,15 @@ class TestUnmarkedCopies:
 
     def test_unmarked(self):
         gig, origin, (parent, child) = self.gig()
-        assert unmarked_copies(gig, origin, 10, nodes=[parent, child]) == {parent: [(20, True)], child: [(20, True)]}
+        assert unmarked_copies(gig, nodes=[parent, child]) == {parent: [(20, True)], child: [(20, True)]}
 
     def test_marked(self):
         gig, origin, (parent, child) = self.gig((29, "", giglib.MUTATION_IS_MARK | TE_MARK))
-        assert unmarked_copies(gig, origin, 10, nodes=[parent, child]) == {parent: [], child: []}
+        assert unmarked_copies(gig, nodes=[parent, child]) == {parent: [], child: []}
 
     def test_mutations_and_other_marks_are_ignored(self):
         gig, origin, (parent, child) = self.gig((29, "A", 0), (25, "", giglib.MUTATION_IS_MARK))
-        assert unmarked_copies(gig, origin, 10, nodes=[child]) == {child: [(20, True)]}
+        assert unmarked_copies(gig, nodes=[child]) == {child: [(20, True)]}
 
 
 class TestRebuildMutations:
@@ -1824,7 +1833,7 @@ class TestRebuildMutations:
     # the given mutations as (node, position, derived_state, flags)
     def gig(self, *mutations):
         tables = giglib.Tables()
-        origin = tables.nodes.add_row(time=np.inf)
+        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(10))
         child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
         tables.iedges.add_row(child, origin, child_left=0, child_right=10, parent_left=0, parent_right=10)
         nodes = {"origin": origin, "child": child}
@@ -1835,16 +1844,16 @@ class TestRebuildMutations:
 
     def test_ancestral_states_dont_break_copies(self):
         gig, origin, child = self.gig(("origin", 3, "A", 0))
-        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+        assert competent_copies(gig, nodes=[child]) == {child: [(0, False)]}
 
     def test_marks_dont_break_copies(self):
         gig, origin, child = self.gig(("child", 3, "", giglib.MUTATION_IS_MARK))
-        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+        assert competent_copies(gig, nodes=[child]) == {child: [(0, False)]}
 
     def test_mutations_break_copies(self):
         gig, origin, child = self.gig(("origin", 3, "A", 0), ("child", 3, "C", 0))
-        assert element_pieces(gig, origin, 10, nodes=[child]) == {child: [(0, 3, 0, 1), (4, 6, 4, 1)]}
-        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: []}
+        assert element_pieces(gig, nodes=[child]) == {child: [(0, 3, 0, 1), (4, 6, 4, 1)]}
+        assert competent_copies(gig, nodes=[child]) == {child: []}
 
 
 class TestTESim:
@@ -1858,7 +1867,7 @@ class TestTESim:
     def test_founders(self):
         sim = self.make_sim()
         gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
-        assert gig.nodes[sim.origin_node].metadata == {"family": "TE"}
+        assert gig.nodes[sim.origin_node].metadata == origin_metadata(30)
         assert np.isinf(gig.nodes[sim.origin_node].time)
         for u in self.current(sim):
             assert sim.copies[u] == [(50, False), (150, False), (250, False)]
@@ -1930,13 +1939,42 @@ class TestTESim:
 
     def test_rebuild_refuses_other_chromosomes(self):
         tables = giglib.Tables()
-        origin = tables.nodes.add_row(time=np.inf)
+        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(30))
         child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
         tables.iedges.add_row(
             child, origin, child_left=20, child_right=50, parent_left=0, parent_right=30, child_chromosome=1
         )
+        gig = tables.graph()
         with pytest.raises(ValueError, match="chromosome 1"):
-            competent_copies(tables.graph(), origin, 30)
+            competent_copies(gig)
+        with pytest.raises(ValueError, match="chromosome 1"):
+            unmarked_copies(gig)
+
+    def test_rebuild_of_other_genomes_on_chromosome_0(self):
+        # One child inherits the element onto chromosome 1, and another onto chromosome 0:
+        # only the first is refused
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(30))
+        child_1 = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        child_0 = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        tables.iedges.add_row(
+            child_1, origin, child_left=0, child_right=30, parent_left=0, parent_right=30, child_chromosome=1
+        )
+        tables.iedges.add_row(child_0, origin, child_left=0, child_right=30, parent_left=0, parent_right=30)
+        tables.sort()
+        gig = tables.graph()
+        assert competent_copies(gig, nodes=[child_0]) == {child_0: [(0, False)]}
+        assert unmarked_copies(gig, nodes=[child_0]) == {child_0: [(0, False)]}
+        with pytest.raises(ValueError, match="chromosome 1"):
+            competent_copies(gig, nodes=[child_1])
+
+    def test_rebuild_refuses_an_element_not_at_the_start(self):
+        tables = giglib.Tables()
+        tables.nodes.add_row(
+            time=np.inf, metadata={"transposable_elements": [{"left": 5, "right": 35, "family": "TE"}]}
+        )
+        with pytest.raises(ValueError, match="start at position 0"):
+            competent_copies(tables.graph())
 
     def test_silencing(self):
         sim = self.make_sim(transposition_rate=0, mutation_rate=0, silencing_rate=1)
@@ -1955,8 +1993,8 @@ class TestTESim:
         sim = self.make_sim(sample_crossovers=sample_crossovers, silencing_rate=silencing_rate)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         current = self.current(sim)
-        assert element_pieces(gig, sim.origin_node, 30, nodes=current) == sim.pieces
-        assert competent_copies(gig, sim.origin_node, 30, nodes=current) == sim.copies
+        assert element_pieces(gig, nodes=current) == sim.pieces
+        assert competent_copies(gig, nodes=current) == sim.copies
 
     @pytest.mark.parametrize("seed", range(5))
     def test_cache_matches_rebuild_after_simplifying(self, seed):
@@ -1966,10 +2004,10 @@ class TestTESim:
         node_map = tables.simplify()
         simplified = tables.graph()
         current = self.current(sim)
-        assert element_pieces(simplified, node_map[sim.origin_node], 30, nodes=node_map[current]) == {
+        assert element_pieces(simplified, nodes=node_map[current]) == {
             node_map[u]: pieces for u, pieces in sim.pieces.items()
         }
-        assert competent_copies(simplified, node_map[sim.origin_node], 30, nodes=node_map[current]) == {
+        assert competent_copies(simplified, nodes=node_map[current]) == {
             node_map[u]: copies for u, copies in sim.copies.items()
         }
 
@@ -1978,7 +2016,7 @@ class TestTESim:
         sim = self.make_sim(silencing_rate=0.05, simplify_interval=3, full_simplify_interval=6)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         gig = sim.run_more(6, 5)
-        assert competent_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
+        assert competent_copies(gig, nodes=self.current(sim)) == sim.copies
 
 
 class TestTEMarkSim:
@@ -1995,7 +2033,7 @@ class TestTEMarkSim:
     def test_founders(self):
         sim = self.make_sim()
         gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
-        assert gig.nodes[sim.origin_node].metadata == {"family": "TE"}
+        assert gig.nodes[sim.origin_node].metadata == origin_metadata(30)
         for u in self.current(sim):
             assert sim.copies[u] == [(50, False), (150, False), (250, False)]
 
@@ -2037,7 +2075,7 @@ class TestTEMarkSim:
     def test_cache_matches_rebuild(self, seed, sample_crossovers, silencing_rate):
         sim = self.make_sim(sample_crossovers=sample_crossovers, silencing_rate=silencing_rate)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
-        assert unmarked_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
+        assert unmarked_copies(gig, nodes=self.current(sim)) == sim.copies
 
     @pytest.mark.parametrize("seed", range(5))
     def test_cache_matches_rebuild_after_simplifying(self, seed):
@@ -2046,7 +2084,7 @@ class TestTEMarkSim:
         tables = gig.tables.copy()
         node_map = tables.simplify()
         current = node_map[self.current(sim)]
-        assert unmarked_copies(tables.graph(), node_map[sim.origin_node], 30, nodes=current) == {
+        assert unmarked_copies(tables.graph(), nodes=current) == {
             node_map[u]: copies for u, copies in sim.copies.items()
         }
 
@@ -2055,4 +2093,4 @@ class TestTEMarkSim:
         sim = self.make_sim(silencing_rate=0.05, simplify_interval=3, full_simplify_interval=6)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         gig = sim.run_more(6, 5)
-        assert unmarked_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
+        assert unmarked_copies(gig, nodes=self.current(sim)) == sim.copies
