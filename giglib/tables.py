@@ -1833,6 +1833,85 @@ class MutationTable(_Validity, BaseExtraTable):
 TableClasses = collections.namedtuple("TableClasses", "nodes iedges individuals mutations")
 
 
+class _Shifts:
+    """
+    The conditions tested by a search of :meth:`Tables.find_homology_block` that found
+    nothing, to work out where else it would find nothing (with ``return_empty_stretch=True``).
+
+    **Invariant:** :meth:`range` gives the largest range of shifts ``j`` (integers, including
+    0) in which every recorded condition is as it was at shift 0. Moving the position of
+    ``u`` and the guess together by any shift in that range, the search makes the same
+    choices, so finds nothing too. That holds only if *every* test that can change what the
+    search does is recorded: so a new branch in the search must record its condition here,
+    or the stretch given can include a position where a block would be found.
+
+    Each position that the search uses is recorded as its ``value`` at shift 0 and a
+    ``coefficient``: 1 or -1 for a position that moves with the start (in the same or the
+    opposite direction), or 0 for one that doesn't, so that it is ``value + coefficient * j``
+    at shift ``j``. Every condition is then linear in ``j``, so the range is found by
+    intersecting the shifts in which each holds as it did, only when it is needed.
+    """
+
+    def __init__(self):
+        self._lineages = []  # (value, coefficient, steps)
+        self._intervals = []  # (value, coefficient, left, right)
+        self._equalities = []  # (value, coefficient, other value, other coefficient)
+
+    def lineage(self, value, coefficient, steps):
+        """A position whose lineage (``steps``) must stay the same"""
+        self._lineages.append((value, coefficient, steps))
+
+    def interval(self, value, coefficient, left, right):
+        """A position that must stay inside ``[left, right)``, or outside it, as it is now"""
+        self._intervals.append((value, coefficient, left, right))
+
+    def equal(self, value, coefficient, others):
+        """
+        A position compared with each of ``others`` (a dict of values to coefficients),
+        which it must stay equal to, or different from, as it is now
+        """
+        for other_value, other_coefficient in others.items():
+            self._equalities.append((value, coefficient, other_value, other_coefficient))
+
+    def range(self, tables):
+        """
+        The range of shifts ``(lo, hi)`` (inclusive, either of which may be infinite) in
+        which every condition is as it is at shift 0
+        """
+        lo, hi = -math.inf, math.inf
+        conditions = list(self._intervals)
+        for value, coefficient, steps in self._lineages:
+            conditions.append((value, coefficient, *tables._lineage_extent(steps)))
+        for value, coefficient, left, right in conditions:
+            if coefficient == 0:
+                continue
+            # The shifts at which value + coefficient * j is in [left, right), as a range of j
+            if coefficient > 0:
+                inside = (left - value, right - 1 - value)
+            else:
+                inside = (value - right + 1, value - left)
+            if left <= value < right:
+                lo, hi = max(lo, inside[0]), min(hi, inside[1])
+            elif inside[1] < 0:  # the shifts inside are all negative: stay above them
+                lo = max(lo, inside[1] + 1)
+            else:  # stay below them
+                hi = min(hi, inside[0] - 1)
+        for value, coefficient, other_value, other_coefficient in self._equalities:
+            difference = coefficient - other_coefficient
+            if difference == 0:
+                continue  # as equal, or as different, at every shift
+            if value == other_value:
+                return 0, 0  # equal only at shift 0
+            if (other_value - value) % difference != 0:
+                continue  # never equal
+            j = (other_value - value) // difference  # the shift at which they are equal
+            if j > 0:
+                hi = min(hi, j - 1)
+            else:
+                lo = max(lo, j + 1)
+        return lo, hi
+
+
 class Tables:
     """
     A group of tables which can describe a Genetic Inheritance Graph (GIG). This
@@ -3528,7 +3607,17 @@ class Tables:
         return steps
 
     def find_homology_block(
-        self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20, cache=None
+        self,
+        u,
+        v,
+        position,
+        *,
+        guess=None,
+        u_chromosome=0,
+        v_chromosome=0,
+        max_steps=20,
+        cache=None,
+        return_empty_stretch=False,
     ):
         """
         Find a block of homology between genomes ``u`` and ``v`` that contains a single
@@ -3570,9 +3659,21 @@ class Tables:
             rows of the tables have changed since it was last used (rows added since are
             fine, and are checked for validity as without the cache). If None (default),
             every lineage is traced in full
-        :return: The block, or None if no homologue is found
-        :rtype: Homology
+        :param bool return_empty_stretch: If True (only with a ``guess``), also return, when no
+            homologue is found, the stretch of ``u`` around ``position`` with no homology to
+            be found from there: the positions from which a search, with the guess moved by
+            the same amount, would make the same choices, so wouldn't find a homologue
+            either (e.g. to skip the rest of an insertion in ``u``, or of a deletion in
+            ``v``, when searching along a gap). It is safe to skip, but needn't include every
+            position nearby from which nothing would be found. This changes what is returned
+            (see below). Default False
+        :return: The block, or None if no homologue is found. With ``return_empty_stretch``,
+            a tuple ``(block, stretch)``: either ``(block, None)``, or ``(None, stretch)``,
+            where ``stretch`` is a :class:`Segment` of ``u``
+        :rtype: Homology or tuple(Homology, Segment)
         """
+        if return_empty_stretch and guess is None:
+            raise ValueError("return_empty_stretch needs a guess")
         if u == v and u_chromosome == v_chromosome:
             raise ValueError("u and v must be different genomes, or different chromosomes of one genome")
         self._require_iedge_flags(
@@ -3615,32 +3716,53 @@ class Tables:
             y_step = next(s for s in y_path if (s.node, s.chromosome) == (h.mrca, h.mrca_segment.chromosome))
             return self._lineages_block(x_steps[(h.mrca, h.mrca_segment.chromosome)], y_step)
 
-        seen = set()
+        # With return_empty_stretch, every condition that the search tests is recorded (see _Shifts), so
+        # that where else it would find nothing can be worked out if it finds nothing
+        shifts = None
+        if return_empty_stretch:
+            shifts = _Shifts()
+            shifts.lineage(position, 1, x_path)
+            shifts.interval(guess, 1, 0, math.inf)  # (a guess must not be negative)
+
+        def nothing():
+            if not return_empty_stretch:
+                return None
+            lo, hi = shifts.range(self)
+            return None, Segment(max(position + lo, 0), position + hi + 1, u_chromosome)
+
+        seen = {}  # each guess tried, and how it moves with ``position`` (see _Shifts)
         # Guesses to try if a guess's lineage doesn't meet that of ``position`` at all
         # (it is in a local tree whose ancestry doesn't reach it): just beyond the ends
         # of its span, where the local tree changes, moving outwards on both sides
         outwards = collections.deque()
-        y = guess
+        y, y_coefficient = guess, 1
         for _ in range(max_steps):
-            seen.add(y)
+            seen[y] = y_coefficient
             y_path = self._lineage(v, y, v_chromosome, cache)
+            if shifts is not None:
+                shifts.lineage(y, y_coefficient, y_path)
             shared = next((step for step in y_path if (step.node, step.chromosome) in x_steps), None)
             if shared is None:
                 if len(x_path) == 1:
                     # The position has no parent, so v can only meet it where v descends
                     # from u, and this guess's lineage doesn't: rather than search the rest
                     # of v (e.g. at each position of an insertion in u), give up
-                    return None
+                    return nothing()
                 if len(y_path) == 1:
                     # The guess has no parent: try the nearest positions of v that do
                     candidates = self._nearest_with_parents(v, y, v_chromosome)
                 else:
                     left, right = y_path[-1].span[:2]
                     candidates = (left - 1, right)
-                outwards.extend(z for z in candidates if z >= 0 and z != math.inf and z not in seen)
+                candidates = [z for z in candidates if z >= 0 and z != math.inf]
+                if shifts is not None:
+                    # (The candidates are the ends of the guess's lineage, so don't move with it)
+                    for z in candidates:
+                        shifts.equal(z, 0, seen)
+                outwards.extend(z for z in candidates if z not in seen)
                 if not outwards:
-                    return None
-                y = outwards.popleft()
+                    return nothing()
+                y, y_coefficient = outwards.popleft(), 0
                 continue
             x_step = x_steps[(shared.node, shared.chromosome)]
             # The position of v that reaches ``position``'s position in the shared node
@@ -3650,11 +3772,30 @@ class Tables:
                 if homologue != y:
                     y_path = self._lineage(v, homologue, v_chromosome, cache)
                     shared = next(s for s in y_path if (s.node, s.chromosome) == (shared.node, shared.chromosome))
-                return self._lineages_block(x_step, shared)
+                block = self._lineages_block(x_step, shared)
+                return (block, None) if return_empty_stretch else block
+            # The homologue moves with ``position``, in the same or the opposite direction
+            h_coefficient = shared.to_node.sign * x_step.to_node.sign
+            if shifts is not None:
+                shifts.interval(homologue, h_coefficient, shared.span.left, shared.span.right)
+                shifts.interval(homologue, h_coefficient, 0, math.inf)
+                shifts.equal(homologue, h_coefficient, seen)
             if homologue < 0 or homologue in seen:
-                return None
-            y = homologue
-        return None
+                return nothing()
+            y, y_coefficient = homologue, h_coefficient
+        return nothing()
+
+    def _lineage_extent(self, steps):
+        """
+        The stretch ``(left, right)`` of the traced genome, around the traced position, whose
+        positions have the same lineage as it (``steps``, as returned by :meth:`lineage`):
+        through the same iedges to the same node, where they have no parent either. That is
+        the span of the last step, within the stretch of its node with no iedge around the
+        position reached
+        """
+        top = steps[-1]
+        ends = top.to_node.inverse().interval(*self._no_parent_around(top.node, top.position, top.chromosome))
+        return max(top.span.left, min(ends)), min(top.span.right, max(ends))
 
     def _nearest_with_parents(self, u, position, chromosome):
         """
@@ -3662,14 +3803,27 @@ class Tables:
         that have a parent: the last position of the iedge before it, and the first of the
         iedge after it (if any)
         """
-        ids = self.iedges.ids_for_child(u, chromosome=chromosome)
-        i = int(np.searchsorted(self.iedges.child_left[ids], position, side="right"))
+        left, right = self._no_parent_around(u, position, chromosome)
         nearest = []
-        if i > 0:
-            nearest.append(int(self.iedges.child_right[ids[i - 1]]) - 1)
-        if i < len(ids):
-            nearest.append(int(self.iedges.child_left[ids[i]]))
+        if left > 0:
+            nearest.append(left - 1)
+        if right != math.inf:
+            nearest.append(right)
         return nearest
+
+    def _no_parent_around(self, u, position, chromosome):
+        """
+        The stretch ``(left, right)`` of ``u`` around ``position`` (which has no parent) with
+        no parent: from the end of the iedge before it (or 0), to the start of the iedge after
+        it (or infinity). Found by bisecting ``u``'s rows on the chromosome, which are adjacent
+        and ordered by left position, as tracing requires
+        """
+        self.iedges._require_validated_for_child(u)
+        start, end = self.iedges._range_for_child(u, chromosome)
+        i = start + int(np.searchsorted(self.iedges.child_left[start:end], position, side="right"))
+        left = int(self.iedges.child_right[i - 1]) if i > start else 0
+        right = int(self.iedges.child_left[i]) if i < end else math.inf
+        return left, right
 
     @staticmethod
     def _lineages_block(x_step, y_step):

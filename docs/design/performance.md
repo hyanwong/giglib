@@ -120,6 +120,7 @@ subtle errors, so:
 | `giglib.tools.recombination` | Crossovers placed by stabbing proposed breaks, searching for the homology near each from a guess, rather than finding all the homology | Stop, Don't scan | {pr}`314` |
 | Forward microsatellite simulator | Each genome's loci as arrays, a child's as two slices of its parents', and only the loci that change visited; the loci handed over from msprime founders or between simulations as arrays too (`Loci`), with the unit lengths once | Differences, Count | {pr}`319`, {pr}`345` |
 | `giglib.tools.recombination` | Each block compared only with the excluded regions that overlap it | Don't scan | {pr}`291` |
+| `giglib.tools.recombination` | While walking a chain, a stretch of `u` with no homology skipped in one stab, using the range of positions over which `Tables.find_homology_block()` would make the same choices | Don't scan | {pr}`430` |
 | `giglib.tools.indels` | Each node's gaps recorded as differences from the ancestral gaps | Differences | {pr}`295` |
 
 ## What remains

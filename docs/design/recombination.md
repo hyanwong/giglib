@@ -162,8 +162,12 @@ ways, from the most global to the most local:
    than `max_gap` (as most are), and skips anything shorter in between, such as a microsatellite
    whose length differs, in one stab. Otherwise, the gap is searched from its start, skipping
    blocks that aren't colinear (e.g. a paralogous repeat unit, where `u` has more units of a
-   microsatellite than `v`). As more than one block can come next, and the first found may lead
-   nowhere when another leads further, this is a depth-first search, following each block at most
+   microsatellite than `v`), and stretches with no homology (e.g. an insertion in `u`, or a
+   deletion in `v`): when a stab finds nothing, `find_homology_block(..., return_empty_stretch=True)` also gives
+   the stretch of `u` in which a search from the same offset would make the same choices, so
+   would find nothing either, and the walk moves past all of it in one stab. As more than one
+   block can come next, and the first found may lead nowhere when another leads further, this is a
+   depth-first search, following each block at most
    once (how far a block reaches doesn't depend on how it was reached); it only backtracks at dead
    ends, so usually costs the same as a single walk. Accept the break once the chain spans
    `min_chain_length` positions of `u`, and reject it if no chain does. The length is measured in
@@ -224,9 +228,11 @@ class RecordStabs:
         self.tables, self.stabs = tables, []
 
     def find_homology_block(self, u, v, position, **kwargs):
-        block = self.tables.find_homology_block(u, v, position, **kwargs)
+        found = self.tables.find_homology_block(u, v, position, **kwargs)
+        # (with return_empty_stretch, the block comes with the stretch where nothing would be found)
+        block = found[0] if kwargs.get("return_empty_stretch") else found
         self.stabs.append((position, kwargs["guess"], block))
-        return block
+        return found
 
 
 class ProposeBreak:
@@ -343,7 +349,12 @@ ended at the first block that wasn't colinear, usually a paralogous repeat unit 
 microsatellite, so long chains were rarely found: 20 kb took 3.4 proposals per crossover, and 100 kb
 took 47, falling back to listing in 31% of crossovers (0.4 s each). A longer chain still rejects
 more breaks where chains are broken by large insertions (e.g. TEs present in only one genome),
-which means more proposals, and more often the fall-back.
+which means more proposals, and more often the fall-back. Each walk that reaches such an insertion
+in `u`, if longer than `max_gap` (or a deletion in `v`), used to stab every position of the gap,
+finding nothing at each: in simulations of transposable elements (`evaluation/te_simulators.py`),
+70% of stabs found nothing by generation 40 ({issue}`429`). Skipping each such stretch in one stab
+({pr}`430`) chose the same breaks, and made placing a crossover about 2.5 times as fast by generation
+60, with no change in genomes from msprime, which have no long insertions.
 
 **Differences from listing every allowed crossover:**
 

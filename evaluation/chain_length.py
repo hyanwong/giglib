@@ -3,10 +3,11 @@ The cost of ``min_chain_length`` when placing crossovers by sampling
 (:func:`giglib.tools.recombination.sample_crossover`, see the "Finding homology quickly"
 design note), in genomes simulated backward with msprime, with microsatellites (as in the
 ``genome_length`` case of performance.py), converted to a GIG: for each chain length, the time,
-stabs and proposals per crossover, the fall-backs to listing every allowed crossover, and how
-the blocks walked along the chain end (where the offset between the genomes shifts, or where
-it continues, i.e. a lineage's iedge ends at a recombination breakpoint). The counts come from
-wrapping the sampler's internal functions, so the times include a little overhead.
+stabs (and those that find no homology) and proposals per crossover, the fall-backs to listing
+every allowed crossover, and how the blocks walked along the chain end (where the offset
+between the genomes shifts, or where it continues, i.e. a lineage's iedge ends at a
+recombination breakpoint). The counts come from wrapping the sampler's internal functions, so
+the times include a little overhead.
 
 Usage: python evaluation/chain_length.py [--size 10000] [--chains 1 10 20 100] [--reps 10]
 (sizes in kb)
@@ -53,9 +54,12 @@ def count_calls(counts):
     next_blocks = recombination._next_blocks
     allowed_crossovers = recombination.allowed_crossovers
 
-    def counted_block_at(*args):
+    def counted_block_at(*args, **kwargs):
+        result = block_at(*args, **kwargs)
         counts["stabs"] += 1
-        return block_at(*args)
+        block = result[0] if kwargs.get("return_empty_stretch") else result
+        counts["empty_stabs"] += block is None
+        return result
 
     def counted_allowed_break(*args):
         counts["proposals"] += 1
@@ -94,7 +98,8 @@ def main():
     for chain_kb in args.chains:
         sim.min_chain_length = chain_kb * 1000
         sim.rng = np.random.default_rng(1)
-        counts.update(dict.fromkeys(("stabs", "proposals", "walked", "walked_length", "same_offset", "fallbacks"), 0))
+        names = ("stabs", "empty_stabs", "proposals", "walked", "walked_length", "same_offset", "fallbacks")
+        counts.update(dict.fromkeys(names, 0))
         start = time.perf_counter()
         for _ in range(args.reps):
             for mum, dad in pairs:
@@ -104,7 +109,8 @@ def main():
         walked = max(counts["walked"], 1)
         print(
             f"min_chain_length {chain_kb:>4} kb: {per_crossover * 1000:7.2f} ms per crossover, "
-            f"{counts['stabs'] / n:7.1f} stabs, {counts['proposals'] / n:6.2f} proposals, "
+            f"{counts['stabs'] / n:7.1f} stabs ({counts['empty_stabs'] / n:.1f} empty), "
+            f"{counts['proposals'] / n:6.2f} proposals, "
             f"{counts['fallbacks']} fall-backs; blocks walked {counts['walked_length'] / walked:5.0f} bp on "
             f"average, {100 * counts['same_offset'] / walked:4.1f}% continuing the same offset"
         )

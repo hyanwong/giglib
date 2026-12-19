@@ -1037,7 +1037,17 @@ class Graph:
         )
 
     def find_homology_block(
-        self, u, v, position, *, guess=None, u_chromosome=0, v_chromosome=0, max_steps=20, cache=None
+        self,
+        u,
+        v,
+        position,
+        *,
+        guess=None,
+        u_chromosome=0,
+        v_chromosome=0,
+        max_steps=20,
+        cache=None,
+        return_empty_stretch=False,
     ):
         """
         Find a block of homology between genomes ``u`` and ``v`` that contains a single
@@ -1045,7 +1055,9 @@ class Graph:
         describes the parameters. Unlike the tables method, ``u`` and ``v`` can be either
         node IDs or :class:`~giglib.graph.Node` objects.
 
-        :rtype: Homology
+        :return: The block, or None if no homologue is found. With ``return_empty_stretch``,
+            a tuple ``(block, stretch)``, as described in :meth:`Tables.find_homology_block`
+        :rtype: Homology or tuple(Homology, Segment)
         """
         return self.tables.find_homology_block(
             as_id(u),
@@ -1056,6 +1068,7 @@ class Graph:
             v_chromosome=v_chromosome,
             max_steps=max_steps,
             cache=cache,
+            return_empty_stretch=return_empty_stretch,
         )
 
 

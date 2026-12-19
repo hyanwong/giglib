@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 import giglib as gigl
-from tests.gigutil import two_samples
+from tests.gigutil import random_tables, two_samples
 
 
 def chain_with_inversion():
@@ -134,6 +134,122 @@ class TestFindHomologyBlock:
     def test_graph(self):
         gig = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)]).graph()
         assert gig.find_homology_block(gig.nodes[1], gig.nodes[2], 3, guess=3) == block(gig.tables, 3)
+
+
+def short_deletions_in_v():
+    # A root of 200 positions: u inherits all of it, and v lacks its 100-104 and 140-159
+    return two_samples([(0, 200, 0, 200)], [(0, 100, 0, 100), (100, 135, 105, 140), (135, 175, 160, 200)])
+
+
+class TestFindHomologyBlockExtent:
+    # With return_empty_stretch, find_homology_block also gives a stretch of u around the position
+    # where, moving the guess with the position, no block would be found either
+
+    def test_insertion_in_u(self):
+        # u has 3 extra positions (with no parent) after its 10th
+        tables = two_samples([(0, 10, 0, 10), (13, 23, 10, 20)], [(0, 20, 0, 20)])
+        assert block(tables, 11, guess=10, return_empty_stretch=True) == (None, gigl.Segment(10, 13, 0))
+
+    def test_deletion_in_v(self):
+        # v lacks the root's 5-15, so u's 5-15 have no homologue
+        tables = two_samples([(0, 20, 0, 20)], [(0, 5, 0, 5), (5, 10, 15, 20)])
+        assert block(tables, 10, guess=0, return_empty_stretch=True) == (None, gigl.Segment(10, 15, 0))
+
+    def test_not_below_a_guess_of_zero(self):
+        tables = two_samples([(0, 10, 0, 10), (13, 23, 10, 20)], [(0, 20, 0, 20)])
+        assert block(tables, 12, guess=0, return_empty_stretch=True) == (None, gigl.Segment(12, 13, 0))
+
+    def test_block_found(self):
+        tables = two_samples([(0, 20, 0, 20)], [(5, 25, 0, 20)])
+        assert block(tables, 3, guess=3, return_empty_stretch=True) == (block(tables, 3), None)
+
+    def test_needs_a_guess(self):
+        tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
+        with pytest.raises(ValueError, match="needs a guess"):
+            block(tables, 3, return_empty_stretch=True)
+
+    @pytest.mark.parametrize(
+        "tables",
+        [
+            two_samples([(0, 10, 0, 10), (13, 23, 10, 20)], [(0, 20, 0, 20)]),
+            two_samples([(0, 20, 0, 20)], [(0, 5, 0, 5), (5, 10, 15, 20)]),
+            short_deletions_in_v(),
+        ],
+    )
+    def test_nothing_found_in_the_stretch(self, tables):
+        # Checked at every position and guess: wherever nothing is found, nothing is found
+        # anywhere in the stretch either, with the guess moved by the same amount
+        u_length = tables.iedges.max_pos_as_child(1)
+        for x in range(u_length):
+            for guess in range(tables.iedges.max_pos_as_child(2)):
+                found, stretch = block(tables, x, guess=guess, return_empty_stretch=True)
+                if found is not None:
+                    assert stretch is None
+                    continue
+                assert stretch.left <= x < stretch.right
+                for other in range(stretch.left, min(stretch.right, u_length)):
+                    assert block(tables, other, guess=guess + other - x) is None
+
+    @pytest.mark.parametrize("seed", [1, 3, 10])  # (seeds with many stretches longer than one position)
+    def test_nothing_found_in_the_stretch_of_random_tables(self, seed):
+        # The same check in small random GIGs, with inversions (positions that move in
+        # opposite directions), duplications (several homologues), deletions and unequal
+        # crossovers, with and without a cache, and for searches that stop early
+        tables = random_tables(seed, recombination=0.3)
+        u, *others = (int(x) for x in np.flatnonzero(tables.nodes.flags & gigl.NODE_IS_SAMPLE))
+        u_length = tables.iedges.max_pos_as_child(u)
+        for v in others[:2]:
+            for max_steps, cache in [(1, None), (3, {}), (20, {})]:
+                for x in range(u_length):
+                    for guess in range(tables.iedges.max_pos_as_child(v)):
+                        found, stretch = tables.find_homology_block(
+                            u, v, x, guess=guess, max_steps=max_steps, cache=cache, return_empty_stretch=True
+                        )
+                        if found is not None:
+                            continue
+                        for other in range(max(stretch.left, x - guess), min(stretch.right, u_length)):
+                            assert (
+                                tables.find_homology_block(u, v, other, guess=guess + other - x, max_steps=max_steps)
+                                is None
+                            )
+
+    def test_other_chromosome(self):
+        # u and v inherit the root's chromosome 1, with an insertion in u: the stretch is
+        # on chromosome 1, and isn't limited by the iedges of chromosome 0
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)
+        for _ in range(2):
+            tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        for child in (1, 2):
+            tables.iedges.add_row(child, 0, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(
+            1, 0, child_left=0, child_right=10, parent_left=0, parent_right=10, child_chromosome=1, parent_chromosome=1
+        )
+        tables.iedges.add_row(
+            1,
+            0,
+            child_left=15,
+            child_right=25,
+            parent_left=10,
+            parent_right=20,
+            child_chromosome=1,
+            parent_chromosome=1,
+        )
+        tables.iedges.add_row(
+            2, 0, child_left=0, child_right=20, parent_left=0, parent_right=20, child_chromosome=1, parent_chromosome=1
+        )
+        tables.sort()
+        tables.validate()
+        found = tables.find_homology_block(
+            1, 2, 12, guess=10, u_chromosome=1, v_chromosome=1, return_empty_stretch=True
+        )
+        assert found == (None, gigl.Segment(10, 15, 1))
+
+    def test_graph(self):
+        gig = short_deletions_in_v().graph()
+        assert gig.find_homology_block(1, 2, 102, guess=102, return_empty_stretch=True) == block(
+            gig.tables, 102, guess=102, return_empty_stretch=True
+        )
 
 
 class TestFindHomologyBlockSimulated:
