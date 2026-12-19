@@ -74,10 +74,21 @@ def element_positions(gig, sim):
     return total / len(current)
 
 
+def founder_starts(genome_length, element_length, num_copies):
+    """
+    The starts of ``num_copies`` copies, one in the middle of each of ``num_copies`` equal
+    stretches of the genome (from 1000 to 19000 for 10 copies of a 300 bp element in 20 kb)
+    """
+    spacing = genome_length // num_copies
+    if element_length > spacing - spacing // 2:
+        raise ValueError(f"{num_copies} copies of {element_length} bp don't fit in {genome_length} bp")
+    return [spacing // 2 + i * spacing for i in range(num_copies)]
+
+
 def run(cls, rebuild, args):
     sim = timed(cls)(
         args.element_length,
-        list(range(1000, args.genome_length, args.genome_length // args.founder_copies))[: args.founder_copies],
+        founder_starts(args.genome_length, args.element_length, args.founder_copies),
         transposition_rate=args.transposition_rate,
         mutation_rate=args.mutation_rate,
         silencing_rate=args.silencing_rate,
@@ -90,8 +101,9 @@ def run(cls, rebuild, args):
     done = 0
     while done < args.gens:
         sim.plan_time, sim.crossover_time, sim.births = 0.0, 0.0, 0
-        gig = sim.run_more(args.diploids, args.chunk)
-        done += args.chunk
+        gens = min(args.chunk, args.gens - done)
+        gig = sim.run_more(args.diploids, gens)
+        done += gens
         current = current_nodes(sim)
         print(
             f"{cls.__name__},{done},{1e3 * sim.plan_time / sim.births:.3f},"

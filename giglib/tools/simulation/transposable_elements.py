@@ -322,7 +322,7 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
         """
         *_, segments = self.crossover_segments(parent_nodes, rng)
         length = self.element_length
-        competent = {parent: _pieces_of_copies(copies, length) for parent, copies in self._cache.items()}
+        competent = {parent: _pieces_of_copies(self._cache[parent], length) for parent in parent_nodes}
         self._transpose(segments, _copies_from_pieces(inherited_pieces(segments, competent), length), rng)
         # The pieces of the parents' competent copies that the child inherits, and the
         # activity sites among them: those not of a whole copy any more are marked
