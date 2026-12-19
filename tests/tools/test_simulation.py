@@ -13,6 +13,14 @@ from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
+from giglib.tools.simulation.transposable_elements import (
+    DTWF_TE_sim,
+    competent_copies,
+    element_pieces,
+    merge_pieces,
+    remove_positions,
+    whole_copies,
+)
 from tests.gigutil import homologous_positions
 
 INVERTED_CHILD_FLAG = 1 << 17
@@ -459,37 +467,57 @@ class TestDTWF_one_break_no_rec_inversions_slow:
 
 
 class TestSegments:
-    # A child genome as [parent, parent_start, length] segments: 0 to 10 of node 5, then
-    # 30 to 40 of node 6
+    # A child genome as [parent, parent_start, length, reversed] segments: 0 to 10 of node
+    # 5, then 30 to 40 of node 6, reversed (so the child's position 10 is 39)
     def segments(self):
-        return [[5, 0, 10], [6, 30, 10]]
+        return [[5, 0, 10, False], [6, 30, 10, True]]
 
     def test_source(self):
         assert crossovers.segment_source(self.segments(), 3) == (5, 3)
-        assert crossovers.segment_source(self.segments(), 12) == (6, 32)
+        assert crossovers.segment_source(self.segments(), 10) == (6, 39)
+        assert crossovers.segment_source(self.segments(), 12) == (6, 37)
         with pytest.raises(ValueError, match="beyond the end"):
             crossovers.segment_source(self.segments(), 20)
 
     def test_split(self):
         segments = self.segments()
         assert crossovers.split_segments(segments, 4) == 1
-        assert segments == [[5, 0, 4], [5, 4, 6], [6, 30, 10]]
+        assert crossovers.split_segments(segments, 13) == 3
+        assert segments == [[5, 0, 4, False], [5, 4, 6, False], [6, 37, 3, True], [6, 30, 7, True]]
         assert crossovers.split_segments(segments, 10) == 2  # already a boundary
-        assert crossovers.split_segments(segments, 20) == 3  # the end
+        assert crossovers.split_segments(segments, 20) == 4  # the end
         with pytest.raises(ValueError, match="beyond the end"):
             crossovers.split_segments(segments, 21)
 
+    def test_split_keeps_sources(self):
+        segments = self.segments()
+        before = [crossovers.segment_source(segments, x) for x in range(20)]
+        for x in (3, 12, 17):
+            crossovers.split_segments(segments, x)
+        assert [crossovers.segment_source(segments, x) for x in range(20)] == before
+
+    def test_copy(self):
+        segments = self.segments()
+        assert crossovers.copy_segments(segments, 8, 12) == [[5, 8, 2, False], [6, 38, 2, True]]
+        reversed_copy = crossovers.copy_segments(segments, 8, 12, reverse=True)
+        assert reversed_copy == [[6, 38, 2, False], [5, 8, 2, True]]
+        sources = [crossovers.segment_source(reversed_copy, x) for x in range(4)]
+        assert sources == [(6, 38), (6, 39), (5, 9), (5, 8)]
+
     def test_merge(self):
-        assert crossovers.merge_segments([[5, 0, 4], [5, 4, 6], [6, 30, 10], [6, 30, 5]]) == [
-            [5, 0, 10],
-            [6, 30, 10],
-            [6, 30, 5],  # (a tandem copy: doesn't continue the segment before it)
+        merged = crossovers.merge_segments(
+            [[5, 0, 4, False], [5, 4, 6, False], [6, 37, 3, True], [6, 30, 7, True], [6, 30, 5, False]]
+        )
+        assert merged == [
+            [5, 0, 10, False],
+            [6, 30, 10, True],
+            [6, 30, 5, False],  # (a different orientation)
         ]
 
     def test_iedges(self):
-        assert crossovers.segment_iedges([[5, 0, 4], [5, 4, 6], [6, 30, 10]]) == [
+        assert crossovers.segment_iedges(self.segments()) == [
             {"parent": 5, "child_left": 0, "child_right": 10, "parent_left": 0, "parent_right": 10},
-            {"parent": 6, "child_left": 10, "child_right": 20, "parent_left": 30, "parent_right": 40},
+            {"parent": 6, "child_left": 10, "child_right": 20, "parent_left": 40, "parent_right": 30},
         ]
 
 
@@ -1580,3 +1608,204 @@ class TestLoci:
         # Only the new generation's loci are kept
         assert len(sim.loci) == 6
         assert set(sim.loci).isdisjoint(before)
+
+
+class TestPieces:
+    # Pieces are (left, length, offset of the leftmost position, sign)
+    def test_merge(self):
+        assert merge_pieces([(14, 6, 4, 1), (10, 4, 0, 1)]) == [(10, 10, 0, 1)]
+        assert merge_pieces([(10, 4, 9, -1), (14, 6, 5, -1)]) == [(10, 10, 9, -1)]
+
+    def test_merge_leaves_others_alone(self):
+        assert merge_pieces([(10, 4, 0, 1), (14, 6, 5, 1)]) == [(10, 4, 0, 1), (14, 6, 5, 1)]  # offsets
+        assert merge_pieces([(10, 4, 0, 1), (15, 6, 4, 1)]) == [(10, 4, 0, 1), (15, 6, 4, 1)]  # a gap
+        assert merge_pieces([(10, 4, 0, 1), (14, 6, 4, -1)]) == [(10, 4, 0, 1), (14, 6, 4, -1)]  # orientations
+
+    def test_remove_positions(self):
+        assert remove_positions([(10, 10, 0, 1)], [13]) == [(10, 3, 0, 1), (14, 6, 4, 1)]
+        assert remove_positions([(10, 10, 9, -1)], [13]) == [(10, 3, 9, -1), (14, 6, 5, -1)]
+        assert remove_positions([(10, 10, 0, 1)], [10, 19]) == [(11, 8, 1, 1)]
+        assert remove_positions([(10, 2, 0, 1)], [10, 11]) == []
+
+    def test_remove_positions_in_several_pieces(self):
+        pieces = [(10, 4, 0, 1), (20, 4, 0, 1)]
+        assert remove_positions(pieces, [5, 11, 15, 22, 30]) == [
+            (10, 1, 0, 1),
+            (12, 2, 2, 1),
+            (20, 2, 0, 1),
+            (23, 1, 3, 1),
+        ]
+
+
+class TestWholeCopies:
+    # Pieces are (left, length, offset of the leftmost position, sign)
+    def test_forward_and_reversed(self):
+        pieces = [(10, 4, 0, 1), (14, 6, 4, 1), (40, 10, 9, -1)]
+        assert whole_copies(pieces, 10) == [(10, False, [0, 1]), (40, True, [2])]
+
+    def test_pieces_in_any_order(self):
+        assert whole_copies([(14, 6, 4, 1), (10, 4, 0, 1)], 10) == [(10, False, [1, 0])]
+
+    def test_not_whole(self):
+        assert whole_copies([(10, 9, 0, 1)], 10) == []  # too short
+        assert whole_copies([(10, 4, 0, 1), (14, 6, 5, 1)], 10) == []  # offsets don't follow on
+        assert whole_copies([(10, 4, 0, 1), (15, 6, 4, 1)], 10) == []  # a gap between
+        assert whole_copies([(10, 4, 0, 1), (14, 6, 5, -1)], 10) == []  # orientations differ
+        assert whole_copies([(10, 10, 0, -1)], 10) == []  # reversed, so must start at 9
+
+
+class TestRepairByRecombination:
+    # Three genomes that are each a whole copy of a 10 base element: two parents, mutated
+    # in different halves, and a child that takes the left half of one and the right half
+    # of the other, so is unmutated throughout
+    def gig(self):
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf)
+        left_parent = tables.nodes.add_row(time=1)
+        right_parent = tables.nodes.add_row(time=1)
+        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        for parent in (left_parent, right_parent):
+            tables.iedges.add_row(parent, origin, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(child, left_parent, child_left=0, child_right=5, parent_left=0, parent_right=5)
+        tables.iedges.add_row(child, right_parent, child_left=5, child_right=10, parent_left=5, parent_right=10)
+        tables.mutations.add_row(left_parent, 7, "A")  # in the half that the child doesn't take
+        tables.mutations.add_row(right_parent, 2, "A")
+        tables.sort()
+        return tables.graph(), origin, (left_parent, right_parent, child)
+
+    def test_parents_are_broken(self):
+        gig, origin, (left_parent, right_parent, _) = self.gig()
+        pieces = element_pieces(gig, origin, 10)
+        assert pieces[left_parent] == [(0, 7, 0, 1), (8, 2, 8, 1)]
+        assert pieces[right_parent] == [(0, 2, 0, 1), (3, 7, 3, 1)]
+        assert competent_copies(gig, origin, 10, nodes=[left_parent, right_parent]) == {
+            left_parent: [],
+            right_parent: [],
+        }
+
+    def test_child_is_competent(self):
+        gig, origin, (_, _, child) = self.gig()
+        assert element_pieces(gig, origin, 10)[child] == [(0, 10, 0, 1)]
+        # (the node of origin's own genome is a whole copy of the element too)
+        assert competent_copies(gig, origin, 10) == {origin: [(0, False)], child: [(0, False)]}
+
+
+class TestRebuildMutations:
+    # A child that inherits the whole of a 10 base element from its node of origin, with
+    # the given mutations as (node, position, derived_state, flags)
+    def gig(self, *mutations):
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf)
+        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        tables.iedges.add_row(child, origin, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        nodes = {"origin": origin, "child": child}
+        for node, position, derived_state, flags in mutations:
+            tables.mutations.add_row(nodes[node], position, derived_state, flags=flags)
+        tables.sort()
+        return tables.graph(), origin, child
+
+    def test_ancestral_states_dont_break_copies(self):
+        gig, origin, child = self.gig(("origin", 3, "A", 0))
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+
+    def test_marks_dont_break_copies(self):
+        gig, origin, child = self.gig(("child", 3, "", giglib.MUTATION_IS_MARK))
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+
+    def test_mutations_break_copies(self):
+        gig, origin, child = self.gig(("origin", 3, "A", 0), ("child", 3, "C", 0))
+        assert element_pieces(gig, origin, 10, nodes=[child]) == {child: [(0, 3, 0, 1), (4, 6, 4, 1)]}
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: []}
+
+
+class TestTESim:
+    def make_sim(self, **kwargs):
+        kwargs = {"transposition_rate": 0.3, "mutation_rate": 0.01, "min_chain_length": 40, "max_gap": 5, **kwargs}
+        return DTWF_TE_sim(30, [50, 150, 250], **kwargs)
+
+    def current(self, sim):
+        return [u for nodes in sim.pop.values() for u in nodes]
+
+    def test_founders(self):
+        sim = self.make_sim()
+        gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
+        assert gig.nodes[sim.origin_node].metadata == {"family": "TE"}
+        assert np.isinf(gig.nodes[sim.origin_node].time)
+        for u in self.current(sim):
+            assert sim.copies[u] == [(50, False), (150, False), (250, False)]
+            assert sim.pieces[u] == [(50, 30, 0, 1), (150, 30, 0, 1), (250, 30, 0, 1)]
+            assert [(ie.parent, ie.child_left) for ie in gig.iedges_for_child(u)] == [
+                (sim.default_homology_root, 0),
+                (sim.origin_node, 50),
+                (sim.default_homology_root, 80),
+                (sim.origin_node, 150),
+                (sim.default_homology_root, 180),
+                (sim.origin_node, 250),
+                (sim.default_homology_root, 280),
+            ]
+
+    def test_bad_copies(self):
+        with pytest.raises(ValueError, match="overlap"):
+            DTWF_TE_sim(30, [50, 60], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
+        with pytest.raises(ValueError, match="at least one copy"):
+            DTWF_TE_sim(30, [], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
+        sim = DTWF_TE_sim(30, [380], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
+        with pytest.raises(ValueError, match="within the sequence"):
+            sim.run(num_diploids=3, seq_lens=[400], gens=1, random_seed=1)
+
+    def test_no_transposition_or_mutation(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=5, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.copies[u] == [(50, False), (150, False), (250, False)]
+
+    def test_transposition_adds_copies(self):
+        sim = self.make_sim(transposition_rate=1, mutation_rate=0)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=2, random_seed=1)
+        for u in self.current(sim):
+            assert len(sim.copies[u]) > 3
+            assert gig.sequence_length(u) > 400
+
+    def test_mutations_break_copies(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        assert len(gig.mutations) > 0
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            # Each mutation of the child takes a position out of the pieces it inherits
+            assert sum(length for _, length, _, _ in sim.pieces[u]) == 90 - len(gig.tables.mutations.ids_for_node(u))
+
+    def test_rebuild_refuses_other_chromosomes(self):
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf)
+        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        tables.iedges.add_row(
+            child, origin, child_left=20, child_right=50, parent_left=0, parent_right=30, child_chromosome=1
+        )
+        with pytest.raises(ValueError, match="chromosome 1"):
+            competent_copies(tables.graph(), origin, 30)
+
+    @pytest.mark.parametrize("seed", range(5))
+    @pytest.mark.parametrize("sample_crossovers", [True, False])
+    def test_cache_matches_rebuild(self, seed, sample_crossovers):
+        sim = self.make_sim(sample_crossovers=sample_crossovers)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        current = self.current(sim)
+        assert element_pieces(gig, sim.origin_node, 30, nodes=current) == sim.pieces
+        assert competent_copies(gig, sim.origin_node, 30, nodes=current) == sim.copies
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_cache_matches_rebuild_after_simplifying(self, seed):
+        sim = self.make_sim()
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        simplified = tables.graph()
+        current = self.current(sim)
+        assert element_pieces(simplified, node_map[sim.origin_node], 30, nodes=node_map[current]) == {
+            node_map[u]: pieces for u, pieces in sim.pieces.items()
+        }
+        assert competent_copies(simplified, node_map[sim.origin_node], 30, nodes=node_map[current]) == {
+            node_map[u]: copies for u, copies in sim.copies.items()
+        }
