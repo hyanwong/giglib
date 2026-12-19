@@ -243,7 +243,9 @@ must still be able to get at the information it needs.
 
 ### A simulator of transposable elements
 
-**Status: Proposed** ({issue}`412`, {pr}`419`)
+**Status: Implemented** ({issue}`412`), as `DTWF_TE_sim` and `DTWF_TE_mark_sim`
+({ref}`sec_tools_simulation_transposable_elements`), with a benchmark of the two in the findings
+of `evaluation/README.md`
 
 A first model of transposable elements, as two forward simulators with different rules for which
 copies can still transpose, which also test keeping simulator state as a cache that can be rebuilt
@@ -375,6 +377,13 @@ other marks.
 | Which copies can jump | worked out from the pieces at each birth | the cache, as it stands |
 | The rebuild traces | the whole element, leaving out mutated positions | the activity sites, stopping at marks |
 | Records in the GIG | the mutations (and marks for silencing) | the mutations, and a mark for each death |
+
+**The two rules give different dynamics, not only different costs.** In the second, a crossover
+between a competent copy and an allelic copy that is dead (mutated elsewhere) kills the child's
+copy, while in the first the child's copy stays competent if it doesn't inherit the mutated part.
+In the benchmark (`evaluation/te_simulators.py`), with the same parameters, competent copies per
+genome rose slowly in the first and fell in the second, so the first is not just a slower version
+of the second, and the choice between them is a modelling choice as well as one of cost.
 
 (sec_design_simulators_te_families)=
 

@@ -17,6 +17,8 @@ structural variants. Each simulator has a page of its own:
   (and optionally a centromere), and crossovers placed using chains of homology.
 - {ref}`sec_tools_simulation_transposable_elements`: forward in time, with copies of a
   transposable element that copy themselves while none of their positions is mutated.
+- {ref}`sec_tools_simulation_transposable_elements_marks`: as above, but a copy that dies stays
+  dead, and each death is recorded in the GIG as a mark.
 - {ref}`sec_tools_simulation_microsatellites_backward`: backward in time, laying
   microsatellites on a genealogy simulated with msprime.
 - {ref}`sec_tools_simulation_indels_backward`: backward in time, laying small insertions and

@@ -14,11 +14,14 @@ from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
 from giglib.tools.simulation.transposable_elements import (
+    TE_MARK,
+    DTWF_TE_mark_sim,
     DTWF_TE_sim,
     competent_copies,
     element_pieces,
     merge_pieces,
     remove_positions,
+    unmarked_copies,
     whole_copies,
 )
 from tests.gigutil import homologous_positions
@@ -1658,7 +1661,7 @@ class TestRepairByRecombination:
     # Three genomes that are each a whole copy of a 10 base element: two parents, mutated
     # in different halves, and a child that takes the left half of one and the right half
     # of the other, so is unmutated throughout
-    def gig(self):
+    def gig(self, left_parent_mark=None):
         tables = giglib.Tables()
         origin = tables.nodes.add_row(time=np.inf)
         left_parent = tables.nodes.add_row(time=1)
@@ -1670,6 +1673,8 @@ class TestRepairByRecombination:
         tables.iedges.add_row(child, right_parent, child_left=5, child_right=10, parent_left=5, parent_right=10)
         tables.mutations.add_row(left_parent, 7, "A")  # in the half that the child doesn't take
         tables.mutations.add_row(right_parent, 2, "A")
+        if left_parent_mark is not None:  # the flags of a mark at the copy's activity site
+            tables.mutations.add_row(left_parent, 0, "", flags=left_parent_mark)
         tables.sort()
         return tables.graph(), origin, (left_parent, right_parent, child)
 
@@ -1688,6 +1693,45 @@ class TestRepairByRecombination:
         assert element_pieces(gig, origin, 10)[child] == [(0, 10, 0, 1)]
         # (the node of origin's own genome is a whole copy of the element too)
         assert competent_copies(gig, origin, 10) == {origin: [(0, False)], child: [(0, False)]}
+
+    def test_silenced_copy_is_not_repaired(self):
+        # The child takes its activity site from the left parent, where it is silenced
+        gig, origin, (_, _, child) = self.gig(left_parent_mark=giglib.MUTATION_IS_MARK | TE_MARK)
+        assert element_pieces(gig, origin, 10)[child] == [(1, 9, 1, 1)]
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: []}
+
+    def test_other_marks_are_ignored(self):
+        gig, origin, (_, _, child) = self.gig(left_parent_mark=giglib.MUTATION_IS_MARK)
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+
+
+class TestUnmarkedCopies:
+    # A genome with a reversed copy of a 10 base element at 20 to 30 (so its activity site
+    # is at 29), and a child that inherits the copy, with the given mutations on the parent
+    # as (position, derived_state, flags)
+    def gig(self, *mutations):
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf)
+        parent = tables.nodes.add_row(time=1)
+        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        tables.iedges.add_row(parent, origin, child_left=20, child_right=30, parent_left=10, parent_right=0)
+        tables.iedges.add_row(child, parent, child_left=20, child_right=30, parent_left=20, parent_right=30)
+        for position, derived_state, flags in mutations:
+            tables.mutations.add_row(parent, position, derived_state, flags=flags)
+        tables.sort()
+        return tables.graph(), origin, (parent, child)
+
+    def test_unmarked(self):
+        gig, origin, (parent, child) = self.gig()
+        assert unmarked_copies(gig, origin, 10, nodes=[parent, child]) == {parent: [(20, True)], child: [(20, True)]}
+
+    def test_marked(self):
+        gig, origin, (parent, child) = self.gig((29, "", giglib.MUTATION_IS_MARK | TE_MARK))
+        assert unmarked_copies(gig, origin, 10, nodes=[parent, child]) == {parent: [], child: []}
+
+    def test_mutations_and_other_marks_are_ignored(self):
+        gig, origin, (parent, child) = self.gig((29, "A", 0), (25, "", giglib.MUTATION_IS_MARK))
+        assert unmarked_copies(gig, origin, 10, nodes=[child]) == {child: [(20, True)]}
 
 
 class TestRebuildMutations:
@@ -1786,10 +1830,21 @@ class TestTESim:
         with pytest.raises(ValueError, match="chromosome 1"):
             competent_copies(tables.graph(), origin, 30)
 
+    def test_silencing(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, silencing_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            # Only the activity sites are left out of the pieces, and they are marked
+            assert sim.pieces[u] == [(51, 29, 1, 1), (151, 29, 1, 1), (251, 29, 1, 1)]
+            marks = [(m.position, m.derived_state, m.flags) for m in gig.mutations_for_node(u)]
+            assert marks == [(x, "", giglib.MUTATION_IS_MARK | TE_MARK) for x in (50, 150, 250)]
+
     @pytest.mark.parametrize("seed", range(5))
     @pytest.mark.parametrize("sample_crossovers", [True, False])
-    def test_cache_matches_rebuild(self, seed, sample_crossovers):
-        sim = self.make_sim(sample_crossovers=sample_crossovers)
+    @pytest.mark.parametrize("silencing_rate", [0, 0.05])
+    def test_cache_matches_rebuild(self, seed, sample_crossovers, silencing_rate):
+        sim = self.make_sim(sample_crossovers=sample_crossovers, silencing_rate=silencing_rate)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         current = self.current(sim)
         assert element_pieces(gig, sim.origin_node, 30, nodes=current) == sim.pieces
@@ -1797,7 +1852,7 @@ class TestTESim:
 
     @pytest.mark.parametrize("seed", range(5))
     def test_cache_matches_rebuild_after_simplifying(self, seed):
-        sim = self.make_sim()
+        sim = self.make_sim(silencing_rate=0.05)
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         tables = gig.tables.copy()
         node_map = tables.simplify()
@@ -1809,3 +1864,87 @@ class TestTESim:
         assert competent_copies(simplified, node_map[sim.origin_node], 30, nodes=node_map[current]) == {
             node_map[u]: copies for u, copies in sim.copies.items()
         }
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_simplifying_as_it_goes(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, simplify_interval=3, full_simplify_interval=6)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        gig = sim.run_more(6, 5)
+        assert competent_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
+
+
+class TestTEMarkSim:
+    def make_sim(self, **kwargs):
+        kwargs = {"transposition_rate": 0.3, "mutation_rate": 0.01, "min_chain_length": 40, "max_gap": 5, **kwargs}
+        return DTWF_TE_mark_sim(30, [50, 150, 250], **kwargs)
+
+    def current(self, sim):
+        return [u for nodes in sim.pop.values() for u in nodes]
+
+    def marks(self, gig, u):
+        return [m.position for m in gig.mutations_for_node(u) if m.is_mark()]
+
+    def test_founders(self):
+        sim = self.make_sim()
+        gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
+        assert gig.nodes[sim.origin_node].metadata == {"family": "TE"}
+        for u in self.current(sim):
+            assert sim.copies[u] == [(50, False), (150, False), (250, False)]
+
+    def test_no_transposition_or_mutation(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=5, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.copies[u] == [(50, False), (150, False), (250, False)]
+
+    def test_transposition_adds_copies(self):
+        sim = self.make_sim(transposition_rate=1, mutation_rate=0)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=2, random_seed=1)
+        for u in self.current(sim):
+            assert len(sim.copies[u]) > 3
+            assert gig.sequence_length(u) > 400
+
+    def test_mutation_marks_the_activity_site(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            assert self.marks(gig, u) == [50, 150, 250]
+            assert sum(not m.is_mark() for m in gig.mutations_for_node(u)) == 3
+            for m in gig.mutations_for_node(u):
+                assert m.is_mark() == bool(m.flags & TE_MARK)
+
+    def test_silencing_marks_the_activity_site(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, silencing_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            assert self.marks(gig, u) == [50, 150, 250]
+            assert len(gig.mutations_for_node(u)) == 3
+
+    @pytest.mark.parametrize("seed", range(5))
+    @pytest.mark.parametrize("sample_crossovers", [True, False])
+    @pytest.mark.parametrize("silencing_rate", [0, 0.05])
+    def test_cache_matches_rebuild(self, seed, sample_crossovers, silencing_rate):
+        sim = self.make_sim(sample_crossovers=sample_crossovers, silencing_rate=silencing_rate)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        assert unmarked_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
+
+    @pytest.mark.parametrize("seed", range(5))
+    def test_cache_matches_rebuild_after_simplifying(self, seed):
+        sim = self.make_sim(silencing_rate=0.05)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        current = node_map[self.current(sim)]
+        assert unmarked_copies(tables.graph(), node_map[sim.origin_node], 30, nodes=current) == {
+            node_map[u]: copies for u, copies in sim.copies.items()
+        }
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_simplifying_as_it_goes(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, simplify_interval=3, full_simplify_interval=6)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        gig = sim.run_more(6, 5)
+        assert unmarked_copies(gig, sim.origin_node, 30, nodes=self.current(sim)) == sim.copies
