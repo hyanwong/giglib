@@ -33,7 +33,8 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
 - **Each meiosis:** one crossover (as for the
   {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`); then each
   competent copy makes a new copy with probability `transposition_rate`, inserted at a random
-  place, in a random orientation; then each unmutated position of the element is hit with
+  place, in a random orientation, and is excised (left out of the child's genome, a deletion)
+  with probability `excision_rate` (default 0); then each unmutated position of the element is hit with
   probability `1 - exp(-mutation_rate)`, and the mutation is recorded in the GIG; then each
   competent copy is silenced with probability `silencing_rate` (default 0, e.g. by the host),
   recorded as a mark (a mutation row that changes no base, with the flag
@@ -41,6 +42,10 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
 - **Silencing can't be repaired:** a copy's identity is its activity site, so a copy made whole
   by recombination takes its activity site, and its fate, from one of the copies it is made
   from. Silencing is permanent, while mutations elsewhere in a copy can be repaired.
+- **Selection:** if a `fitness` function is given, each parent is chosen with probability
+  proportional to its fitness, a function of its number of competent copies (in both genomes):
+  viability selection, as in the classic theory of copy number (see
+  {ref}`sec_design_simulators_tes`). Otherwise all individuals have the same chance.
 
 As any piece of the element might become part of a competent copy later, the simulator keeps
 every unmutated *piece* of the element in the current genomes (`sim.pieces`), and works out the

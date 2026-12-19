@@ -21,6 +21,7 @@ timestamp.
 | `simplify_intervals.py` | The total time of a forward simulation from msprime founders with different schedules of restricted and full simplification (the simulators' `simplify_interval` and `full_simplify_interval`). |
 | `simplify_changes.py` | How much of a fully simplified graph changes when it is simplified again later (to estimate what incremental simplification would save): iedges unchanged, removed or changed, and new, by original node IDs, with how far above the last samples the changes are. |
 | `te_simulators.py` | The two simulators of transposable elements against each other (see the simulators design note), as dead copies accumulate: the time per birth spent on the elements (apart from placing the crossover, which they share), the size of each cache, the competent copies and all the element's material per genome, and the time to rebuild each cache from the GIG. |
+| `te_equilibrium.py` | The equilibrium copy number of transposable elements under excision and selection, against the classic theory: the mean and variance of competent copies per individual, and the prediction from the variance (see the simulators design note). |
 | `extrapolate.py` | Extrapolates the cost per meiosis of a forward simulation to a large population, from the cases `scaling_population` and `scaling_depth` (see below). |
 
 ```
