@@ -1690,6 +1690,34 @@ class TestRepairByRecombination:
         assert competent_copies(gig, origin, 10) == {origin: [(0, False)], child: [(0, False)]}
 
 
+class TestRebuildMutations:
+    # A child that inherits the whole of a 10 base element from its node of origin, with
+    # the given mutations as (node, position, derived_state, flags)
+    def gig(self, *mutations):
+        tables = giglib.Tables()
+        origin = tables.nodes.add_row(time=np.inf)
+        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
+        tables.iedges.add_row(child, origin, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        nodes = {"origin": origin, "child": child}
+        for node, position, derived_state, flags in mutations:
+            tables.mutations.add_row(nodes[node], position, derived_state, flags=flags)
+        tables.sort()
+        return tables.graph(), origin, child
+
+    def test_ancestral_states_dont_break_copies(self):
+        gig, origin, child = self.gig(("origin", 3, "A", 0))
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+
+    def test_marks_dont_break_copies(self):
+        gig, origin, child = self.gig(("child", 3, "", giglib.MUTATION_IS_MARK))
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: [(0, False)]}
+
+    def test_mutations_break_copies(self):
+        gig, origin, child = self.gig(("origin", 3, "A", 0), ("child", 3, "C", 0))
+        assert element_pieces(gig, origin, 10, nodes=[child]) == {child: [(0, 3, 0, 1), (4, 6, 4, 1)]}
+        assert competent_copies(gig, origin, 10, nodes=[child]) == {child: []}
+
+
 class TestTESim:
     def make_sim(self, **kwargs):
         kwargs = {"transposition_rate": 0.3, "mutation_rate": 0.01, "min_chain_length": 40, "max_gap": 5, **kwargs}
@@ -1719,6 +1747,8 @@ class TestTESim:
     def test_bad_copies(self):
         with pytest.raises(ValueError, match="overlap"):
             DTWF_TE_sim(30, [50, 60], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
+        with pytest.raises(ValueError, match="at least one copy"):
+            DTWF_TE_sim(30, [], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
         sim = DTWF_TE_sim(30, [380], transposition_rate=0, mutation_rate=0, min_chain_length=40, max_gap=5)
         with pytest.raises(ValueError, match="within the sequence"):
             sim.run(num_diploids=3, seq_lens=[400], gens=1, random_seed=1)

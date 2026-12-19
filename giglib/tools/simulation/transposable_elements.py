@@ -83,10 +83,13 @@ class DTWF_TE_sim(DTWF_crossover_sim):
             raise ValueError("element_length must be at least 1")
         self.element_length = element_length
         self._founder_copies = sorted(copies)
+        if not self._founder_copies:
+            # (with none, nothing can happen, and simplification removes the node of origin)
+            raise ValueError("The founders need at least one copy")
         for start, next_start in zip(self._founder_copies, self._founder_copies[1:]):
             if start + element_length > next_start:
                 raise ValueError("Copies must not overlap")
-        if self._founder_copies and self._founder_copies[0] < 0:
+        if self._founder_copies[0] < 0:
             raise ValueError("Copies must be within the sequence")
         self.transposition_rate = transposition_rate
         self.mutation_rate = mutation_rate
@@ -116,7 +119,7 @@ class DTWF_TE_sim(DTWF_crossover_sim):
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         self.origin_node = None  # (made when the first founder's iedges are added)
         pop = super().initialise_population(time, size, seq_lens, node_flags)
-        if self._founder_copies and self._founder_copies[-1] + self.element_length > seq_lens[0]:
+        if self._founder_copies[-1] + self.element_length > seq_lens[0]:
             raise ValueError("Copies must be within the sequence")
         founder_pieces = [(start, self.element_length, 0, 1) for start in self._founder_copies]
         self._pieces = {u: founder_pieces for nodes in pop.values() for u in nodes}
@@ -302,9 +305,11 @@ def element_pieces(gig, origin_node, element_length, nodes=None):
     as the cache of :class:`DTWF_TE_sim` holds them (:attr:`~DTWF_TE_sim.pieces`). They are
     found by tracing the element down from ``origin_node``
     (:meth:`giglib.Graph.trace_down`), leaving out each position from the genome where it
-    is mutated. The rule depends only on what happened to each position, which is what
-    simplification keeps (where a position came from, and the mutations on its path), so
-    simplifying first makes no difference to the pieces of the genomes that are left.
+    is mutated (below the node of origin, whose own mutations give the ancestral states of the
+    element; marks, which change no base, are ignored). The rule depends only on what
+    happened to each position, which is what simplification keeps (where a position came
+    from, and the mutations on its path), so simplifying first makes no difference to the
+    pieces of the genomes that are left.
 
     :param giglib.Graph gig: The GIG
     :param int origin_node: The node whose genome is the element
@@ -320,8 +325,11 @@ def element_pieces(gig, origin_node, element_length, nodes=None):
     found = {}
 
     def keep(node, descents):
-        mutations = gig.tables.mutations
-        mutated = sorted(mutations[i].position for i in mutations.ids_for_node(node, chromosome=0))
+        # The node of origin's own mutations give the element's ancestral states, and marks
+        # change no base, so neither breaks a copy
+        mutated = []
+        if node != origin_node:
+            mutated = sorted(m.position for m in gig.mutations_for_node(node, chromosome=0) if not m.is_mark())
         pieces, kept = [], []
         for segment, to_node in descents:
             if segment.chromosome != 0:
