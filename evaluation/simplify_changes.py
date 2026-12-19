@@ -48,7 +48,7 @@ params = {"mutation_rate": 1e-4, "min_chain_length": 20_000, "max_gap": 100, "sa
 conv = DTWF_microsatellite_sim([], **params)
 founders = conv.run_from_tree_sequence(ts, ms, 0, random_seed=1)
 sim = DTWF_microsatellite_sim([], **params)
-sim.run_from_graph(founders, conv.loci, 0, random_seed=1)
+sim.run_from_graph(founders, loci=conv.loci, gens=0, random_seed=1)
 print(f"{n} diploids, 50 Mb, full simplification every {interval} generations; founders: {len(founders.iedges)} iedges")
 
 

@@ -45,7 +45,7 @@ schedules = [tuple(parse_interval(part) for part in arg.split(",")) for arg in s
 for interval, full in schedules:
     sim = DTWF_microsatellite_sim([], simplify_interval=interval, full_simplify_interval=full, **params)
     start = time.perf_counter()
-    gig = sim.run_from_graph(founders, loci, gens, random_seed=1)
+    gig = sim.run_from_graph(founders, loci=loci, gens=gens, random_seed=1)
     elapsed = time.perf_counter() - start
     if interval is None and full is None:  # (no simplification during the run: simplify once at the end)
         start2 = time.perf_counter()

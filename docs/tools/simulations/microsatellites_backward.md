@@ -98,8 +98,9 @@ identical founders (see {ref}`sec_tools_simulation_microsatellites_forward`).
 To run several forward simulations from the same founders, or to continue one later (e.g.
 after simplifying it), the GIG can be continued with
 {meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`,
-given where each founder's microsatellites are (a GIG doesn't record them, but a simulation does:
-see {attr}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.loci`).
+which works out where each founder's microsatellites are from the GIG alone (see
+{func}`~giglib.tools.simulation.microsatellites_forward.microsatellite_loci`), or can be given them
+(from {attr}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.loci`).
 
 The tree sequence can have other indels too (as sites whose alleles have gaps, see
 {ref}`sec_tools_indels`), e.g. small indels added with

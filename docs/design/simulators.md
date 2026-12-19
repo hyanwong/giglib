@@ -43,9 +43,10 @@ materialised annotation, or cache).
 - **A simulator's record of its features is a cache.** Whatever can be worked out from the
   ancestry needn't be saved: when a saved simulation is loaded, it is worked out again, by
   helpers that are tested against the simulator's own record.
-- **Only what can't be worked out is saved**, in metadata under a key of the simulator's own:
-  the annotations on the anchors, the model's parameters, state held only by the simulator, and
-  optionally the state of the random number generator.
+- **Only what can't be worked out is saved:** the annotations on the anchors, in the anchors'
+  own node metadata; the model's parameters and random seed, in a provenance record of each run,
+  which the simulator reads back when resuming ({issue}`435`); and state held only by the
+  simulator, in the metadata of the nodes or individuals it belongs to.
 
 ## Tracking features
 
@@ -227,12 +228,13 @@ Neutral mutations of the sequence can be added afterwards, but if interruptions 
 how the ancestry is generated, they must be modelled during the simulation (as mutations of the
 sequence, or a recorded approximation to their effects).
 
-**`Loci` could be replaced by annotations.** The microsatellites and centromere of the
-{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are simulator
-state (`Loci`), kept alongside the GIG, so continuing a simulation from a GIG with
-{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
-needs a separate `loci` argument. As annotations, they could give copy number, and could be worked
-out again from the GIG alone when resuming ({ref}`below <sec_design_simulators_resuming>`).
+**`Loci` is a cache, which could be replaced by annotations.** The microsatellites and centromere
+of the {ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are
+kept as simulator state (`Loci`), a cache of what the GIG gives: each locus has an *anchor*, an
+interval of a node at time +inf that every copy of it descends from, recorded in the node's
+metadata, so the loci of any genome can be worked out again by tracing down from the anchors
+({func}`~giglib.tools.simulation.microsatellites_forward.microsatellite_loci`, {issue}`410`). As
+annotations, they could also give copy number.
 
 **To place new insertions of transposable elements efficiently,** a simulator could keep an index
 of only the copies that may be active, and reconstruct inactive fragments and family ancestry
@@ -523,9 +525,10 @@ Resuming a simulation is a different requirement from recovering its history:
 
 **A GIG saved by a simulator should be enough to resume it.** There is no need to keep the whole
 history of every value just to resume, and conversely, keeping the current genomes' values doesn't
-make past ones recoverable. The simulators can't resume from a GIG alone yet: e.g.
-`DTWF_microsatellite_sim.run_from_graph()` needs the founders' loci to be given separately, as a
-GIG doesn't record them. This section proposes how they could ({issue}`410`).
+make past ones recoverable. The forward microsatellite simulator can
+({issue}`410`): `DTWF_microsatellite_sim.run_from_graph()` works out the founders' loci from the
+GIG when they aren't given. The simulators of transposable elements can work out their caches
+from the GIG too, but have no way to resume yet. This section sets out how a simulator resumes.
 
 ### What is saved, and what is worked out again
 
@@ -537,10 +540,10 @@ take space in proportion to features × genomes, and could disagree with the gra
 
 **Saved, as they can't be worked out from the graph:**
 
-- **The annotations on the anchors,** e.g. the microsatellites in the coordinates of the grand
-  MRCA. A repeat ancestor made when converting a tree sequence already records which
-  microsatellite it is, in its node metadata.
-- **The model's parameters,** and the current generation.
+- **The annotations on the anchors,** in each anchor's own node metadata, e.g. the
+  microsatellites in the coordinates of the default homology root. A repeat ancestor made when
+  converting a tree sequence already records which microsatellite it is.
+- **The model's parameters, and the random seed,** in a provenance record of each run (below).
 - **State held only by the simulator** (kind D in {ref}`sec_design_annotations`), e.g. values
   attached to individuals that have no history. This is the only record of it, so it must be
   saved, e.g. in the metadata of the current genomes' nodes (which simplification keeps, as they
@@ -554,11 +557,14 @@ take space in proportion to features × genomes, and could disagree with the gra
 - **For resuming exactly,** the state of the random number generator. A NumPy generator's state
   is a dict, so it can be saved as JSON.
 
-Values for the simulation as a whole go in the top-level metadata ({attr}`~giglib.Tables.metadata`,
-as _tskit_'s top-level metadata, {issue}`375`) under a key of the simulator's own, which is kept
-when the tables are copied, simplified and saved, so must be JSON (see
-{ref}`sec_design_file_format`). Recombination rates are already stored on map nodes, so they need
-nothing extra.
+**Where each goes.** Annotations go on the nodes they describe, not in the top-level metadata
+({attr}`~giglib.Tables.metadata`), as simplification renumbers nodes, so node IDs kept there would
+go out of date. The parameters of a run go in a provenance table, as in _tskit_ (proposed in
+{issue}`435`): one record per run, with the parameters and the random seed, which is also a record
+of how the file was made. Provenance holds the only copy of the parameters: when resuming, the
+simulator reads them from its own latest record, unless they are given, so each simulator's record
+needs a version, and a test that a saved GIG resumes with the same parameters. Recombination rates
+are already stored on map nodes, so they need nothing extra.
 
 ### Working out the features again
 
@@ -576,6 +582,20 @@ There are two ways, which give the same result:
 
 So loading would use the first. For transposable elements, the simulators pass down only from the
 family's node of origin, visiting only the nodes that carry its copies ({ref}`above <sec_design_simulators_tes>`).
+
+**A standard approach for every simulator** (proposed, {issue}`436`). The simulators of
+transposable elements and of microsatellites follow the same pattern (anchors at time +inf, a
+cache rebuilt by tracing down from them with {meth}`~giglib.Graph.trace_down`, and tests that the
+rebuild equals the cache after simplification), but each implements it in its own code, and they
+differ in how a rebuild finds its anchors: `microsatellite_loci` reads them from the anchors'
+node metadata, so needs only the GIG, while the TE rebuilds are given the node of origin and the
+element's length, which the GIG also records (the node's metadata names the family, and its genome
+is the element). To resume from the GIG alone, the TE simulators should find their anchors in the
+same way. More generally, the parts that aren't a simulator's own rules should be shared methods
+that any simulator can use: finding anchors, tracing features down to given genomes (with the
+simulator's rule as the `keep` callback), resuming in the DTWF base class (with a hook for each
+simulator's rebuild), laying out founders' iedges to anchors, and a test helper that compares the
+cache with the rebuild. {issue}`436` assesses each.
 
 ## Lessons from SLiM
 
@@ -646,8 +666,8 @@ between calls gives the same results as working it out again.
   repeat ancestors (also roots), or nodes that simplification is told to keep ({issue}`244`).
 - **Duplicated features.** A pass from the oldest nodes finds every copy, but stabbing finds one.
   A record for each genome must say how copies are counted: `Loci` assumes one of each locus.
-- **What to call the simulator's key** in the top-level metadata, and how to version it, so that
-  a file saved by an older simulator is recognised (as SLiM does, under its `"SLiM"` key).
+- **How to version a simulator's provenance record** ({issue}`435`), so that a file saved by an
+  older simulator is recognised, as SLiM does with its file version, under its `"SLiM"` key.
 - **When does rejection sampling stop being competitive,** as the density of features and the rate
   of mutation increase? Is sharing blocks of annotations between genomes worth its extra complexity?
 
@@ -657,8 +677,11 @@ between calls gives the same results as working it out again.
    {ref}`sec_design_annotations`), used by the simulator as it runs in place of `_child_loci()`,
    and one that works out the features of given genomes by passing them down from the oldest
    nodes.
-2. The microsatellite simulator saves the annotations on its anchors and its parameters in the
-   top-level metadata, and `run_from_graph()` works out the founders' loci when they aren't given.
+2. ~~The microsatellite simulator saves the annotations on its anchors, and `run_from_graph()`
+   works out the founders' loci when they aren't given.~~ Done ({issue}`410`). The annotations are
+   in the anchors' own node metadata, not the top-level metadata, as simplification renumbers
+   nodes, so node IDs kept in the top-level metadata would go out of date. Its parameters aren't
+   saved yet: they will go in a provenance record of each run ({issue}`435`).
 3. The tests above.
 4. Replace `Loci` with annotations once they are shown to be as fast and as compact, measured with
    `evaluation/performance.py`.

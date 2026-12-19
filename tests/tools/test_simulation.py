@@ -9,7 +9,7 @@ from giglib.tools import homology, indels, recombination
 from giglib.tools.simulation import crossovers
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
-from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim, Loci
+from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_sim, Loci, microsatellite_loci
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
@@ -24,7 +24,7 @@ from giglib.tools.simulation.transposable_elements import (
     unmarked_copies,
     whole_copies,
 )
-from tests.gigutil import homologous_positions
+from tests.gigutil import homologous_positions, two_samples
 
 INVERTED_CHILD_FLAG = 1 << 17
 
@@ -760,7 +760,7 @@ class TestMicrosatelliteSim:
         sim, gig = self.simulate_with_centromere(gens=1, centromere_recombination_rate=0.5)
         root = gig.nodes[sim.default_homology_root]
         assert root.flags & giglib.NODE_HAS_RECOMBINATION_RATE
-        assert root.metadata == {"recombination_rate": [{"position": [0, 200, 210, 400], "rate": [1, 0.5, 1]}]}
+        assert root.metadata["recombination_rate"] == [{"position": [0, 200, 210, 400], "rate": [1, 0.5, 1]}]
 
     @pytest.mark.parametrize("sample_crossovers", [False, True])
     def test_crossovers_in_the_centromere(self, sample_crossovers):
@@ -938,7 +938,7 @@ class TestMicrosatellitesBackward:
         converter = DTWF_microsatellite_sim([], **params)
         founders = converter.run_from_tree_sequence(ts, dict(self.loci), 0)
         loci = converter.loci.subset(founders.sample_nodes().ids)
-        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
+        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, 5, loci=loci, random_seed=1)
         from_ts = DTWF_microsatellite_sim([], **params).run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
         assert from_graph.tables == from_ts.tables
 
@@ -948,7 +948,7 @@ class TestMicrosatellitesBackward:
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 3, random_seed=1)
         last = [int(u) for u in gig.sample_nodes(time=0).ids]
         more = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        result = more.run_from_graph(gig, sim.loci.subset(last), 2, random_seed=1)
+        result = more.run_from_graph(gig, 2, loci=sim.loci.subset(last), random_seed=1)
         assert len(result.nodes) == len(gig.nodes) + 2 * len(last)
         for u in result.sample_nodes(time=0).ids:
             expected = 1000 - len(self.loci) + sum(unit * n for _, unit, n in more.loci[u])
@@ -1027,7 +1027,7 @@ class TestMicrosatellitesBackward:
         assert loci.centromere == 2
         params = {"mutation_rate": 0.2, "min_chain_length": 100, "max_gap": 40, "centromere_rate": 0.5}
         params["centromere_mean_units"] = 2
-        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, loci, 5, random_seed=1)
+        from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, 5, loci=loci, random_seed=1)
         _, from_ts = self.simulate_with_centromere(5)
         assert from_graph.tables == from_ts.tables
 
@@ -1036,7 +1036,7 @@ class TestMicrosatellitesBackward:
         converter, founders = self.simulate_with_centromere(0, centromere_recombination_rate=1)
         loci = converter.loci.subset(founders.sample_nodes().ids)
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
-        gig = sim.run_from_graph(founders, loci, 2, random_seed=1)
+        gig = sim.run_from_graph(founders, 2, loci=loci, random_seed=1)
         (ancestor,) = (u for u in gig.nodes if (u.metadata or {}).get("microsatellite", {}).get("position") == 650)
         assert ancestor.metadata["recombination_rate"] == [{"position": [0, 5], "rate": [1]}]
 
@@ -1051,7 +1051,7 @@ class TestMicrosatellitesBackward:
         tables.nodes[u] = row._replace(flags=flags, metadata={"recombination_rate": [0.5]})
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
         with pytest.raises(ValueError, match="maps are only supported on roots"):
-            sim.run_from_graph(tables.graph(), loci, 1, random_seed=1)
+            sim.run_from_graph(tables.graph(), 1, loci=loci, random_seed=1)
 
     def test_lineage_end_not_a_map_node(self):
         # A lineage that ends at a node that isn't a map node (e.g. lost by an edit) is an error
@@ -1063,7 +1063,7 @@ class TestMicrosatellitesBackward:
             tables.nodes[u] = row._replace(flags=row.flags & ~giglib.NODE_HAS_RECOMBINATION_RATE)
         sim = DTWF_microsatellite_sim([], mutation_rate=0.2, min_chain_length=100, max_gap=40)
         with pytest.raises(ValueError, match="isn't a map node"):
-            sim.run_from_graph(tables.graph(), loci, 2, random_seed=1)
+            sim.run_from_graph(tables.graph(), 2, loci=loci, random_seed=1)
 
     def test_centromere_converted_twice(self):
         # Continuing a GIG doesn't change the centromere given to the constructor, so the
@@ -1088,7 +1088,7 @@ class TestMicrosatellitesBackward:
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
         loci = {u: sim.loci[u] for u in gig.sample_nodes().ids}
         with pytest.raises(TypeError, match="must be a Loci"):
-            sim.run_from_graph(gig, loci, 1)
+            sim.run_from_graph(gig, 1, loci=loci)
 
     def test_continued_from_a_graph_needs_a_unit_at_each_microsatellite(self):
         # e.g. a founder with missing data at a microsatellite (no units) can't be continued
@@ -1099,7 +1099,7 @@ class TestMicrosatellitesBackward:
         starts, num_units = arrays[0]
         arrays[0] = (starts, np.concatenate(([0], num_units[1:])))
         with pytest.raises(ValueError, match="at least one unit"):
-            sim.run_from_graph(gig, Loci(loci.unit_lengths, arrays), 1)
+            sim.run_from_graph(gig, 1, loci=Loci(loci.unit_lengths, arrays))
 
     def test_continued_from_a_graph_needs_founders_at_time_0(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
@@ -1108,9 +1108,9 @@ class TestMicrosatellitesBackward:
         tables = gig.dump_tables()
         tables.change_times(10)  # the founders are now at time 10
         with pytest.raises(ValueError, match="at time 0"):
-            sim.run_from_graph(tables.graph(), loci, 1)
+            sim.run_from_graph(tables.graph(), 1, loci=loci)
         with pytest.raises(ValueError, match="at least one founder"):
-            sim.run_from_graph(gig, loci.subset([]), 1)
+            sim.run_from_graph(gig, 1, loci=loci.subset([]))
 
     def test_continued_from_a_graph_needs_one_chromosome(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
@@ -1121,7 +1121,7 @@ class TestMicrosatellitesBackward:
         tables.iedges.add_row(founders[0], root, child_right=10, child_chromosome=1, parent_chromosome=1)
         tables.sort()
         with pytest.raises(ValueError, match="single chromosome"):
-            sim.run_from_graph(tables.graph(), sim.loci.subset(founders), 1)
+            sim.run_from_graph(tables.graph(), 1, loci=sim.loci.subset(founders))
 
     def test_continued_forward_needs_pairs(self):
         ts = self.tree_sequence().simplify(samples=[0, 1, 2])
@@ -1159,6 +1159,91 @@ def last_generation_homology(sim, gig):
         {(x, y, times[mrca], z) for x, y, mrca, z in homologous_positions(gig.find_homology(genomes[0], v))}
         for v in genomes[1:]
     ]
+
+
+class TestMicrosatelliteLoci:
+    """
+    The loci of the current genomes, worked out from the GIG alone (microsatellite_loci),
+    equal the simulator's cache of them (sim.loci), so a saved GIG is enough to resume
+    """
+
+    params = (("mutation_rate", 0.2), ("min_chain_length", 100), ("max_gap", 30))
+    centromere_params = (("centromere_rate", 0.5), ("centromere_mean_units", 2), ("centromere_recombination_rate", 0.5))
+
+    def current(self, sim):
+        return [u for nodes in sim.pop.values() for u in nodes]
+
+    def assert_rebuilt(self, sim, gig):
+        current = self.current(sim)
+        rebuilt = microsatellite_loci(gig, current)
+        assert {u: rebuilt[u] for u in current} == {u: sim.loci[u] for u in current}
+        assert rebuilt.centromere == sim.loci.centromere
+
+    @pytest.mark.parametrize("simplify_interval", [None, 3])
+    @pytest.mark.parametrize("seed", [1, 2])
+    def test_identical_founders(self, simplify_interval, seed):
+        loci = [(x, 2 + x % 3, 4) for x in range(20, 700, 60)]
+        sim = DTWF_microsatellite_sim(
+            loci,
+            centromere=(800, 10, 8),
+            **dict(self.params),
+            **dict(self.centromere_params),
+            simplify_interval=simplify_interval,
+            full_simplify_interval=simplify_interval,
+        )
+        gig = sim.run(num_diploids=5, seq_lens=[1000], gens=12, random_seed=seed)
+        self.assert_rebuilt(sim, gig)
+
+    @pytest.mark.parametrize("simplify_interval", [None, 2])
+    def test_tree_sequence_founders(self, simplify_interval):
+        loci = [(200, "AT"), (500, "CAG")]
+        ts = microsatellites_tree_sequence(
+            10,
+            1000,
+            loci,
+            max_units=10,
+            population_size=1e4,
+            recombination_rate=1e-6,
+            mutation_rate=1e-3,
+            random_seed=1,
+        )
+        sim = DTWF_microsatellite_sim(
+            [],
+            centromere=(650, 5, 10),
+            **dict(self.params),
+            centromere_rate=0.5,
+            centromere_mean_units=2,
+            simplify_interval=simplify_interval,
+            full_simplify_interval=simplify_interval,
+        )
+        gig = sim.run_from_tree_sequence(ts, dict(loci), 6, random_seed=1)
+        self.assert_rebuilt(sim, gig)
+
+    def test_resume_without_loci(self):
+        # Resuming from the GIG alone gives the same result as resuming with the cached loci
+        sim = DTWF_microsatellite_sim(
+            [(20, 2, 5), (70, 3, 4)], centromere=(120, 5, 6), **dict(self.params), **dict(self.centromere_params)
+        )
+        gig = sim.run(num_diploids=5, seq_lens=[200], gens=4, random_seed=1)
+        with_loci = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(
+            gig, 3, loci=sim.loci.subset(self.current(sim)), random_seed=2
+        )
+        without_loci = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 3, random_seed=2)
+        assert without_loci.tables == with_loci.tables
+
+    def test_no_loci(self):
+        # A simulation without microsatellites records an empty list of them, so can resume
+        sim = DTWF_microsatellite_sim([], **dict(self.params))
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        rebuilt = microsatellite_loci(gig, self.current(sim))
+        assert all(rebuilt[u] == [] for u in self.current(sim))
+        resumed = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 2, random_seed=1)
+        assert len(resumed.sample_nodes(time=0)) == 6
+
+    def test_no_loci_recorded(self):
+        gig = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]).graph()
+        with pytest.raises(ValueError, match="records no microsatellite loci"):
+            microsatellite_loci(gig, [1, 2])
 
 
 class TestSimplifyingAsItGoes:
