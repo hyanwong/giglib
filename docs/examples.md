@@ -146,7 +146,10 @@ half inverted, and only the first half of the second copy. This *inheritance plo
 ({func}`~giglib.tools.viz.plot_inheritance`) draws each genome as a horizontal bar, and each iedge
 as a band joining an interval of a child (below) to the interval of its parent (above) that it
 inherits; a band that crosses itself is an inversion, and the bands are translucent, so where they
-overlap (from the two copies in `A` to the one region of `R`), they are darker:
+overlap (from the two copies in `A` to the one region of `R`), they are darker. The chevrons show
+the direction of each genome's material relative to `R` (found with
+{func}`~giglib.tools.features.homologous_intervals`), so they point left along `v`'s inverted
+segment:
 
 ```{code-cell}
 :tags: [hide-input]
@@ -156,6 +159,7 @@ from matplotlib.patches import Rectangle
 
 import giglib as gigl
 from giglib.tools import viz
+from giglib.tools.features import homologous_intervals
 
 tables = gigl.Tables()
 R = tables.nodes.add_row(10)
@@ -178,6 +182,8 @@ gig = tables.copy().graph()
 rows = [[R], [A], [v, u]]  # the genomes drawn, in rows from the top
 genome_labels = {R: "R", A: "A", u: "u", v: "v"}
 layout = viz.inheritance_layout(gig, rows)  # where each genome's bar is drawn
+# The direction of each genome's material relative to R, drawn only as chevrons (with no colour)
+directions = {node: {"direction": (*homologous_intervals(gig, node, R, 0, 10), "none")} for node in layout}
 # A colour for each record of homology, the same in every plot (all the homology includes every record)
 record_colours = dict(zip(tables.find_homology(u, v, mode="all"), plt.get_cmap("tab10").colors))
 
@@ -187,7 +193,7 @@ def draw(ax, records=(), title=None):
     Draw the GIG, with the segments of u, v and their MRCA in each homology record coloured:
     in the top half of each genome if the MRCA is A, and in the bottom half if it is R
     """
-    viz.plot_inheritance(gig, rows, labels=genome_labels, ax=ax, legend=False)
+    viz.plot_inheritance(gig, rows, features=directions, labels=genome_labels, ax=ax, legend=False)
     for h in records:
         colour = record_colours[h]
         bottom = 0.15 if h.mrca == A else 0  # the top or bottom half of a genome's bar (0.3 high)
