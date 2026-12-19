@@ -75,11 +75,11 @@ node flags or extra nodes kept:
 ```{code-cell}
 from giglib.tools.simulation.transposable_elements import unmarked_copies
 
-assert unmarked_copies(gig, sim.origin_node, 30, nodes=current) == sim.copies
+assert unmarked_copies(gig, nodes=current) == sim.copies
 
 tables = gig.tables.copy()
 node_map = tables.simplify()
-simplified = unmarked_copies(tables.graph(), node_map[sim.origin_node], 30, nodes=node_map[current])
+simplified = unmarked_copies(tables.graph(), nodes=node_map[current])
 assert simplified == {node_map[u]: copies for u, copies in sim.copies.items()}
 ```
 

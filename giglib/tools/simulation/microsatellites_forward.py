@@ -3,14 +3,12 @@ A forward-time simulator with microsatellites (and optionally a centromere), whi
 crossovers using chains of homology (see :mod:`giglib.tools.homology`).
 """
 
-import bisect
-import collections
 import collections.abc
 
 import numpy as np
 
 import giglib as gigl
-from giglib.tools import indels, recombination
+from giglib.tools import annotations, indels, recombination
 
 from .crossovers import DTWF_crossover_sim, segment_iedges, segment_source, split_segments
 
@@ -273,15 +271,9 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             # metadata gives the position of their microsatellite.)
             tables = gig.dump_tables()
             position = self._founder_loci[-1][0]
-            (ancestor,) = (
-                u
-                for u in np.flatnonzero(np.isinf(tables.nodes.time)).tolist()
-                if isinstance(m := tables.nodes[u].metadata, dict)
-                and m.get("microsatellite", {}).get("position") == position
-            )
-            self._centromere_map(tables, ancestor, 0, self._founder_loci[-1][1])
-            metadata = tables.nodes[ancestor].metadata["microsatellite"]
-            _add_metadata(tables, ancestor, "microsatellite", {**metadata, "centromere": True})
+            (ancestor,) = (a for a in annotations.anchored(gig, "microsatellites") if a.info["position"] == position)
+            self._centromere_map(tables, ancestor.node, 0, self._founder_loci[-1][1])
+            _add_metadata(tables, ancestor.node, "microsatellites", [{**ancestor.info, "centromere": True}])
             recombination.flag_lineage_ends(tables)
             gig = tables.graph()
         loci = Loci._from_offsets(
@@ -571,20 +563,15 @@ def microsatellite_loci(gig, nodes):
     GIG alone, e.g. to resume a simulation of :class:`DTWF_microsatellite_sim` from a saved
     GIG: the same as its :attr:`~DTWF_microsatellite_sim.loci`, which is a cache of this.
 
-    Each locus has an *anchor*: an interval of a node at time +inf that every unit of the
-    locus, in every genome, descends from, recorded in the node's metadata. These are:
-
-    * the default homology root of identical founders, under ``"microsatellites"``: a list
-      of each locus's interval of it (``"left"`` and ``"right"``) and ``"unit_length"``
-      (for the centromere, marked ``"centromere": True``, its first unit, as all its units
-      are copies of that);
-    * a *microsatellite repeat ancestor* (made when converting a tree sequence, see
-      :func:`giglib.tools.indels.from_tree_sequence`), under ``"microsatellite"``: its genome
-      is one unit, of ``"unit_length"`` (marked ``"centromere": True`` for the centromere).
-
-    A genome's copy of a locus is then the positions that descend from its anchor, found by
-    tracing down from each anchor node once (:meth:`giglib.Graph.trace_down`). Anchors are
-    roots, so simplification keeps them.
+    Each locus is recorded as an *anchored feature* under ``"microsatellites"``
+    (:func:`giglib.tools.annotations.anchored`): an interval of a node at time +inf that
+    every unit of the locus, in every genome, descends from, with its ``"unit_length"``
+    (and ``"centromere": True`` for the centromere). The anchor is the default homology root
+    of identical founders (its interval being the locus itself, or the centromere's first
+    unit, as all its units are copies of that), or the locus's own *microsatellite repeat
+    ancestor*, whose genome is one unit, when the founders come from a tree sequence (see
+    :func:`giglib.tools.indels.from_tree_sequence`). A genome's copy of a locus is then the
+    positions that descend from its anchor (:func:`giglib.tools.annotations.descent`).
 
     :param giglib.Graph gig: The GIG
     :param list nodes: The genomes (node IDs)
@@ -594,64 +581,34 @@ def microsatellite_loci(gig, nodes):
         loci in the same order (each a contiguous array of whole units)
     """
     nodes = [int(u) for u in nodes]
-    # For each anchor node, its loci as (left, right, unit_length, is_centromere)
-    anchors = {}
-    recorded = False  # whether any node records loci (perhaps none, e.g. a simulation without any)
-    for u in np.flatnonzero(np.isinf(gig.tables.nodes.time)).tolist():
-        metadata = gig.tables.nodes[u].metadata
-        if not isinstance(metadata, dict):
-            continue
-        recorded = recorded or "microsatellites" in metadata or "microsatellite" in metadata
-        loci = [
-            (m["left"], m["right"], m["unit_length"], m.get("centromere", False))
-            for m in metadata.get("microsatellites", [])
-        ]
-        if "microsatellite" in metadata:
-            m = metadata["microsatellite"]
-            loci.append((0, m["unit_length"], m["unit_length"], m.get("centromere", False)))
-        if loci:
-            anchors[u] = sorted(loci)
-    if not recorded:
-        raise ValueError("The GIG records no microsatellite loci (in the metadata of nodes at time +inf)")
-    # The pieces of each locus in each genome, keyed by (anchor node, index of the locus)
-    pieces = {u: collections.defaultdict(list) for u in nodes}
-    for anchor, loci in anchors.items():
-        lefts = [left for left, _, _, _ in loci]
-        descent = gig.trace_down(anchor, left=lefts[0], right=max(right for _, right, _, _ in loci))
-        for u in nodes:
-            for segment, to_node in descent.get(u, []):
-                # The part of the anchor this segment descends from, and the loci it overlaps
-                left, right = sorted(to_node.inverse().interval(segment.left, segment.right))
-                i = max(bisect.bisect_right(lefts, left) - 1, 0)
-                while i < len(loci) and loci[i][0] < right:
-                    overlap = (max(left, loci[i][0]), min(right, loci[i][1]))
-                    if overlap[0] < overlap[1]:
-                        pieces[u][(anchor, i)].append(sorted(to_node.interval(*overlap)))
-                    i += 1
+    features = annotations.anchored(gig, "microsatellites")
+    descent = annotations.descent(gig, features, nodes=nodes)
+    annotations.require_chromosome_0(descent)
     order, arrays = None, {}
     for u in nodes:
-        found = []  # (start, end, positions, key) of each locus
-        for key, locus_pieces in pieces[u].items():
-            start, end = min(x for x, _ in locus_pieces), max(y for _, y in locus_pieces)
-            found.append((start, end, sum(y - x for x, y in locus_pieces), key))
-        found.sort()
-        keys = [key for _, _, _, key in found]
-        if order is None:
-            order = keys
-        if keys != order:
-            raise ValueError(f"Genome {u} doesn't have the same loci, in the same order, as genome {nodes[0]}")
-        units = [anchors[a][i][2] for a, i in keys]
-        for (start, end, positions, _), unit in zip(found, units):
+        # Each locus the genome has, as (start, number of units, index among the features)
+        found = []
+        for index, pieces in enumerate(descent[u]):
+            if not pieces:
+                continue
+            start = min(piece.segment.left for piece in pieces)
+            end = max(piece.segment.right for piece in pieces)
+            positions = sum(piece.segment.right - piece.segment.left for piece in pieces)
+            unit = features[index].info["unit_length"]
             if positions != end - start or positions % unit:
                 raise ValueError(f"A locus of genome {u} isn't a contiguous array of whole units")
-        arrays[u] = (
-            [start for start, _, _, _ in found],
-            [positions // unit for (_, _, positions, _), unit in zip(found, units)],
-        )
-    order = order or []
-    centromeres = [k for k, (a, i) in enumerate(order) if anchors[a][i][3]]
+            found.append((start, positions // unit, index))
+        found.sort()
+        indexes = [index for _, _, index in found]
+        if order is None:
+            order = indexes
+        if indexes != order:
+            raise ValueError(f"Genome {u} doesn't have the same loci, in the same order, as genome {nodes[0]}")
+        arrays[u] = ([start for start, _, _ in found], [num for _, num, _ in found])
+    order = order if order is not None else []
+    centromeres = [k for k, index in enumerate(order) if features[index].info.get("centromere")]
     return Loci(
-        [anchors[a][i][2] for a, i in order],
+        [features[index].info["unit_length"] for index in order],
         arrays,
         centromere=centromeres[0] if centromeres else None,
     )

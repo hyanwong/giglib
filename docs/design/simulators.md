@@ -583,19 +583,31 @@ There are two ways, which give the same result:
 So loading would use the first. For transposable elements, the simulators pass down only from the
 family's node of origin, visiting only the nodes that carry its copies ({ref}`above <sec_design_simulators_tes>`).
 
-**A standard approach for every simulator** (proposed, {issue}`436`). The simulators of
-transposable elements and of microsatellites follow the same pattern (anchors at time +inf, a
-cache rebuilt by tracing down from them with {meth}`~giglib.Graph.trace_down`, and tests that the
-rebuild equals the cache after simplification), but each implements it in its own code, and they
-differ in how a rebuild finds its anchors: `microsatellite_loci` reads them from the anchors'
-node metadata, so needs only the GIG, while the TE rebuilds are given the node of origin and the
-element's length, which the GIG also records (the node's metadata names the family, and its genome
-is the element). To resume from the GIG alone, the TE simulators should find their anchors in the
-same way. More generally, the parts that aren't a simulator's own rules should be shared methods
-that any simulator can use: finding anchors, tracing features down to given genomes (with the
-simulator's rule as the `keep` callback), resuming in the DTWF base class (with a hook for each
-simulator's rebuild), laying out founders' iedges to anchors, and a test helper that compares the
-cache with the rebuild. {issue}`436` assesses each.
+**A standard approach for every simulator** (partly implemented, {issue}`436`). The simulators
+of transposable elements and of microsatellites follow the same pattern: anchors at time +inf, a
+cache rebuilt by tracing down from them, and tests that the rebuild equals the cache after
+simplification. The shared parts are in {ref}`giglib.tools.annotations <sec_tools_annotations>`:
+
+- **Finding anchors:** each anchor records its features in its node metadata, under a key of the
+  simulator's (`"microsatellites"`, `"transposable_elements"`), as a list of intervals of its
+  genome, each with anything else the simulator needs (e.g. a locus's unit length, or the element's
+  family). {func}`~giglib.tools.annotations.anchored` finds them, so a rebuild needs only the GIG.
+- **Tracing features down** to given genomes, with the simulator's rule as a `keep` callback
+  ({func}`~giglib.tools.annotations.descent`). Each feature is traced on its own, so the positions
+  between features aren't traced, and overlapping features don't mix. Features are followed onto
+  any chromosome (e.g. a transposable element that moved between chromosomes); a simulator whose
+  record only has positions on chromosome 0 refuses pieces elsewhere in the genomes it rebuilds,
+  until it supports several chromosomes ({issue}`421`). What happens on the other chromosomes (all
+  their dynamics, or only a source of insertions) is then the simulator's choice.
+
+Each simulator's rules stay in its own rebuild (which copies of an element are competent, how the
+units of a locus are counted). Still to share: resuming in the DTWF base class (with a hook for each
+simulator's rebuild, and its parameters read from provenance, {issue}`435`), laying out founders'
+iedges to anchors, and a test helper that compares the cache with the rebuild.
+
+Other features could later be anchored in the same way, e.g. a centromere in the TE simulators,
+recorded as the microsatellite simulator records its own (an anchored feature with
+`"centromere": True`).
 
 ## Lessons from SLiM
 

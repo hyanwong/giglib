@@ -67,12 +67,12 @@ simplification keeps, so the rebuild gives the same copies before and after simp
 ```{code-cell}
 from giglib.tools.simulation.transposable_elements import competent_copies, element_pieces
 
-assert element_pieces(gig, sim.origin_node, 30, nodes=current) == sim.pieces
-assert competent_copies(gig, sim.origin_node, 30, nodes=current) == sim.copies
+assert element_pieces(gig, nodes=current) == sim.pieces
+assert competent_copies(gig, nodes=current) == sim.copies
 
 tables = gig.tables.copy()
 node_map = tables.simplify()
-simplified = competent_copies(tables.graph(), node_map[sim.origin_node], 30, nodes=node_map[current])
+simplified = competent_copies(tables.graph(), nodes=node_map[current])
 assert simplified == {node_map[u]: copies for u, copies in sim.copies.items()}
 ```
 

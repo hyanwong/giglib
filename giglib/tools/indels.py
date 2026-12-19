@@ -685,19 +685,26 @@ def _add_microsatellite_repeat_ancestors(tables, microsatellites, original_posit
     return the node of each, by reference coordinate. Each repeat unit with no parent
     inherits from its microsatellite's repeat ancestor (see :func:`_add_unparented_units`),
     so that all the units of a microsatellite are homologous: in the absence of a recorded
-    history, they are taken to be copies of a single unit. Its metadata says which
-    microsatellite it is the ancestor of, e.g. ``{"microsatellite": {"position": 200,
-    "motif": "AT", "unit_length": 2}}``, where ``position`` is that of the microsatellite's
-    site in the original tree sequence (as given to :func:`from_tree_sequence`), and the
-    motif is all ``N`` if only the unit length was given. (Microsatellites can then be found
-    in a genome as the positions descending from a repeat ancestor.)
+    history, they are taken to be copies of a single unit. Its metadata records the unit as
+    an *anchored feature* (see :func:`giglib.tools.annotations.anchored`), e.g.
+    ``{"microsatellites": [{"left": 0, "right": 2, "position": 200, "motif": "AT",
+    "unit_length": 2}]}``, where ``position`` is that of the microsatellite's site in the
+    original tree sequence (as given to :func:`from_tree_sequence`), and the motif is all
+    ``N`` if only the unit length was given. So a microsatellite's units in any genome are
+    the positions descending from its repeat ancestor
+    (:func:`giglib.tools.annotations.descent`).
     """
     repeat_ancestors = {}
     for coordinate in sorted(microsatellites):
         motif = microsatellites[coordinate]
-        metadata = {
-            "microsatellite": {"position": original_position[coordinate], "motif": motif, "unit_length": len(motif)}
+        unit = {
+            "left": 0,
+            "right": len(motif),
+            "position": original_position[coordinate],
+            "motif": motif,
+            "unit_length": len(motif),
         }
+        metadata = {"microsatellites": [unit]}
         repeat_ancestors[coordinate] = tables.nodes.add_row(np.inf, metadata=metadata)
         for j, char in enumerate(motif):
             if char != UNKNOWN:
