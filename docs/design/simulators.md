@@ -43,9 +43,10 @@ materialised annotation, or cache).
 - **A simulator's record of its features is a cache.** Whatever can be worked out from the
   ancestry needn't be saved: when a saved simulation is loaded, it is worked out again, by
   helpers that are tested against the simulator's own record.
-- **Only what can't be worked out is saved**, in metadata under a key of the simulator's own:
-  the annotations on the anchors, the model's parameters, state held only by the simulator, and
-  optionally the state of the random number generator.
+- **Only what can't be worked out is saved:** the annotations on the anchors, in the anchors'
+  own node metadata; the model's parameters and random seed, in a provenance record of each run,
+  which the simulator reads back when resuming ({issue}`435`); and state held only by the
+  simulator, in the metadata of the nodes or individuals it belongs to.
 
 ## Tracking features
 
@@ -445,10 +446,10 @@ take space in proportion to features × genomes, and could disagree with the gra
 
 **Saved, as they can't be worked out from the graph:**
 
-- **The annotations on the anchors,** e.g. the microsatellites in the coordinates of the grand
-  MRCA. A repeat ancestor made when converting a tree sequence already records which
-  microsatellite it is, in its node metadata.
-- **The model's parameters,** and the current generation.
+- **The annotations on the anchors,** in each anchor's own node metadata, e.g. the
+  microsatellites in the coordinates of the default homology root. A repeat ancestor made when
+  converting a tree sequence already records which microsatellite it is.
+- **The model's parameters, and the random seed,** in a provenance record of each run (below).
 - **State held only by the simulator** (kind D in {ref}`sec_design_annotations`), e.g. values
   attached to individuals that have no history. This is the only record of it, so it must be
   saved, e.g. in the metadata of the current genomes' nodes (which simplification keeps, as they
@@ -462,11 +463,14 @@ take space in proportion to features × genomes, and could disagree with the gra
 - **For resuming exactly,** the state of the random number generator. A NumPy generator's state
   is a dict, so it can be saved as JSON.
 
-Values for the simulation as a whole go in the top-level metadata ({attr}`~giglib.Tables.metadata`,
-as _tskit_'s top-level metadata, {issue}`375`) under a key of the simulator's own, which is kept
-when the tables are copied, simplified and saved, so must be JSON (see
-{ref}`sec_design_file_format`). Recombination rates are already stored on map nodes, so they need
-nothing extra.
+**Where each goes.** Annotations go on the nodes they describe, not in the top-level metadata
+({attr}`~giglib.Tables.metadata`), as simplification renumbers nodes, so node IDs kept there would
+go out of date. The parameters of a run go in a provenance table, as in _tskit_ (proposed in
+{issue}`435`): one record per run, with the parameters and the random seed, which is also a record
+of how the file was made. Provenance holds the only copy of the parameters: when resuming, the
+simulator reads them from its own latest record, unless they are given, so each simulator's record
+needs a version, and a test that a saved GIG resumes with the same parameters. Recombination rates
+are already stored on map nodes, so they need nothing extra.
 
 ### Working out the features again
 
@@ -554,8 +558,8 @@ between calls gives the same results as working it out again.
   repeat ancestors (also roots), or nodes that simplification is told to keep ({issue}`244`).
 - **Duplicated features.** A pass from the oldest nodes finds every copy, but stabbing finds one.
   A record for each genome must say how copies are counted: `Loci` assumes one of each locus.
-- **What to call the simulator's key** in the top-level metadata, and how to version it, so that
-  a file saved by an older simulator is recognised (as SLiM does, under its `"SLiM"` key).
+- **How to version a simulator's provenance record** ({issue}`435`), so that a file saved by an
+  older simulator is recognised, as SLiM does with its file version, under its `"SLiM"` key.
 - **When does rejection sampling stop being competitive,** as the density of features and the rate
   of mutation increase? Is sharing blocks of annotations between genomes worth its extra complexity?
 
@@ -569,7 +573,7 @@ between calls gives the same results as working it out again.
    works out the founders' loci when they aren't given.~~ Done ({issue}`410`). The annotations are
    in the anchors' own node metadata, not the top-level metadata, as simplification renumbers
    nodes, so node IDs kept in the top-level metadata would go out of date. Its parameters aren't
-   saved yet.
+   saved yet: they will go in a provenance record of each run ({issue}`435`).
 3. The tests above.
 4. Replace `Loci` with annotations once they are shown to be as fast and as compact, measured with
    `evaluation/performance.py`.
