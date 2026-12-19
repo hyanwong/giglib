@@ -33,6 +33,8 @@ def with_active(cls, num_active):
     class WithActive(cls):
         def _founder_cache(self):
             copies = super()._founder_cache()
+            if num_active == 0:
+                return []
             step = max(len(copies) // num_active, 1)
             return copies[::step][:num_active]
 
