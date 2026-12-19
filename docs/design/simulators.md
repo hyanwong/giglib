@@ -227,12 +227,13 @@ Neutral mutations of the sequence can be added afterwards, but if interruptions 
 how the ancestry is generated, they must be modelled during the simulation (as mutations of the
 sequence, or a recorded approximation to their effects).
 
-**`Loci` could be replaced by annotations.** The microsatellites and centromere of the
-{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are simulator
-state (`Loci`), kept alongside the GIG, so continuing a simulation from a GIG with
-{meth}`~giglib.tools.simulation.microsatellites_forward.DTWF_microsatellite_sim.run_from_graph`
-needs a separate `loci` argument. As annotations, they could give copy number, and could be worked
-out again from the GIG alone when resuming ({ref}`below <sec_design_simulators_resuming>`).
+**`Loci` is a cache, which could be replaced by annotations.** The microsatellites and centromere
+of the {ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>` are
+kept as simulator state (`Loci`), a cache of what the GIG gives: each locus has an *anchor*, an
+interval of a node at time +inf that every copy of it descends from, recorded in the node's
+metadata, so the loci of any genome can be worked out again by tracing down from the anchors
+({func}`~giglib.tools.simulation.microsatellites_forward.microsatellite_loci`, {issue}`410`). As
+annotations, they could also give copy number.
 
 **To place new insertions of transposable elements efficiently,** a simulator could keep an index
 of only the copies that may be active, and reconstruct inactive fragments and family ancestry
@@ -429,9 +430,10 @@ Resuming a simulation is a different requirement from recovering its history:
 
 **A GIG saved by a simulator should be enough to resume it.** There is no need to keep the whole
 history of every value just to resume, and conversely, keeping the current genomes' values doesn't
-make past ones recoverable. The simulators can't resume from a GIG alone yet: e.g.
-`DTWF_microsatellite_sim.run_from_graph()` needs the founders' loci to be given separately, as a
-GIG doesn't record them. This section proposes how they could ({issue}`410`).
+make past ones recoverable. The forward microsatellite simulator can
+({issue}`410`): `DTWF_microsatellite_sim.run_from_graph()` works out the founders' loci from the
+GIG when they aren't given. The simulators of transposable elements can work out their caches
+from the GIG too, but have no way to resume yet. This section sets out how a simulator resumes.
 
 ### What is saved, and what is worked out again
 
@@ -563,8 +565,11 @@ between calls gives the same results as working it out again.
    {ref}`sec_design_annotations`), used by the simulator as it runs in place of `_child_loci()`,
    and one that works out the features of given genomes by passing them down from the oldest
    nodes.
-2. The microsatellite simulator saves the annotations on its anchors and its parameters in the
-   top-level metadata, and `run_from_graph()` works out the founders' loci when they aren't given.
+2. ~~The microsatellite simulator saves the annotations on its anchors, and `run_from_graph()`
+   works out the founders' loci when they aren't given.~~ Done ({issue}`410`). The annotations are
+   in the anchors' own node metadata, not the top-level metadata, as simplification renumbers
+   nodes, so node IDs kept in the top-level metadata would go out of date. Its parameters aren't
+   saved yet.
 3. The tests above.
 4. Replace `Loci` with annotations once they are shown to be as fast and as compact, measured with
    `evaluation/performance.py`.

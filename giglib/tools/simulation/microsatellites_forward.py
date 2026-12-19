@@ -3,6 +3,8 @@ A forward-time simulator with microsatellites (and optionally a centromere), whi
 crossovers using chains of homology (see :mod:`giglib.tools.homology`).
 """
 
+import bisect
+import collections
 import collections.abc
 
 import numpy as np
@@ -157,6 +159,17 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         nums = np.array([num for _, _, num in in_order], dtype=np.int32)
         self._loci = {u: (offsets, nums) for nodes in pop.values() for u in nodes}
         self._loci_snapshot = None
+        # The loci in the coordinates of the default homology root, the anchor that every
+        # copy of them descends from, so they can be found again from the GIG alone (see
+        # microsatellite_loci). Every unit of the centromere descends from its first unit
+        anchored = [
+            {"left": start, "right": start + unit * num, "unit_length": unit}
+            for start, unit, num in self._founder_loci[: len(self._founder_loci) - self.has_centromere]
+        ]
+        if self.has_centromere:
+            start, unit, _ = self._founder_loci[-1]
+            anchored.append({"left": start, "right": start + unit, "unit_length": unit, "centromere": True})
+        _add_metadata(self.tables, self.default_homology_root, "microsatellites", anchored)
         if self.has_centromere:
             # Every genome is a copy of the default homology root, so the centromere's units all trace
             # to its unit at the centromere's position, the only lineage end
@@ -267,6 +280,8 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
                 and m.get("microsatellite", {}).get("position") == position
             )
             self._centromere_map(tables, ancestor, 0, self._founder_loci[-1][1])
+            metadata = tables.nodes[ancestor].metadata["microsatellite"]
+            _add_metadata(tables, ancestor, "microsatellite", {**metadata, "centromere": True})
             recombination.flag_lineage_ends(tables)
             gig = tables.graph()
         loci = Loci._from_offsets(
@@ -275,7 +290,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             {u: (offsets[i], num_units[i]) for i, u in enumerate(samples)},
             centromere=centromere,
         )
-        return self.run_from_graph(gig, loci, gens, num_diploids=num_diploids, random_seed=random_seed)
+        return self.run_from_graph(gig, gens, loci=loci, num_diploids=num_diploids, random_seed=random_seed)
 
     def _with_centromere(self, ts, microsatellites):
         """
@@ -299,18 +314,21 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         centromere = sum(1 for p in microsatellites if p in with_sites and p < position)
         return ts, microsatellites, centromere
 
-    def run_from_graph(self, gig, loci, gens, *, num_diploids=None, random_seed=None):
+    def run_from_graph(self, gig, gens, *, loci=None, num_diploids=None, random_seed=None):
         """
         Continue a population given as a GIG forward in time, for ``gens`` generations, for
         example the output of an earlier simulation, or a tree sequence converted once and
-        continued several times. The founders are the nodes in ``loci``, which must be in
-        pairs that are the two genomes of an individual (a diploid), at time 0, each with a
-        single chromosome (0), and their ancestry (and
-        mutations) are kept, so homology between them is found through it. A GIG doesn't
-        record where the microsatellites are, so they are given in ``loci`` (e.g.
-        ``sim.loci.subset(founders)``, from :attr:`loci` of an earlier simulation),
-        including which is the centromere, if any. The microsatellite loci and centromere
-        given to the constructor are ignored (though ``centromere_rate`` and
+        continued several times. The founders must be in pairs that are the two genomes of
+        an individual (a diploid), at time 0, each with a single chromosome (0), and their
+        ancestry (and mutations) are kept, so homology between them is found through it.
+
+        By default, the founders are the sample nodes at time 0 (e.g. the last generation of
+        an earlier simulation), and their microsatellites (and centromere, if any) are worked
+        out from the GIG alone, with :func:`microsatellite_loci`, so a GIG saved by this
+        simulator is enough to resume it. Alternatively, the founders and their loci can be
+        given in ``loci`` (e.g. ``sim.loci.subset(founders)``, from :attr:`loci` of an
+        earlier simulation), which is quicker, as nothing is traced. The microsatellite loci
+        and centromere given to the constructor are ignored (though ``centromere_rate`` and
         ``centromere_mean_units`` are used).
 
         Recombination rates are those of the GIG's map nodes (see
@@ -320,14 +338,20 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         crossover raises an error; if it has none, the rates are uniform.
 
         :param giglib.Graph gig: The population to start from
-        :param Loci loci: The microsatellites of each founder, in its coordinates
         :param int gens: The number of generations to simulate
+        :param Loci loci: The founders, and the microsatellites of each, in its coordinates
+            (default: None, for the sample nodes at time 0, with their loci worked out from
+            the GIG)
         :param int num_diploids: The number of diploids in each generation (default: the
             number of founders)
         :param int random_seed: The random seed
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
+        if loci is None:
+            nodes = gig.tables.nodes
+            founders = np.flatnonzero((nodes.time == 0) & (nodes.flags & gigl.NODE_IS_SAMPLE > 0))
+            loci = microsatellite_loci(gig, founders.tolist())
         if not isinstance(loci, Loci):
             raise TypeError("loci must be a Loci, e.g. sim.loci.subset(founders) from an earlier simulation")
         founders = sorted(loci)
@@ -532,6 +556,103 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         end = split_segments(segments, start + (j + k) * unit)
         del segments[i:end]
         return -k
+
+
+def _add_metadata(tables, node, key, value):
+    """Set ``key`` of the metadata of ``node`` (a dict, made if there is none) to ``value``"""
+    row = tables.nodes[node]
+    metadata = row.metadata if isinstance(row.metadata, dict) else {}
+    tables.nodes[node] = row._replace(metadata={**metadata, key: value})
+
+
+def microsatellite_loci(gig, nodes):
+    """
+    The microsatellites (and centromere, if any) of the given genomes, worked out from the
+    GIG alone, e.g. to resume a simulation of :class:`DTWF_microsatellite_sim` from a saved
+    GIG: the same as its :attr:`~DTWF_microsatellite_sim.loci`, which is a cache of this.
+
+    Each locus has an *anchor*: an interval of a node at time +inf that every unit of the
+    locus, in every genome, descends from, recorded in the node's metadata. These are:
+
+    * the default homology root of identical founders, under ``"microsatellites"``: a list
+      of each locus's interval of it (``"left"`` and ``"right"``) and ``"unit_length"``
+      (for the centromere, marked ``"centromere": True``, its first unit, as all its units
+      are copies of that);
+    * a *microsatellite repeat ancestor* (made when converting a tree sequence, see
+      :func:`giglib.tools.indels.from_tree_sequence`), under ``"microsatellite"``: its genome
+      is one unit, of ``"unit_length"`` (marked ``"centromere": True`` for the centromere).
+
+    A genome's copy of a locus is then the positions that descend from its anchor, found by
+    tracing down from each anchor node once (:meth:`giglib.Graph.trace_down`). Anchors are
+    roots, so simplification keeps them.
+
+    :param giglib.Graph gig: The GIG
+    :param list nodes: The genomes (node IDs)
+    :return: Their loci
+    :rtype: Loci
+    :raises ValueError: If the GIG records no loci, or the genomes don't all have the same
+        loci in the same order (each a contiguous array of whole units)
+    """
+    nodes = [int(u) for u in nodes]
+    # For each anchor node, its loci as (left, right, unit_length, is_centromere)
+    anchors = {}
+    for u in np.flatnonzero(np.isinf(gig.tables.nodes.time)).tolist():
+        metadata = gig.tables.nodes[u].metadata
+        if not isinstance(metadata, dict):
+            continue
+        loci = [
+            (m["left"], m["right"], m["unit_length"], m.get("centromere", False))
+            for m in metadata.get("microsatellites", [])
+        ]
+        if "microsatellite" in metadata:
+            m = metadata["microsatellite"]
+            loci.append((0, m["unit_length"], m["unit_length"], m.get("centromere", False)))
+        if loci:
+            anchors[u] = sorted(loci)
+    if not anchors:
+        raise ValueError("The GIG records no microsatellite loci (in the metadata of nodes at time +inf)")
+    # The pieces of each locus in each genome, keyed by (anchor node, index of the locus)
+    pieces = {u: collections.defaultdict(list) for u in nodes}
+    for anchor, loci in anchors.items():
+        lefts = [left for left, _, _, _ in loci]
+        descent = gig.trace_down(anchor, left=lefts[0], right=max(right for _, right, _, _ in loci))
+        for u in nodes:
+            for segment, to_node in descent.get(u, []):
+                # The part of the anchor this segment descends from, and the loci it overlaps
+                left, right = sorted(to_node.inverse().interval(segment.left, segment.right))
+                i = max(bisect.bisect_right(lefts, left) - 1, 0)
+                while i < len(loci) and loci[i][0] < right:
+                    overlap = (max(left, loci[i][0]), min(right, loci[i][1]))
+                    if overlap[0] < overlap[1]:
+                        pieces[u][(anchor, i)].append(sorted(to_node.interval(*overlap)))
+                    i += 1
+    order, arrays = None, {}
+    for u in nodes:
+        found = []  # (start, end, positions, key) of each locus
+        for key, locus_pieces in pieces[u].items():
+            start, end = min(x for x, _ in locus_pieces), max(y for _, y in locus_pieces)
+            found.append((start, end, sum(y - x for x, y in locus_pieces), key))
+        found.sort()
+        keys = [key for _, _, _, key in found]
+        if order is None:
+            order = keys
+        if keys != order:
+            raise ValueError(f"Genome {u} doesn't have the same loci, in the same order, as genome {nodes[0]}")
+        units = [anchors[a][i][2] for a, i in keys]
+        for (start, end, positions, _), unit in zip(found, units):
+            if positions != end - start or positions % unit:
+                raise ValueError(f"A locus of genome {u} isn't a contiguous array of whole units")
+        arrays[u] = (
+            [start for start, _, _, _ in found],
+            [positions // unit for (_, _, positions, _), unit in zip(found, units)],
+        )
+    order = order or []
+    centromeres = [k for k, (a, i) in enumerate(order) if anchors[a][i][3]]
+    return Loci(
+        [anchors[a][i][2] for a, i in order],
+        arrays,
+        centromere=centromeres[0] if centromeres else None,
+    )
 
 
 def _geometric_at_most(rng, mean, limit):

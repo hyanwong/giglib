@@ -229,7 +229,7 @@ def case_genome_length(size):
     founders = converter.run_from_tree_sequence(ts, microsatellites, 0, random_seed=1)
     loci = converter.loci
     start = time.perf_counter()
-    converter.run_from_graph(founders, loci, 0, random_seed=1)
+    converter.run_from_graph(founders, loci=loci, gens=0, random_seed=1)
     fixed = time.perf_counter() - start
     for sample_crossovers in (True, False):
         sim = DTWF_microsatellite_sim(
@@ -238,7 +238,7 @@ def case_genome_length(size):
         # Sampling is fast, so needs more generations for them to outweigh the fixed costs
         gens = 10 if sample_crossovers else generations
         start = time.perf_counter()
-        result = sim.run_from_graph(founders, loci, gens, random_seed=1)
+        result = sim.run_from_graph(founders, loci=loci, gens=gens, random_seed=1)
         if gens == generations:
             gig = result
         yield {
@@ -342,7 +342,7 @@ def case_population_size(size):
     }
 
     sim = DTWF_microsatellite_sim([], **params)
-    sim.run_from_graph(founders, converter.loci, 0, random_seed=1)
+    sim.run_from_graph(founders, loci=converter.loci, gens=0, random_seed=1)
     restricted = hasattr(sim, "simplify") and "horizon" in inspect.signature(sim.tables.simplify).parameters
 
     def simplify(horizon):
