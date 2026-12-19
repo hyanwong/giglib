@@ -401,11 +401,105 @@ of the second, and the choice between them is a modelling choice as well as one 
   which so far are only roots), but one with a parent isn't: it needs the option to keep nodes by
   their flags, proposed in {issue}`244`, with nodes of origin flagged.
 
-Placing crossovers, and building a child's segments, are shared with the
-{ref}`forward microsatellite simulator <sec_tools_simulation_microsatellites_forward>`, so would move
-into a common base. Left for later: silencing that can be reversed (activity, as distinct from
-competence), several families, non-allelic homologous recombination between copies, preferences for insertion
-sites, and selection.
+(sec_design_simulators_te_selection)=
+
+#### Excision and selection: containing copy number
+
+**Status: Proposed** ({issue}`412`, step 5)
+
+Without excision or selection, copy number only grows: in the benchmarks, competent copies per
+genome rose from 200 to 256 in 30 generations. There is a body of theory on what contains it, from
+B. and D. Charlesworth, C. Langley and colleagues (Charlesworth & Charlesworth 1983, *Genetical
+Research* 42: 1–27; Charlesworth & Langley 1986, *Genetics* 112: 359–383; Langley et al. 1988,
+*Genetical Research* 52: 223–235; reviewed by Charlesworth & Langley 1989, *Annual Review of
+Genetics* 23: 251–287). The simulators should follow its terms and parameters, so that they are
+familiar to people in the field, and so that their results can be checked against its predictions
+(see the discussion in {issue}`412`; the notation below is to be checked against the papers).
+
+| The theory | Meaning | In the simulators |
+|---|---|---|
+| $u$ | transposition rate, per element per generation | `transposition_rate` |
+| $v$ | excision rate, per element per generation | `excision_rate` (proposed) |
+| $n$, $\bar n$ | insertions (copies, dead or alive) per (diploid) individual, and its mean: the burden that selection acts on | all copies, from the first simulator's pieces, or a record of every copy (later) |
+| $n_c$ | competent copies per individual: those that can transpose or be excised | counted from the cache |
+| $w_n$ | fitness of an individual with $n$ insertions | `fitness` (proposed) |
+| $u_n$ | a transposition rate that depends on $n$ (self-regulation) | `transposition_rate` as a function of $n$ (later) |
+
+**Two counts, which the classic models don't need to tell apart,** as every element in them is
+active ($n_c = n$). Here copies die (by mutation or silencing), so transposition and excision
+depend on the competent copies $n_c$, while the burden of insertions (genes disrupted, ectopic
+pairing) comes from all of them, $n$. Keeping the two apart matters more as the model grows (e.g.
+dead copies that still pair ectopically).
+
+**The transposition rate is already $u$.** Each competent copy passed on to a child makes a new
+copy with probability `transposition_rate`, so the expected copies per genome grow by a factor of
+$1 + u$ each generation, as in the theory. One difference: a copy only transposes in the meioses
+that pass it on, so a new copy starts on the same haplotype as its source, rather than anywhere in
+the individual's two genomes. This links new copies to their sources at first, which matters little
+when insertion sites are random and recombination is free, but may matter in small genomes.
+
+**Excision** ($v$): in each meiosis, each competent copy passed on is removed from the child's genome
+with probability `excision_rate` (the excision of a DNA transposon, which needs its own transposase,
+so only competent copies are excised; retrotransposons have $v \approx 0$).
+
+- **In the GIG,** excision is a deletion: the child's planned segments leave out the copy's
+  interval, so no iedge covers it. Nothing else needs recording, and both caches drop the copy (or,
+  in the first simulator, its pieces). The rebuild stays exact, after simplification too, as deleted
+  positions just don't descend to the child.
+- **Exact excision first,** leaving nothing behind. A *footprint* (a few positions of the copy, or
+  its target-site duplication, left in place) is an option for later, as a short insertion.
+- **Cut-and-paste transposition** (the copy moving, rather than being copied) is then an excision
+  and a transposition of the same copy in the same meiosis, which can be an option of the same
+  simulators.
+
+**Selection** ($w_n$):
+
+- **Where it acts:** in parent choice, as in SLiM's Wright–Fisher models: each parent is chosen,
+  independently, from the individuals of the parental generation with probability proportional to
+  its fitness $w_n$, rather than uniformly. In a Wright–Fisher model this is viability selection,
+  as in the theory: the parents are distributed as the survivors of selection would be, mating at
+  random. (Fecundity selection, on mating pairs, would be a different model.) Each individual's fitness is worked out once per
+  generation, from the cache, before any child is planned, so the meioses of a generation stay
+  independent. This needs a hook in the DTWF base, giving the weights of the parents (uniform by
+  default), which the microsatellite simulator could use too.
+- **What fitness counts:** $n$, all the insertions, is the right count, but the caches only give
+  $n_c$ directly: counting dead copies too would need the first simulator's pieces, or a record of
+  every copy in the second, which it was designed to avoid. So fitness depends on $n_c$ at first,
+  as an approximation that is exact while no copies die (no mutation or silencing, as in the
+  classic models), and $n$ is a choice to make once the simple version is tested.
+- **The fitness function** is given by the user, as a function of $n$. A stable equilibrium needs
+  log fitness to decline faster than linearly with $n$ (synergistic epistasis), or $u_n$ to fall
+  with $n$. A form whose equilibrium is easy to predict is
+  $w_n = \exp(-a n - b n^2 / 2)$: if, as in the theory, $\Delta \bar n \approx \bar n (u - v) +
+  V_n \, \partial \ln \bar w / \partial \bar n$, with the variance $V_n \approx \bar n$, then at
+  equilibrium $u - v \approx a + b \bar n$, so $\hat n \approx (u - v - a) / b$. This holds only
+  under the theory's approximations: many possible insertion sites, each rarely occupied, so that
+  copy number is about Poisson-distributed ($V_n \approx \bar n$); weak selection; and little
+  linkage disequilibrium between copies. A test should keep to them (e.g. a long genome, and free
+  recombination between copies), and the departures from them (e.g. new copies linked to their
+  sources, above) are themselves worth measuring.
+- **Selection on genome length** (e.g. against the cost of extra DNA) is another option, as each
+  child's length is already known.
+
+**Tests and benchmarks:**
+
+- **The caches still equal their rebuilds,** with excision, after simplification too.
+- **Excision without transposition** removes copies as expected: the mean number of competent
+  copies falls by a factor of about $1 - v$ per generation.
+- **The equilibrium:** with no inactivation (mutation rate and silencing rate 0), $u > v$, the
+  fitness above, and a population large enough for selection to be effective ($N b$ well above 1),
+  the mean copy number settles near $\hat n$. A check of the model as a whole, and of how far the
+  differences above (linkage to the source copy) matter.
+- **Cost:** a generation's fitnesses take time in proportion to the population size, from the
+  caches, so they should add little to the time per birth.
+
+**Later:** a transposition rate $u_n$ that depends on copy number (self-regulation, Charlesworth &
+Langley 1986), silencing that can be reversed (activity, as distinct from competence), silencing by
+insertion into piRNA clusters (the *trap model*, Kofler 2019, *Molecular Biology and Evolution* 36:
+1457–1472), several families, preferences for insertion sites (in the theory, a finite number of
+sites that can be occupied), and ectopic exchange between copies (non-allelic homologous
+recombination, whose cost grows with about $n^2$, Langley et al. 1988), which would also produce
+rearrangements.
 
 ### Recombination
 
