@@ -16,8 +16,9 @@ kernelspec:
 # Indexes of the tables
 
 **Status: Implemented** (the indexes as they are now: arrays indexed by node ID and chromosome for
-the iedges by child, by parent, and the mutations by node, {pr}`417`); **Proposed** (an index of
-iedges by parent on the tables, {issue}`392`). The indexes that the tables and graphs keep, so that
+the iedges by child, by parent, and the mutations by node, {pr}`417`); **Deferred** (an index of
+iedges by parent on the tables, until a simulation needs to trace down as it runs; {issue}`392`).
+The indexes that the tables and graphs keep, so that
 algorithms needn't scan whole tables: how each is kept up to date, when it can be trusted, and
 which traversals of the graph use it. Related: {ref}`sec_design_tracing` (tracing up the graph, the
 main use of the index of iedges by child), {ref}`sec_design_storage` (how the tables store their
@@ -233,22 +234,25 @@ in which rows are added.
 Tracing up suits forward simulation, as the index it needs is kept by the tables as rows are
 appended (see {ref}`sec_design_tracing`). Tracing down *during* a simulation (e.g. propagating
 annotations down from their origins to the current genomes, to choose which features mutate, see
-{ref}`sec_design_annotations`) would need the index of iedges by parent on the tables, which is one
-of the proposals below.
+{ref}`sec_design_annotations`) would need the index of iedges by parent on the tables, which is
+deferred (below).
 
 ## Open questions
 
-These are proposed in {issue}`392`, to be done in small steps, each measured before and after.
 Simplicity, and ease of porting to a compiled core (see {ref}`sec_design_storage_core`), come
 before cleverness.
 
-- **An index of iedges by parent on the tables,** built on demand (rather than kept up to date) by
-  the same code that a {class}`~giglib.Graph` uses, and discarded when the iedges change. That needs
-  a record of when existing iedge rows change (by sorting, simplifying, squashing or clearing), like
-  the node table's version (see {ref}`sec_validation_incremental`), which the iedge table doesn't
-  have yet. Rebuilding takes time O(E log E) for E iedges; keeping it up to date between rebuilds
-  (e.g. a sorted index plus the rows added since, or a linked list of each parent's iedges) should
-  wait until rebuilding shows up in measurements.
+- **An index of iedges by parent on the tables** (deferred, {issue}`392`). Nothing needs it yet: the
+  simulators only trace down once, when rebuilding a cache, through a {class}`~giglib.Graph`. When
+  a simulation needs to trace down as it runs, the part of making a `Graph` that builds the index
+  (`Graph._build_parent_index()`, which only reads the iedge columns and the node times) can be
+  made a function of the tables, used both by a `Graph` and, on demand, by the tables, which would
+  discard it when it is out of date. That needs a record of when existing iedge rows change (by
+  sorting, simplifying, squashing or clearing), like the node table's version (see
+  {ref}`sec_validation_incremental`), which the iedge table doesn't have yet; and, as the index is
+  sorted by the parents' times, the node table's version too. Rebuilding takes time O(E log E) for
+  E iedges; keeping it up to date between rebuilds (e.g. a sorted index plus the rows added since,
+  or a linked list of each parent's iedges) should wait until rebuilding shows up in measurements.
 - **Benchmarks with several chromosomes.** The benchmarks in `evaluation/` simulate one
   chromosome, so the indexes with several chromosomes
   ({ref}`above <sec_design_indexes_structure>`) have only been measured on lookups, not in a whole
