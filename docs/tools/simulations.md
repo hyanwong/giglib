@@ -15,6 +15,8 @@ structural variants. Each simulator has a page of its own:
   avoiding inverted regions.
 - {ref}`sec_tools_simulation_microsatellites_forward`: forward in time, with microsatellites
   (and optionally a centromere), and crossovers placed using chains of homology.
+- {ref}`sec_tools_simulation_transposable_elements`: forward in time, with copies of a
+  transposable element that copy themselves while none of their positions is mutated.
 - {ref}`sec_tools_simulation_microsatellites_backward`: backward in time, laying
   microsatellites on a genealogy simulated with msprime.
 - {ref}`sec_tools_simulation_indels_backward`: backward in time, laying small insertions and
@@ -67,8 +69,10 @@ population's real ancestry instead.
 A *homology root* is any such node at time +inf, whose job is to give sequences a shared origin,
 so that they are homologous. The default one stands in for the founders' unknown ancestry, and
 could be replaced by a simulated one (e.g. from msprime) after the simulation. Others are real
-ancestors of particular sequences, and would be kept: e.g. the node from which every copy of a
-repeat descends (see {ref}`sec_design_simulators`).
+ancestors of particular sequences, and would be kept: e.g. in the
+{ref}`TE simulator <sec_tools_simulation_transposable_elements>`, the founders inherit their copies
+of a transposable element from the family's node of origin, and only the rest of their genomes from
+the default homology root.
 
 ### Crossovers in chains of homology
 

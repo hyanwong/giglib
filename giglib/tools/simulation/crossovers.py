@@ -2,6 +2,11 @@
 A base class for forward-time simulators that place one crossover per meiosis in chains of
 homology between the two parental genomes, with rates from any map nodes, and helpers for
 building a child's genome as a list of *segments* of its parents' genomes.
+
+A segment is a list ``[parent, parent_start, length, reversed]``: the child's next
+``length`` positions are the parent's positions from ``parent_start``, in order, or in the
+reverse order if ``reversed`` is True (an inverted copy, whose first position is the parent's
+``parent_start + length - 1``).
 """
 
 import numpy as np
@@ -144,7 +149,7 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         ``parent_nodes``, and return ``(left_parent, left_break, right_parent, right_break,
         segments)``: the parent that gives the left of the child (up to ``left_break``) and
         the one that gives the right (from ``right_break``), chosen at random, and the child's
-        genome as a list of ``[parent, parent_start, length]`` segments in order
+        genome as a list of segments in order (see :mod:`~giglib.tools.simulation.crossovers`)
         """
         # The first parental genome is the focal one for the crossover (see find_crossover):
         # new_population gives the parent's genomes in a random order (random_genome_order)
@@ -157,7 +162,10 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
         segments = [
             segment
-            for segment in ([left_parent, 0, left_break], [right_parent, right_break, right_length - right_break])
+            for segment in (
+                [left_parent, 0, left_break, False],
+                [right_parent, right_break, right_length - right_break, False],
+            )
             if segment[2] > 0
         ]
         return left_parent, left_break, right_parent, right_break, segments
@@ -173,21 +181,23 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
 
 def segment_iedges(segments):
     """
-    The iedges of a child genome made of ``segments`` (a list of ``[parent, parent_start,
-    length]``, in order), as a list of keyword arguments for
-    :meth:`~giglib.tables.IEdgeTable.add_row` (other than the child), merging consecutive
-    segments that continue each other in the same parent
+    The iedges of a child genome made of ``segments`` (in order), as a list of keyword
+    arguments for :meth:`~giglib.tables.IEdgeTable.add_row` (other than the child), merging
+    consecutive segments that continue each other in the same parent
     """
     iedges = []
     child_left = 0
-    for parent, parent_start, length in merge_segments(segments):
+    for parent, parent_start, length, is_reversed in merge_segments(segments):
+        parent_left, parent_right = parent_start, parent_start + length
+        if is_reversed:
+            parent_left, parent_right = parent_right, parent_left
         iedges.append(
             {
                 "parent": parent,
                 "child_left": child_left,
                 "child_right": child_left + length,
-                "parent_left": parent_start,
-                "parent_right": parent_start + length,
+                "parent_left": parent_left,
+                "parent_right": parent_right,
             }
         )
         child_left += length
@@ -199,9 +209,10 @@ def segment_source(segments, x):
     The (parent, parent position) of position ``x`` of a genome made of ``segments``
     """
     start = 0
-    for parent, parent_start, length in segments:
+    for parent, parent_start, length, is_reversed in segments:
         if x < start + length:
-            return parent, parent_start + x - start
+            offset = x - start
+            return parent, parent_start + (length - 1 - offset if is_reversed else offset)
         start += length
     raise ValueError(f"Position {x} is beyond the end of the genome")
 
@@ -212,14 +223,16 @@ def split_segments(segments, x):
     index (``len(segments)`` if ``x`` is the end of the genome)
     """
     start = 0
-    for i, (parent, parent_start, length) in enumerate(segments):
+    for i, (parent, parent_start, length, is_reversed) in enumerate(segments):
         if x == start:
             return i
         if x < start + length:
-            segments[i : i + 1] = [
-                [parent, parent_start, x - start],
-                [parent, parent_start + x - start, start + length - x],
-            ]
+            left, right = x - start, start + length - x  # the lengths of the two pieces
+            if is_reversed:  # the left piece is the end of the parent's interval
+                pieces = [[parent, parent_start + right, left, True], [parent, parent_start, right, True]]
+            else:
+                pieces = [[parent, parent_start, left, False], [parent, parent_start + left, right, False]]
+            segments[i : i + 1] = pieces
             return i + 1
         start += length
     if x == start:
@@ -227,14 +240,37 @@ def split_segments(segments, x):
     raise ValueError(f"Position {x} is beyond the end of the genome")
 
 
+def copy_segments(segments, left, right, *, reverse=False):
+    """
+    New segments for a copy of positions ``left`` to ``right`` of a genome made of
+    ``segments`` (which are split there, in place), reversed if ``reverse`` is True
+    """
+    i = split_segments(segments, left)
+    j = split_segments(segments, right)
+    copied = [list(segment) for segment in segments[i:j]]
+    if reverse:
+        copied = [
+            [parent, parent_start, length, not is_reversed] for parent, parent_start, length, is_reversed in copied
+        ]
+        copied.reverse()
+    return copied
+
+
 def merge_segments(segments):
     """
-    Merge consecutive segments that continue each other in the same parent
+    Merge consecutive segments that continue each other in the same parent, in the same
+    orientation
     """
     merged = []
-    for parent, parent_start, length in segments:
-        if merged and merged[-1][0] == parent and merged[-1][1] + merged[-1][2] == parent_start:
-            merged[-1][2] += length
-        else:
-            merged.append([parent, parent_start, length])
+    for parent, parent_start, length, is_reversed in segments:
+        if merged:
+            last = merged[-1]
+            if last[0] == parent and last[3] == is_reversed:
+                if not is_reversed and last[1] + last[2] == parent_start:
+                    last[2] += length
+                    continue
+                if is_reversed and parent_start + length == last[1]:
+                    last[1], last[2] = parent_start, last[2] + length
+                    continue
+        merged.append([parent, parent_start, length, is_reversed])
     return merged
