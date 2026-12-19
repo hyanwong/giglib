@@ -314,7 +314,7 @@ giglib.examples`). Each one says where it comes from, and which parts of it are 
 ### The human amylase locus
 
 {func}`~giglib.examples.amylase` is a simplified version of the structural haplotypes of the
-human amylase locus described by Bolognini et al. (2024, *Nature* 634: 617-625, [doi:10.1038/s41586-024-07911-1](https://doi.org/10.1038/s41586-024-07911-1)). The ancestral haplotype
+human amylase locus described by {cite:t}`bolognini2024amylase`. The ancestral haplotype
 (H1<sup>a</sup>, as in other great apes, Neanderthals and Denisovans) has one copy each of the
 genes AMY2B, AMY2A and AMY1, in units of segmental duplications between two unique flanks. The
 derived structures repeat these units, in either orientation, and are named `HxAyBz` for x copies
@@ -351,19 +351,34 @@ for u in samples:
             kinds[gene.info["name"]] = (starts, ends)
     features[int(u)] = kinds
 
-fig, axes = plt.subplots(len(samples), 1, figsize=(9, 0.5 * len(samples)), sharex=True)
-for i, (u, ax) in enumerate(zip(samples, axes)):
-    viz.plot_genome(
-        gig.sequence_length(int(u)),
-        features[int(u)],
-        right=max(gig.sequence_length(int(v)) for v in samples),
-        ax=ax,
-        colours=colours,
-        legend=i == 0,
-        xaxis=i == len(samples) - 1,
-    )
-    ax.set_ylabel(gig.nodes[u].metadata["structure"], rotation=0, ha="right", va="center")
-plt.show()
+
+
+def draw_haplotypes(arrows=()):
+    longest = max(gig.sequence_length(int(u)) for u in samples)
+    fig, axes = plt.subplots(len(samples), 1, figsize=(9, 0.5 * len(samples)), sharex=True)
+    for i, (u, ax) in enumerate(zip(samples, axes)):
+        viz.plot_genome(
+            gig.sequence_length(int(u)),
+            features[int(u)],
+            right=longest,
+            ax=ax,
+            colours=colours,
+            arrows=arrows,
+            legend=i == 0,
+            xaxis=i == len(samples) - 1,
+        )
+        ax.set_ylabel(gig.nodes[u].metadata["structure"], rotation=0, ha="right", va="center")
+    plt.show()
+
+
+draw_haplotypes()
+```
+
+The genes can also be drawn as arrows (with `arrows=`), as in the paper's figure, which shows the
+direction of each copy at a glance:
+
+```{code-cell}
+draw_haplotypes(arrows=list(colours))
 ```
 
 Because the copies are recorded as inheritance, the copy number of each gene in each haplotype is
