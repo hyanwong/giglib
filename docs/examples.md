@@ -295,3 +295,93 @@ ax.set_xlabel("position in u")
 ax.set_ylabel("position in v")
 plt.show()
 ```
+
+(sec_examples_gigs)=
+
+## Ready-made example GIGs
+
+The `giglib.examples` module has small GIGs taken from real loci, for trying out methods, and as
+worked examples of how a GIG represents a rearranged genome. Import it explicitly (`import
+giglib.examples`). Each one says where it comes from, and which parts of it are a reconstruction.
+
+```{eval-rst}
+.. automodule:: giglib.examples
+  :members:
+```
+
+(sec_examples_gigs_amylase)=
+
+### The human amylase locus
+
+{func}`~giglib.examples.amylase` is a simplified version of the structural haplotypes of the
+human amylase locus described by Bolognini et al. (2024, *Nature* 634: 617-625, [doi:10.1038/s41586-024-07911-1](https://doi.org/10.1038/s41586-024-07911-1)). The ancestral haplotype
+(H1<sup>a</sup>, as in other great apes, Neanderthals and Denisovans) has one copy each of the
+genes AMY2B, AMY2A and AMY1, in units of segmental duplications between two unique flanks. The
+derived structures repeat these units, in either orientation, and are named `HxAyBz` for x copies
+of AMY1, y of AMY2A and z of AMY2B.
+
+A GIG records each haplotype as *inheritance* of the ancestral units, so a duplication is two
+iedges from one interval of an ancestor, and an inverted copy is an iedge whose parent interval
+runs backwards. Drawing the genomes one above another gives a picture much like Fig. 2c of the
+paper, with each gene in its own colour, and chevrons showing the direction of each copy:
+
+```{code-cell}
+import matplotlib.pyplot as plt
+
+import giglib.examples
+from giglib.tools import annotations, viz
+
+gig = giglib.examples.amylase()
+genes = annotations.anchored(gig, "genes")
+colours = {"AMY1": "tab:red", "AMY2A": "tab:orange", "AMY2B": "tab:purple"}
+samples = sorted(gig.sample_nodes(time=0).ids, key=lambda u: gig.sequence_length(int(u)))
+
+# Each genome's copies of each gene, as intervals (reversed if the copy is reversed)
+found = annotations.descent(gig, genes, nodes=[int(u) for u in samples])
+features = {}
+for u in samples:
+    kinds = {}
+    for gene, pieces in zip(genes, found[int(u)]):
+        starts, ends = [], []
+        for piece in pieces:
+            left, right = piece.segment.left, piece.segment.right
+            starts.append(right if piece.to_node.sign < 0 else left)  # (reversed: end before start)
+            ends.append(left if piece.to_node.sign < 0 else right)
+        if starts:
+            kinds[gene.info["name"]] = (starts, ends)
+    features[int(u)] = kinds
+
+fig, axes = plt.subplots(len(samples), 1, figsize=(9, 0.5 * len(samples)), sharex=True)
+for i, (u, ax) in enumerate(zip(samples, axes)):
+    viz.plot_genome(
+        gig.sequence_length(int(u)),
+        features[int(u)],
+        right=max(gig.sequence_length(int(v)) for v in samples),
+        ax=ax,
+        colours=colours,
+        legend=i == 0,
+        xaxis=i == len(samples) - 1,
+    )
+    ax.set_ylabel(gig.nodes[u].metadata["structure"], rotation=0, ha="right", va="center")
+plt.show()
+```
+
+Because the copies are recorded as inheritance, the copy number of each gene in each haplotype is
+found from the GIG itself, rather than being stored: the genes are {ref}`anchored features
+<sec_tools_annotations>` of the ancestral genome, and
+{func}`~giglib.tools.annotations.descent` finds every copy, whole or partial, in every genome:
+
+```{code-cell}
+for u in samples:
+    counts = {
+        gene.info["name"]: sum(
+            piece.segment.right - piece.segment.left == gene.right - gene.left for piece in pieces
+        )
+        for gene, pieces in zip(genes, found[int(u)])
+    }
+    print(f"{gig.nodes[u].metadata['structure']:>7}: {counts}")
+```
+
+The counts match each structure's name, including the partial copies of AMY2A (the pseudogene
+AMY2A<sup>p</sup>), which aren't counted as copies of the gene: H2A0 has none, though it has
+material from the AMY2A unit.
