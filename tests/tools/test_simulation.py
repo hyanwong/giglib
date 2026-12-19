@@ -5,7 +5,7 @@ import pytest
 import tskit
 
 import giglib
-from giglib.tools import homology, indels
+from giglib.tools import homology, indels, recombination
 from giglib.tools.simulation import crossovers
 from giglib.tools.simulation.indels_backward import add_indels
 from giglib.tools.simulation.microsatellites_backward import microsatellites_tree_sequence, sim_microsatellites_backward
@@ -1787,6 +1787,29 @@ class TestTESim:
                 (sim.origin_node, 250),
                 (sim.default_homology_root, 280),
             ]
+
+    def test_same_as_one_stab_at_a_time(self, monkeypatch):
+        # Walking a chain of blocks skips a stretch with no homology (e.g. an insertion of the
+        # element in one parent) in one stab: the simulation is identical to one that stabs
+        # each position of the stretch, as before
+        def run():
+            return self.make_sim().run(num_diploids=5, seq_lens=[400], gens=10, random_seed=1).tables
+
+        skipping = run()
+        block_across = recombination._block_across
+        skips = []
+
+        def one_at_a_time(tables, u, v, block, direction, gap, *args, return_empty_stretch=False):
+            result = block_across(tables, u, v, block, direction, gap, *args, return_empty_stretch=return_empty_stretch)
+            if return_empty_stretch and result[0] is None:
+                skips.append(result[1].right - result[1].left)
+                x = block.u.right + gap if direction == 1 else block.u.left - 1 - gap
+                return None, giglib.Segment(x, x + 1, 0)
+            return result
+
+        monkeypatch.setattr(recombination, "_block_across", one_at_a_time)
+        assert run() == skipping
+        assert max(skips) > 1  # (stretches were skipped)
 
     def test_bad_copies(self):
         with pytest.raises(ValueError, match="overlap"):

@@ -126,7 +126,13 @@ a `guess`, the homologue is the position's closest homologue, found with `find_h
 `guess` (a position of `v`), it is searched for locally instead, correcting the guess by where its
 lineage and the position's meet, which costs about the depth of the graph, however long the
 genomes are, but finds *a* homologue along the chain the guess starts on, not necessarily the
-closest. See {ref}`sec_design_finding_homology`.
+closest. See {ref}`sec_design_finding_homology`. With `return_empty_stretch=True` (and a `guess`),
+it returns a tuple instead: `(block, None)` if a block is found, or else `(None, stretch)`, where
+`stretch` is a {class}`~giglib.Segment` of `u` around the position from which a search, with the
+guess moved by the same amount, would find nothing either (e.g. to skip the rest of an insertion
+in `u` in one step, as the crossover sampler does). The stretch is safe to skip, as the search
+from each of its positions makes the same choices, but needn't include every position nearby from
+which nothing would be found.
 
 See {ref}`this example <sec_examples_homology>` for how to use and interpret the records, and
 how the modes differ. The experimental {ref}`homology tools <sec_tools_homology>` build on this,

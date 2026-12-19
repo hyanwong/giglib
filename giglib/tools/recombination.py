@@ -25,7 +25,7 @@ import numbers
 
 import numpy as np
 
-from giglib import intervals
+from giglib import Segment, intervals
 from giglib.constants import Const, ValidityFlags
 from giglib.tools import homology
 
@@ -307,12 +307,24 @@ def sample_crossover(
     return crossover
 
 
-def _block_at(tables, u, v, x, guess, v_length, lineages):
+def _block_at(tables, u, v, x, guess, v_length, lineages, return_empty_stretch=False):
     """
     The block of homology containing position ``x`` of ``u``, searched for from ``guess``
-    (kept within ``v``), or None
+    (kept within ``v``), or None. With ``return_empty_stretch``, a tuple of that and, if there is no
+    block, the stretch of ``u`` around ``x`` in which none would be found either, searching
+    from a guess moved by the same amount (see :meth:`~giglib.Tables.find_homology_block`),
+    as long as the guess stays within ``v``
     """
-    return tables.find_homology_block(u, v, x, guess=min(max(guess, 0), v_length - 1), cache=lineages)
+    kept = min(max(guess, 0), v_length - 1)
+    if not return_empty_stretch:
+        return tables.find_homology_block(u, v, x, guess=kept, cache=lineages)
+    block, empty = tables.find_homology_block(u, v, x, guess=kept, cache=lineages, return_empty_stretch=True)
+    if block is None:
+        if kept != guess:
+            empty = Segment(x, x + 1, empty.chromosome)  # (the guess doesn't move with x)
+        else:
+            empty = Segment(max(empty.left, x - guess), min(empty.right, x + v_length - guess), empty.chromosome)
+    return block, empty
 
 
 def _allowed_break(
@@ -463,9 +475,13 @@ def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, li
         yield following
     gap = 0
     while gap <= far:
-        following = _block_across(tables, u, v, block, direction, gap, v_length, lineages)
+        following, empty = _block_across(
+            tables, u, v, block, direction, gap, v_length, lineages, return_empty_stretch=True
+        )
         if following is None:
-            gap += 1
+            # Move past the positions of u where no block would be found either (e.g. the
+            # rest of an insertion in u, or of a deletion in v), rather than one at a time
+            gap = empty.right - block.u.right if direction == 1 else block.u.left - empty.left
             continue
         if _is_next(block, following, direction, max_gap):
             yield following
@@ -473,14 +489,18 @@ def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, li
         gap = following.u.right - block.u.right if direction == 1 else block.u.left - following.u.left
 
 
-def _block_across(tables, u, v, block, direction, gap, v_length, lineages):
+def _block_across(tables, u, v, block, direction, gap, v_length, lineages, return_empty_stretch=False):
     """
     The block containing the position ``gap`` positions beyond the end of ``block`` in
-    ``u`` (in ``direction``), searched for from the same offset into ``v``, or None
+    ``u`` (in ``direction``), searched for from the same offset into ``v``, or None. With
+    ``return_empty_stretch``, also the stretch of ``u`` in which no block would be found either, as for
+    :func:`_block_at`
     """
     if direction == 1:
-        return _block_at(tables, u, v, block.u.right + gap, block.v.right + gap, v_length, lineages)
-    return _block_at(tables, u, v, block.u.left - 1 - gap, block.v.left - 1 - gap, v_length, lineages)
+        x, guess = block.u.right + gap, block.v.right + gap
+    else:
+        x, guess = block.u.left - 1 - gap, block.v.left - 1 - gap
+    return _block_at(tables, u, v, x, guess, v_length, lineages, return_empty_stretch=return_empty_stretch)
 
 
 def _is_next(block, following, direction, max_gap):

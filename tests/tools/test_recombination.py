@@ -139,6 +139,33 @@ class TestSampleCrossover:
         monkeypatch.setattr(recombination, "allowed_crossovers", no_fall_back)
         assert sampled(tables, min_chain_length=20) == expected
 
+    def test_chain_across_short_deletions_in_v(self):
+        # v lacks the root's 100-104 and 140-159: the chain crosses both gaps, and the
+        # block between them (u's 105-140) is found rather than skipped
+        tables = two_samples([(0, 200, 0, 200)], [(0, 100, 0, 100), (100, 135, 105, 140), (135, 175, 160, 200)])
+        expected = all_breaks(allowed(tables, min_chain_length=200, max_gap=20))
+        assert (120, 115) in expected
+        assert sampled(tables, n=3000, min_chain_length=200, max_gap=20) == expected
+
+    def test_long_insertion_in_u_skipped_in_one_stab(self):
+        # u has 30 extra positions (with no parent) after its 10th, more than max_gap: one
+        # stab finds nothing there, and the walk moves past all of them, rather than
+        # stabbing each position of the gap
+        tables = two_samples([(0, 10, 0, 10), (40, 60, 10, 30)], [(0, 30, 0, 30)])
+        stabs = []
+        find_homology_block = tables.find_homology_block
+
+        def recorded(u, v, position, **kwargs):
+            stabs.append(position)
+            return find_homology_block(u, v, position, **kwargs)
+
+        tables.find_homology_block = recorded
+        # Walk the chain once, from a block of homology at u's 0-10
+        start = find_homology_block(1, 2, 5, guess=5)
+        length = recombination._chain_length(tables, 1, 2, start, (0, 60), 30, enough=60, max_gap=5, lineages={})
+        assert length == 10
+        assert [x for x in stabs if 10 <= x < 40] == [15, 10]  # the far end of the gap, then its start
+
     def test_chain_too_short(self):
         tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
         assert sampled(tables, min_chain_length=21) == {None}
