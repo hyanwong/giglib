@@ -55,3 +55,6 @@ parts:
       sections:
       - file: design/homology_index
   #- file: CHANGELOG
+- caption: References
+  chapters:
+  - file: bibliography

@@ -930,7 +930,7 @@ marks a node where lineages can end (below). For example:
   suppression.
 - **Hotspots in copied elements:** in many mammals, including humans, crossovers cluster at
   hotspots where the protein PRDM9 binds a DNA motif, and many copies of such a motif are in
-  repeated elements (e.g. the THE1A and THE1B retrotransposons in humans; Myers et al. 2008). The
+  repeated elements (e.g. the THE1A and THE1B retrotransposons in humans; {cite:t}`myers2008common`). The
   copies of a TE family trace to its repeat ancestor, so a map node there, with a high rate at the
   motif, makes every copy a hotspot, wherever it has been inserted. Two things aren't simply
   inherited, though. Hotspots erode, as biased gene conversion at a hotspot tends to replace the

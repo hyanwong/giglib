@@ -200,7 +200,7 @@ its map to its kept ancestors isn't one-to-one (see {ref}`sec_design_homology_in
 
 ## The algorithm
 
-A generalisation of _tskit_'s simplify algorithm (Kelleher et al. 2018), which passes segments of
+A generalisation of _tskit_'s simplify algorithm {cite:p}`kelleher2018efficient`, which passes segments of
 "ancestral material" up the graph from the samples, using maps rather than shared coordinates:
 
 1. Visit the nodes from the youngest to the oldest. Each node has a list of segments of ancestral

@@ -411,10 +411,8 @@ of the second, and the choice between them is a modelling choice as well as one 
 
 Without excision or selection, copy number only grows: in the benchmarks, competent copies per
 genome rose from 200 to 256 in 30 generations. There is a body of theory on what contains it, from
-B. and D. Charlesworth, C. Langley and colleagues (Charlesworth & Charlesworth 1983, *Genetical
-Research* 42: 1–27; Charlesworth & Langley 1986, *Genetics* 112: 359–383; Langley et al. 1988,
-*Genetical Research* 52: 223–235; reviewed by Charlesworth & Langley 1989, *Annual Review of
-Genetics* 23: 251–287). The simulators should follow its terms and parameters, so that they are
+B. and D. Charlesworth, C. Langley and colleagues {cite:p}`charlesworth1983population,charlesworth1986evolution,langley1988role`, reviewed by
+{cite:t}`charlesworth1989population`. The simulators should follow its terms and parameters, so that they are
 familiar to people in the field, and so that their results can be checked against its predictions
 (see the discussion in {issue}`412`; the notation below is to be checked against the papers).
 
@@ -495,12 +493,11 @@ so only competent copies are excised; retrotransposons have $v \approx 0$).
 - **Cost:** a generation's fitnesses take time in proportion to the population size, from the
   caches, so they should add little to the time per birth.
 
-**Later:** a transposition rate $u_n$ that depends on copy number (self-regulation, Charlesworth &
-Langley 1986), silencing that can be reversed (activity, as distinct from competence), silencing by
-insertion into piRNA clusters (the *trap model*, Kofler 2019, *Molecular Biology and Evolution* 36:
-1457–1472), several families, preferences for insertion sites (in the theory, a finite number of
+**Later:** a transposition rate $u_n$ that depends on copy number (self-regulation,
+{cite:t}`charlesworth1986evolution`), silencing that can be reversed (activity, as distinct from competence), silencing by
+insertion into piRNA clusters (the *trap model*, {cite:t}`kofler2019dynamics`), several families, preferences for insertion sites (in the theory, a finite number of
 sites that can be occupied), and ectopic exchange between copies (non-allelic homologous
-recombination, whose cost grows with about $n^2$, Langley et al. 1988), which would also produce
+recombination, whose cost grows with about $n^2$, {cite:t}`langley1988role`), which would also produce
 rearrangements.
 
 ### Recombination
