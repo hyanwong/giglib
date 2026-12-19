@@ -72,9 +72,9 @@ A *homology root* is any such node at time +inf, whose job is to give sequences 
 so that they are homologous. The default one stands in for the founders' unknown ancestry, and
 could be replaced by a simulated one (e.g. from msprime) after the simulation. Others are real
 ancestors of particular sequences, and would be kept: e.g. in the
-{ref}`TE simulator <sec_tools_simulation_transposable_elements>`, the founders inherit their copies
-of a transposable element from the family's node of origin, and only the rest of their genomes from
-the default homology root.
+{ref}`TE simulator <sec_tools_simulation_transposable_elements>`, the founders' copies of a
+transposable element come from the family's node of origin, and only the rest of their genomes from
+the default homology root (through one founder genome, which all the founders inherit from).
 
 ### Crossovers in chains of homology
 

@@ -5,6 +5,7 @@ for which copies can still do so, and the helpers that work out from a GIG which
 (see :ref:`sec_design_simulators_tes`).
 """
 
+import bisect
 import math
 
 import numpy as np
@@ -94,32 +95,41 @@ class _DTWF_TE_base(DTWF_crossover_sim):
 
     def add_founder_iedges(self, u, chromosome, length):
         """
-        The founders inherit their copies from the node of origin, and the rest of their
-        genome from the default homology root
+        The founders all inherit their whole genome from one *founder genome* (a node one
+        unit of time above them), which inherits the copies from the node of origin, and
+        the rest from the default homology root. So the founders' copies are homologous
+        through the node of origin, and each founder has one iedge, however many copies
+        there are (rather than one for each copy and each stretch between them, which
+        simplification would then have to work through for every founder)
         """
         if self.origin_node is None:
             # The tables have just been cleared, and the default homology root made
             element = {"left": 0, "right": self.element_length, "family": self.family}
             self.origin_node = self.tables.nodes.add_row(time=np.inf, metadata={"transposable_elements": [element]})
-        pieces = []  # (parent, child_left, child_right, parent_left)
-        left = 0
-        for start in self._founder_copies:
-            pieces.append((self.default_homology_root, left, start, left))
-            pieces.append((self.origin_node, start, start + self.element_length, 0))
-            left = start + self.element_length
-        pieces.append((self.default_homology_root, left, length, left))
-        for parent, child_left, child_right, parent_left in pieces:
-            if child_right > child_left:
-                self.add_iedge_row(
-                    u,
-                    parent,
-                    child_left=child_left,
-                    child_right=child_right,
-                    parent_left=parent_left,
-                    parent_right=parent_left + child_right - child_left,
-                    child_chromosome=chromosome,
-                    parent_chromosome=chromosome,
-                )
+            self._founder_genome = self.tables.nodes.add_row(time=self.tables.nodes[u].time + 1)
+            pieces = []  # (parent, child_left, child_right, parent_left)
+            left = 0
+            for start in self._founder_copies:
+                pieces.append((self.default_homology_root, left, start, left))
+                pieces.append((self.origin_node, start, start + self.element_length, 0))
+                left = start + self.element_length
+            pieces.append((self.default_homology_root, left, length, left))
+            for parent, child_left, child_right, parent_left in pieces:
+                if child_right > child_left:
+                    self._add_iedge(self._founder_genome, parent, child_left, child_right, parent_left, chromosome)
+        self._add_iedge(u, self._founder_genome, 0, length, 0, chromosome)
+
+    def _add_iedge(self, child, parent, child_left, child_right, parent_left, chromosome):
+        self.add_iedge_row(
+            child,
+            parent,
+            child_left=child_left,
+            child_right=child_right,
+            parent_left=parent_left,
+            parent_right=parent_left + child_right - child_left,
+            child_chromosome=chromosome,
+            parent_chromosome=chromosome,
+        )
 
     def new_population(self, time, size=None, recombination_rate=0, node_flags=None):
         super().new_population(time, size, recombination_rate, node_flags)
@@ -168,9 +178,11 @@ class DTWF_TE_sim(_DTWF_TE_base):
 
     The family has a node of its own (its *node of origin*, ``origin_node``, at time +inf),
     whose genome is the family's element, and whose metadata records the element and its
-    family as an anchored feature (see :ref:`sec_tools_annotations`). Each copy in the
-    founders inherits the whole element from it, and the rest of their genomes from the
-    default homology root, so all copies are homologous through the node of origin.
+    family as an anchored feature (see :ref:`sec_tools_annotations`). The founders all
+    inherit their genomes from one *founder genome* (a node one unit of time above them),
+    each of whose copies inherits the whole element from the node of origin, and the rest
+    from the default homology root, so all copies are homologous through the node of
+    origin.
 
     A copy is *competent* (able to transpose) if it is a whole copy of the element, in one
     orientation, and **none of its positions has a mutation on its path back to the node of
@@ -361,10 +373,19 @@ def inherited_pieces(segments, pieces_by_parent):
     in the child's coordinates, in order along the child's genome
     """
     pieces = []
+    lefts = {}  # the lefts of each parent's pieces, which are in order and don't overlap
     child_start = 0
     for parent, parent_start, segment_length, segment_reversed in segments:
         parent_end = parent_start + segment_length
-        for piece_left, piece_length, offset, sign in pieces_by_parent[parent]:
+        parent_pieces = pieces_by_parent[parent]
+        if parent not in lefts:
+            lefts[parent] = [piece[0] for piece in parent_pieces]
+        # Only the pieces that can overlap the segment: from the last that starts at or
+        # before its start (found by bisection), to the last that starts before its end
+        for i in range(max(bisect.bisect_right(lefts[parent], parent_start) - 1, 0), len(parent_pieces)):
+            piece_left, piece_length, offset, sign = parent_pieces[i]
+            if piece_left >= parent_end:
+                break
             lo, hi = max(parent_start, piece_left), min(parent_end, piece_left + piece_length)
             if lo >= hi:
                 continue
