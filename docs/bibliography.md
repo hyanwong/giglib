@@ -13,8 +13,8 @@ kernelspec:
 
 (sec_bibliography)=
 
-# References
+# Bibliography
 
 ```{bibliography}
-:style: plain
+:style: giglib
 ```
