@@ -1231,6 +1231,15 @@ class TestMicrosatelliteLoci:
         without_loci = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 3, random_seed=2)
         assert without_loci.tables == with_loci.tables
 
+    def test_no_loci(self):
+        # A simulation without microsatellites records an empty list of them, so can resume
+        sim = DTWF_microsatellite_sim([], **dict(self.params))
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        rebuilt = microsatellite_loci(gig, self.current(sim))
+        assert all(rebuilt[u] == [] for u in self.current(sim))
+        resumed = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 2, random_seed=1)
+        assert len(resumed.sample_nodes(time=0)) == 6
+
     def test_no_loci_recorded(self):
         gig = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]).graph()
         with pytest.raises(ValueError, match="records no microsatellite loci"):

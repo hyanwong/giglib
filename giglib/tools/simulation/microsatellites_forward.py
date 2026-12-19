@@ -596,10 +596,12 @@ def microsatellite_loci(gig, nodes):
     nodes = [int(u) for u in nodes]
     # For each anchor node, its loci as (left, right, unit_length, is_centromere)
     anchors = {}
+    recorded = False  # whether any node records loci (perhaps none, e.g. a simulation without any)
     for u in np.flatnonzero(np.isinf(gig.tables.nodes.time)).tolist():
         metadata = gig.tables.nodes[u].metadata
         if not isinstance(metadata, dict):
             continue
+        recorded = recorded or "microsatellites" in metadata or "microsatellite" in metadata
         loci = [
             (m["left"], m["right"], m["unit_length"], m.get("centromere", False))
             for m in metadata.get("microsatellites", [])
@@ -609,7 +611,7 @@ def microsatellite_loci(gig, nodes):
             loci.append((0, m["unit_length"], m["unit_length"], m.get("centromere", False)))
         if loci:
             anchors[u] = sorted(loci)
-    if not anchors:
+    if not recorded:
         raise ValueError("The GIG records no microsatellite loci (in the metadata of nodes at time +inf)")
     # The pieces of each locus in each genome, keyed by (anchor node, index of the locus)
     pieces = {u: collections.defaultdict(list) for u in nodes}

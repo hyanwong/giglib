@@ -489,6 +489,20 @@ There are two ways, which give the same result:
 So loading would use the first. For transposable elements, the simulators pass down only from the
 family's node of origin, visiting only the nodes that carry its copies ({ref}`above <sec_design_simulators_tes>`).
 
+**A standard approach for every simulator** (proposed, {issue}`436`). The simulators of
+transposable elements and of microsatellites follow the same pattern (anchors at time +inf, a
+cache rebuilt by tracing down from them with {meth}`~giglib.Graph.trace_down`, and tests that the
+rebuild equals the cache after simplification), but each implements it in its own code, and they
+differ in how a rebuild finds its anchors: `microsatellite_loci` reads them from the anchors'
+node metadata, so needs only the GIG, while the TE rebuilds are given the node of origin and the
+element's length, which the GIG also records (the node's metadata names the family, and its genome
+is the element). To resume from the GIG alone, the TE simulators should find their anchors in the
+same way. More generally, the parts that aren't a simulator's own rules should be shared methods
+that any simulator can use: finding anchors, tracing features down to given genomes (with the
+simulator's rule as the `keep` callback), resuming in the DTWF base class (with a hook for each
+simulator's rebuild), laying out founders' iedges to anchors, and a test helper that compares the
+cache with the rebuild. {issue}`436` assesses each.
+
 ## Lessons from SLiM
 
 [SLiM](https://github.com/MesserLab/SLiM), the forward simulator that records tree sequences, has
