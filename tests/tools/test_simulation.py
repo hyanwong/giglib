@@ -1869,18 +1869,22 @@ class TestTESim:
         gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
         assert gig.nodes[sim.origin_node].metadata == origin_metadata(30)
         assert np.isinf(gig.nodes[sim.origin_node].time)
+        # Each founder inherits its whole genome from one founder genome, which inherits
+        # the copies from the node of origin, and the rest from the default homology root
+        (founder_genome,) = {ie.parent for u in self.current(sim) for ie in gig.iedges_for_child(u)}
+        assert [(ie.parent, ie.child_left) for ie in gig.iedges_for_child(founder_genome)] == [
+            (sim.default_homology_root, 0),
+            (sim.origin_node, 50),
+            (sim.default_homology_root, 80),
+            (sim.origin_node, 150),
+            (sim.default_homology_root, 180),
+            (sim.origin_node, 250),
+            (sim.default_homology_root, 280),
+        ]
         for u in self.current(sim):
             assert sim.copies[u] == [(50, False), (150, False), (250, False)]
             assert sim.pieces[u] == [(50, 30, 0, 1), (150, 30, 0, 1), (250, 30, 0, 1)]
-            assert [(ie.parent, ie.child_left) for ie in gig.iedges_for_child(u)] == [
-                (sim.default_homology_root, 0),
-                (sim.origin_node, 50),
-                (sim.default_homology_root, 80),
-                (sim.origin_node, 150),
-                (sim.default_homology_root, 180),
-                (sim.origin_node, 250),
-                (sim.default_homology_root, 280),
-            ]
+            assert [(ie.child_left, ie.child_right) for ie in gig.iedges_for_child(u)] == [(0, 400)]
 
     def test_same_as_one_stab_at_a_time(self, monkeypatch):
         # Walking a chain of blocks skips a stretch with no homology (e.g. an insertion of the
