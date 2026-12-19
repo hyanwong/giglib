@@ -108,6 +108,25 @@ class TestPlotGenome:
         assert region.get_marker().vertices[1][0] < 0
         assert region.get_markeredgewidth() == 2
 
+    def test_arrows(self):
+        # Each interval of a kind drawn as arrows is a block with a pointed end, pointing from
+        # its start to its end, with no chevrons
+        ax = viz.plot_genome(100, {"gene": ([10, 60], [30, 50])}, arrows=["gene"])
+        (arrows,) = (c for c in ax.collections if c.get_gid() == "arrows")
+        forwards, backwards = (path.vertices for path in arrows.get_paths())
+        assert max(forwards[:, 0]) == 30  # the point, at the end
+        assert forwards[2, 0] == 30
+        assert backwards[2, 0] == 50  # pointing left, to its end
+        assert min(backwards[:, 0]) == 50
+        assert len(ax.lines) == 0
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["gene"]
+
+    def test_arrows_of_a_group(self):
+        features = {"genes": {"AMY1": ([10], [30]), "AMY2A": ([50], [40])}}
+        ax = viz.plot_genome(100, features, arrows=["genes"])
+        polygons = [c for c in ax.collections if c.get_gid() == "arrows"]
+        assert len(polygons) == 2
+
     def test_outline(self):
         # The kinds of a group outlined in black, in the plot and the legend
         features = viz.loci_features(loci_with_centromere(), 0)
@@ -287,6 +306,13 @@ class TestPlotGenomes:
         assert self.bands(ax) == [3, 0]
         assert [t.get_text() for t in ax.get_yticklabels()] == ["genome 1", "genome 2"]
         assert [t.get_text() for t in ax.get_legend().get_texts()] == ["homology"]
+
+    def test_arrows(self):
+        gig = self.inversion()
+        regions = {u: {"region": features.homologous_intervals(gig, u, 0, 10, 20)} for u in (1, 2)}
+        ax = viz.plot_genomes(gig, [1, 2], features=regions, arrows=["region"])
+        polygons = [c for c in ax.collections if c.get_gid() == "arrows"]
+        assert len(polygons) == 2  # one for each genome
 
     def test_bands_joining_features(self):
         # The region homologous to the root's 10 to 20 in each genome: the band joining them is

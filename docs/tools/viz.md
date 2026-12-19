@@ -102,6 +102,7 @@ microsatellites, the centromere and founders) can be drawn in one figure without
 | Chevrons along a feature (thin forwards, bold reversed), for a kind with a reversed interval in the plot (its intervals then all have them) | direction, e.g. of an inverted region |
 | Colours, filling the bar | similarity, e.g. which founder each part descends from (a painting) |
 | Black outlines (optional; `outline`) | picking out features drawn over a painting, e.g. microsatellites |
+| Arrows, blocks with a pointed end (optional; `arrows`) | features and their direction, e.g. the copies of genes at a structurally variable locus |
 | Bands between genomes | homology or inheritance, crossing over where reversed, coloured where they join features of the same kind |
 
 Colour is kept for similarity: repeat arrays are grey, and marks black, so that e.g. founders
