@@ -2018,6 +2018,46 @@ class TestTESim:
         gig = sim.run_more(6, 5)
         assert competent_copies(gig, nodes=self.current(sim)) == sim.copies
 
+    def test_excision(self):
+        # Every copy is excised, leaving nothing behind
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, excision_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.pieces[u] == []
+            assert gig.sequence_length(u) == 400 - 3 * 30
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_with_excision(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        current = self.current(sim)
+        assert element_pieces(gig, nodes=current) == sim.pieces
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        assert element_pieces(tables.graph(), nodes=node_map[current]) == {
+            node_map[u]: pieces for u, pieces in sim.pieces.items()
+        }
+
+    def test_selection(self):
+        # Individuals with more than 7 competent copies (in both genomes) have fitness 0,
+        # so are never parents
+        sim = self.make_sim(transposition_rate=0.1, mutation_rate=0, fitness=lambda n: float(n <= 7))
+        gig = sim.run(num_diploids=10, seq_lens=[400], gens=5, random_seed=1)
+        copies = competent_copies(gig)
+        nodes = collections.defaultdict(list)  # the genomes of each individual
+        for u, individual in enumerate(gig.tables.nodes.individual):
+            nodes[int(individual)].append(u)
+        num_copies = {i: sum(len(copies.get(u, [])) for u in genomes) for i, genomes in nodes.items() if i >= 0}
+        parents = {p for i in num_copies for p in gig.tables.individuals[i].parents}
+        assert max(num_copies.values()) > 7  # (so some individuals couldn't be parents)
+        assert all(num_copies[p] <= 7 for p in parents)
+
+    def test_selection_with_no_fit_parents(self):
+        sim = self.make_sim(fitness=lambda n: 0)
+        with pytest.raises(ValueError, match="not all zero"):
+            sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+
 
 class TestTEMarkSim:
     def make_sim(self, **kwargs):
@@ -2094,3 +2134,23 @@ class TestTEMarkSim:
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         gig = sim.run_more(6, 5)
         assert unmarked_copies(gig, nodes=self.current(sim)) == sim.copies
+
+    def test_excision_leaves_no_marks(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, excision_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            assert gig.sequence_length(u) == 400 - 3 * 30
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_with_excision(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        current = self.current(sim)
+        assert unmarked_copies(gig, nodes=current) == sim.copies
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        assert unmarked_copies(tables.graph(), nodes=node_map[current]) == {
+            node_map[u]: copies for u, copies in sim.copies.items()
+        }

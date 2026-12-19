@@ -43,6 +43,8 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         min_chain_length,
         max_gap,
         silencing_rate=0,
+        excision_rate=0,
+        fitness=None,
         family="TE",
         sample_crossovers=True,
         skip_validate=False,
@@ -74,6 +76,8 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         self.transposition_rate = transposition_rate
         self.mutation_rate = mutation_rate
         self.silencing_rate = silencing_rate
+        self.excision_rate = excision_rate
+        self.fitness = fitness
         self.family = family
         self.origin_node = None
         self._cache = {}  # for each current genome, what the subclass keeps about it
@@ -131,12 +135,25 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         self.origin_node = int(node_map[self.origin_node])
         self._cache = {int(node_map[u]): self._cache[u] for u in current}
 
+    def parent_weights(self, individuals):
+        """
+        The fitness of each individual, from its number of competent copies (in both its
+        genomes), if a ``fitness`` function is given: viability selection, as in the classic
+        theory (see :ref:`sec_design_simulators_tes`)
+        """
+        if self.fitness is None:
+            return None
+        copies = self.copies
+        return [self.fitness(sum(len(copies[u]) for u in self.pop[i])) for i in individuals]
+
     def _transpose(self, segments, copies, rng):
         """
         Each of the competent ``copies`` of a genome made of ``segments`` makes a new copy
-        of itself (as segments of the parents) with probability ``transposition_rate``,
-        inserted at a random place in a random orientation, one after another (changing
-        ``segments`` in place)
+        of itself (as segments of the parents) with probability ``transposition_rate``, and
+        is excised (left out of the child's genome) with probability ``excision_rate``; then
+        the new copies are inserted at random places in random orientations, one after
+        another (changing ``segments`` in place). So each copy changes the expected number of
+        copies by ``transposition_rate - excision_rate``, whether or not it is excised
         """
         length = self.element_length
         new_copies = [
@@ -144,6 +161,12 @@ class _DTWF_TE_base(DTWF_crossover_sim):
             for start, _ in copies
             if rng.random() < self.transposition_rate
         ]
+        if self.excision_rate > 0:
+            excised = [start for start, _ in copies if rng.random() < self.excision_rate]
+            for start in reversed(excised):  # from the right, so the starts of the others don't move
+                i = split_segments(segments, start)
+                j = split_segments(segments, start + length)
+                del segments[i:j]
         for new_copy in new_copies:
             genome_length = sum(segment[2] for segment in segments)
             i = split_segments(segments, int(rng.integers(genome_length + 1)))
@@ -183,6 +206,9 @@ class DTWF_TE_sim(_DTWF_TE_base):
     - **Transposition:** each competent copy makes a new copy of itself with probability
       ``transposition_rate``, inserted at a random place in the child's genome (which can be
       inside another copy, breaking it), in a random orientation.
+    - **Excision:** each competent copy is excised with probability ``excision_rate``, left
+      out of the child's genome (a deletion, so nothing needs recording). A copy can both
+      make a new copy and be excised in the same meiosis.
     - **Mutation:** each unmutated position of the element is hit with probability
       ``1 - exp(-mutation_rate)``, and the mutation is recorded in the GIG, with a random
       derived state. A mutation at a position that is mutated already would change nothing,
@@ -207,6 +233,12 @@ class DTWF_TE_sim(_DTWF_TE_base):
     :param float mutation_rate: The rate of mutations per unmutated position per meiosis
     :param float silencing_rate: The probability that a competent copy is silenced in each
         meiosis (default 0)
+    :param float excision_rate: The probability that a competent copy is excised in each
+        meiosis (default 0): left out of the child's genome, with nothing left in its place
+    :param fitness: An optional function of the number of competent copies of an individual
+        (in both its genomes), giving its fitness: each parent is then chosen with
+        probability proportional to its fitness (viability selection). By default, all
+        individuals have the same chance
     :param str family: The name of the family (default ``"TE"``)
     :param int min_chain_length: The shortest chain of homology in which a crossover can
         be placed (if longer than ``element_length``, crossovers can't join different copies)
@@ -290,7 +322,8 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
       competent copy, but the copy isn't whole any more, the activity site is marked, on
       the child (with flags :data:`~giglib.MUTATION_IS_MARK` and :data:`TE_MARK`).
     - **Transposition:** each competent copy makes a new copy of itself with probability
-      ``transposition_rate``, as for :class:`DTWF_TE_sim`.
+      ``transposition_rate``, and is excised with probability ``excision_rate``, as for
+      :class:`DTWF_TE_sim`.
     - **Mutation:** each competent copy is mutated with probability ``1 - exp(-mutation_rate
       * element_length)``, at a random position in it, recorded in the GIG (with a random
       derived state), and its activity site is marked. Mutations elsewhere don't affect the
