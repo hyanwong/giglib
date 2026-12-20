@@ -258,7 +258,20 @@ from the GIG ({issue}`410`). They share:
   $L$). Each copy in a founder inherits from it, in either orientation, so all copies are
   homologous, as the units of a centromere are through their repeat ancestor. Copies in founders
   converted from data can be connected to it in the same way. (Several related families are
-  discussed {ref}`below <sec_design_simulators_te_families>`.)
+  discussed {ref}`below <sec_design_simulators_te_families>`.) The founders all inherit their
+  genomes from one *founder genome*, whose copies inherit from the node of origin, so each founder
+  has one iedge however many copies there are, and the early generations are fast.
+- **No unequal crossovers between copies from homology alone:** two positions are homologous
+  through their most recent common ancestor, so once a copy's allelic lineages meet, that is
+  where it is homologous to them, and its homology with other copies (through the node of origin)
+  is no longer found. With the founder genome, the founders' allelic copies meet in it at once,
+  so their copies never cross over unequally. (When each founder inherited each copy straight
+  from the node of origin, they could, but only until the copies' lineages coalesced, a few $N$
+  generations.) A new copy keeps its homology with its source copy, through the parent it was
+  made in. So unequal crossover between copies (e.g. between Alu elements) needs an explicit
+  rule, as part of ectopic exchange (see *Later*, below): at some rate, pick two copies from the
+  cache and a position in the element, map it into both through the node of origin, and cross
+  over there.
 - **Transposition (copy-and-paste):** in each meiosis, each competent copy makes a new copy with a
   given probability, inserted at a uniformly random position in a random orientation, with
   iedges to the source copy in the parent.
