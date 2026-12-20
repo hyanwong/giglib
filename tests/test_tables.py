@@ -1931,6 +1931,31 @@ class TestKeepIntervals:
         assert [(m.node, m.position) for m in tables.mutations] == [(0, 30), (1, 45)]
         tables.graph()
 
+    def test_on_another_chromosome(self):
+        # Node 1 has [20, 50) of the ancestor's chromosome 0 moved to its chromosome 1;
+        # node 2 has the ancestor's chromosome 0 unchanged
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        moved, unchanged = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        tables.iedges.add_row(moved, ancestor, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(
+            moved, ancestor, child_left=0, child_right=30, parent_left=20, parent_right=50, child_chromosome=1
+        )
+        tables.iedges.add_row(moved, ancestor, child_left=20, child_right=70, parent_left=50, parent_right=100)
+        tables.iedges.add_row(unchanged, ancestor, child_left=0, child_right=100, parent_left=0, parent_right=100)
+        tables.mutations.add_row(ancestor, 30, "A")  # in the region
+        tables.mutations.add_row(ancestor, 60, "C")
+        tables.mutations.add_row(moved, 10, "G", chromosome=1)  # in the region
+        tables.mutations.add_row(moved, 25, "T", chromosome=1)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(moved, [(5, 25)], chromosome=1)
+        assert sorted(
+            (ie.child, ie.child_chromosome, ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
+            for ie in tables.iedges
+        ) == [(1, 1, 5, 25, 25, 45), (2, 0, 25, 45, 25, 45)]
+        assert [(m.node, m.chromosome, m.position) for m in tables.mutations] == [(0, 0, 30), (1, 1, 10)]
+
     def test_picked_on_a_copy(self):
         # The second copy of the duplicated region traces up to the same ancestral
         # region, so picking it keeps the same material

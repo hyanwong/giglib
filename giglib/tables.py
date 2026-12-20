@@ -2920,7 +2920,9 @@ class Tables:
         and everything that descends from there is kept, in every genome: so a
         duplicated copy of a region is kept, as are inverted copies, and a genome that
         has lost the region keeps nothing of it. Nodes are unchanged, so nodes that keep
-        nothing remain, with no iedges (:meth:`simplify` removes them). As in _tskit_'s
+        nothing remain, with no iedges: :meth:`simplify` removes those that aren't samples,
+        but keeps every sample it is given, so leave out of its samples any that keep
+        nothing, if they aren't wanted. As in _tskit_'s
         ``keep_intervals()``, coordinates are unchanged: use :meth:`trim` to remove the
         space left at the left of each genome.
 
