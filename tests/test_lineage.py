@@ -137,8 +137,9 @@ class TestFindHomologyBlock:
 
 
 def short_deletions_in_v():
-    # A root of 200 positions: u inherits all of it, and v lacks its 100-104 and 140-159
-    return two_samples([(0, 200, 0, 200)], [(0, 100, 0, 100), (100, 135, 105, 140), (135, 175, 160, 200)])
+    # A root of 60 positions: u inherits all of it, and v lacks its 30-31 and 42-47 (so u's
+    # 32-41 are a short block between two gaps)
+    return two_samples([(0, 60, 0, 60)], [(0, 30, 0, 30), (30, 40, 32, 42), (40, 52, 48, 60)])
 
 
 class TestFindHomologyBlockExtent:
@@ -247,8 +248,8 @@ class TestFindHomologyBlockExtent:
 
     def test_graph(self):
         gig = short_deletions_in_v().graph()
-        assert gig.find_homology_block(1, 2, 102, guess=102, return_empty_stretch=True) == block(
-            gig.tables, 102, guess=102, return_empty_stretch=True
+        assert gig.find_homology_block(1, 2, 31, guess=31, return_empty_stretch=True) == block(
+            gig.tables, 31, guess=31, return_empty_stretch=True
         )
 
 
@@ -260,7 +261,8 @@ class TestFindHomologyBlockSimulated:
     """
 
     @pytest.fixture(scope="class")
-    def gig(self):
+    @classmethod
+    def gig(cls):
         from giglib.tools.simulation.microsatellites_backward import sim_microsatellites_backward
 
         loci = [(x, "AT") for x in range(500, 20000, 1000)]
