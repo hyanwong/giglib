@@ -20,6 +20,7 @@ import itertools
 import numpy as np
 
 from giglib import PositionMap, intervals
+from giglib.tools.features import intervals_from_homology
 
 #: The colours of the kinds of feature drawn by default (others take the next colour of the
 #: matplotlib colour cycle). Repeat arrays (microsatellites and the centromere) are shades of
@@ -190,7 +191,7 @@ def plot_genome(
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 1.5))
     kinds = list(_leaf_kinds(features))
-    oriented = {name for name, _, starts, ends, _ in kinds if np.any(ends < starts)}
+    oriented = _oriented(kinds, colours or {})
     colours = dict(colours or {})  # (the defaults come after features' own colours)
     # (the bar is half the height of the axes, in the middle)
     handles = _draw_genome(
@@ -212,6 +213,7 @@ def plot_genomes(
     chromosome=0,
     mode="first_mrca",
     align="left",
+    directions=None,
     ax=None,
     colours=None,
     outline=(),
@@ -247,6 +249,12 @@ def plot_genomes(
         ``"first_mrca"``)
     :param str align: Where the genomes are aligned: ``"left"`` (the default), ``"centre"`` or
         ``"right"``
+    :param bool directions: Where to show the direction of each genome's material relative
+        to the first genome (the top one), as chevrons along the bars (pointing left where it is reversed,
+        e.g. through an inversion). If None (default), only where some of the genomes drawn
+        are reversed relative to it: along the material homologous to those parts of it, in
+        every genome. If True, along all the material; if False, nowhere (chevrons are then
+        only drawn for features that have them)
     :param ax: The matplotlib axes to draw on (default: a new figure)
     :param dict colours: The colour of each kind of feature, as for :func:`plot_genome`
     :param outline: The kinds of feature (or groups) to draw with a black outline, as for
@@ -262,6 +270,7 @@ def plot_genomes(
     if len(genomes) == 0:
         raise ValueError("There must be at least one genome")
     _check_choice("align", align, _ALIGNMENTS)
+    features = _with_directions(gig, genomes, features, directions, genomes[0], chromosome, mode)
     kinds, colours = _kinds_and_colours(genomes, features, colours, marks)
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 0.8 * len(genomes) + 0.6))
@@ -349,6 +358,7 @@ def plot_inheritance(
     lines=(),
     align="centre",
     label_ends=True,
+    directions=None,
     ax=None,
     colours=None,
     outline=(),
@@ -393,6 +403,13 @@ def plot_inheritance(
         (default ``"centre"``)
     :param bool label_ends: Whether to label the ends of each genome with its positions
         (default True)
+    :param bool directions: Where to show the direction of each genome's material relative
+        to the first genome in the top row (e.g. a common ancestor), as chevrons along the
+        bars (pointing left where it is reversed, e.g. through an inversion). If None
+        (default), only where some of the genomes drawn are reversed relative to it: along
+        the material homologous to those parts of it, in every genome. If True, along all
+        the material; if False, nowhere (chevrons are then only drawn for features that
+        have them)
     :param ax: The matplotlib axes to draw on (default: a new figure)
     :param dict colours: The colour of each kind of feature, as for :func:`plot_genome`
     :param outline: The kinds of feature (or groups) to draw with a black outline, as for
@@ -409,6 +426,8 @@ def plot_inheritance(
     lines = {int(i) for i in lines}
     layout = inheritance_layout(gig, rows, chromosome=chromosome, align=align)
     labels = labels or {}
+    first = next(u for row in rows for u in row)  # (the first genome in the top row that has any)
+    features = _with_directions(gig, layout, features, directions, first, chromosome)
     kinds, colours = _kinds_and_colours(layout, features, colours, marks)
     if ax is None:
         _, ax = plt.subplots(figsize=(10, 0.8 * len(rows) + 0.6))
@@ -551,6 +570,69 @@ def _band_handle(label):
     return Patch(facecolor=_BAND_COLOUR, alpha=_BAND_ALPHA, label=label)
 
 
+def _with_directions(gig, genomes, features, directions, reference, chromosome, mode="first_mrca"):
+    # The features of each genome, plus the direction of its material relative to the
+    # reference genome, drawn only as chevrons (see the directions parameter of
+    # plot_genomes): along all of it if directions is True, nowhere if False, and if None,
+    # only along the material homologous to the parts of the reference that are reversed in
+    # at least one of the genomes. The homology is found as in the plot (with `mode`), once
+    # for each genome
+    if not any(directions is value for value in (None, True, False)):  # (not e.g. 0 or 1)
+        raise ValueError(f"directions must be None, True or False, not {directions!r}")
+    if directions is False:
+        return features
+    reference = int(reference)
+    homology = {
+        u: gig.find_homology(u, reference, mode=mode, u_chromosome=chromosome, v_chromosome=chromosome)
+        for u in genomes
+        if u != reference
+    }
+    if directions is True:
+        # (none if the reference has no material on this chromosome)
+        regions = intervals.normalise([(0, gig.sequence_length(reference, chromosome=chromosome))])
+    else:
+        reversed_parts = [
+            (min(h.v.left, h.v.right), max(h.v.left, h.v.right))
+            for records in homology.values()
+            for h in records
+            if h.is_reversed
+        ]
+        regions = intervals.normalise(reversed_parts)
+    if not regions:
+        return features
+    features = dict(features or {})
+    for u in dict.fromkeys(genomes):  # (each genome once, though it may be drawn more than once)
+        own = features.get(u, {})
+        # (a group of that name would be replaced too, as well as a kind of feature)
+        if "direction" in own or any(name == "direction" for name, *_ in _leaf_kinds(own)):
+            raise ValueError(
+                f"Genome {u} has a feature or group named 'direction', which would be hidden by the chevrons "
+                "showing directions: rename it, or pass directions=False"
+            )
+        if u == reference:
+            lefts, rights = zip(*regions)
+            starts, ends = np.array(lefts, dtype=np.int64), np.array(rights, dtype=np.int64)
+        else:
+            starts, ends = intervals_from_homology(homology[u], regions)
+        if len(starts) > 0:
+            features[u] = {**features.get(u, {}), "direction": (starts, ends, "none")}
+    return features
+
+
+def _oriented(kinds, colours):
+    # The names of the kinds of feature (from _leaf_kinds) drawn with chevrons: those with a
+    # reversed interval, and those of colour "none", which are only drawn as chevrons
+    return {
+        name
+        for name, _, starts, ends, own_colour in kinds
+        if np.any(ends < starts) or _is_none(colours.get(name, own_colour))
+    }
+
+
+def _is_none(colour):
+    return isinstance(colour, str) and colour == "none"
+
+
 def _kinds_and_colours(genomes, features, colours, marks):
     # The kinds of feature of each genome (from _leaf_kinds), and the colour of each kind, the
     # same in every genome
@@ -577,7 +659,7 @@ def _draw_bars(ax, bars, kinds, colours, scale, outline, marks, label_ends):
     from matplotlib.ticker import EngFormatter
 
     # (a kind with a reversed interval in any genome is drawn with its direction in all of them)
-    oriented = {name for k in kinds.values() for name, _, starts, ends, _ in k if np.any(ends < starts)}
+    oriented = _oriented([kind for k in kinds.values() for kind in k], colours)
     handles = {}
     for u, x, y, length in bars:
         for handle in _draw_genome(

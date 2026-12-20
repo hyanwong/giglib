@@ -36,15 +36,34 @@ def homologous_intervals(gig, u, other, left, right, *, chromosome=0, other_chro
         # Each position is homologous to itself (find_homology leaves out this trivial homology)
         lo, hi = max(left, 0), min(right, gig.sequence_length(u, chromosome=chromosome))
         return _as_arrays([(lo, hi)] if lo < hi else [])
+    homology = gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome)
+    return intervals_from_homology(homology, [(left, right)])
+
+
+def intervals_from_homology(homology, regions):
+    """
+    The intervals of a genome ``u`` that are homologous to some regions of another genome,
+    as for :func:`homologous_intervals`, but from the records of homology between them
+    (from :meth:`~giglib.Graph.find_homology` with ``u`` first), so that several regions can
+    be mapped with one search.
+
+    :param list homology: The :class:`~giglib.Homology` records between ``u`` and the other
+        genome
+    :param list regions: The ``(left, right)`` regions of the other genome
+    :return: The starts and ends of the intervals, as arrays
+    :rtype: tuple
+    """
+    regions = intervals.normalise(regions)
     starts, ends = [], []
-    for h in gig.find_homology(u, other, mode=mode, u_chromosome=chromosome, v_chromosome=other_chromosome):
-        # The part of h in [left, right) of other, mapped back to u
-        lo, hi = max(left, min(h.v.left, h.v.right)), min(right, max(h.v.left, h.v.right))
-        if lo >= hi:
-            continue
-        a, b = sorted(h.map.inverse().interval(lo, hi))
-        starts.append(b if h.is_reversed else a)
-        ends.append(a if h.is_reversed else b)
+    for h in homology:
+        v_left, v_right = min(h.v.left, h.v.right), max(h.v.left, h.v.right)
+        # Only the regions that overlap h, found by bisection
+        for left, right in intervals.overlapping(regions, v_left, v_right):
+            # The part of h in [left, right) of the other genome, mapped back to u
+            lo, hi = max(left, v_left), min(right, v_right)
+            a, b = sorted(h.map.inverse().interval(lo, hi))
+            starts.append(b if h.is_reversed else a)
+            ends.append(a if h.is_reversed else b)
     return np.array(starts, dtype=np.int64), np.array(ends, dtype=np.int64)
 
 

@@ -91,6 +91,13 @@ class TestHomologousIntervals:
         starts, ends = features.homologous_intervals(gig, 1, 1, 5, 25)
         assert (starts.tolist(), ends.tolist()) == ([5], [20])  # (clipped to the genome)
 
+    def test_several_regions(self):
+        # Regions given in any order, overlapping, are each mapped once
+        gig = graph((1, 0, 10, 0, 10), (1, 10, 20, 20, 10), (1, 20, 30, 20, 30))
+        homology = gig.find_homology(1, 0)
+        starts, ends = features.intervals_from_homology(homology, [(22, 28), (2, 6), (12, 16), (14, 18)])
+        assert sorted(zip(starts.tolist(), ends.tolist())) == [(2, 6), (18, 12), (22, 28)]
+
     def test_across_an_indel(self):
         # Genome 1 has 5 new positions, 10 to 15: the root's 5 to 20 are two intervals of it
         gig = graph((1, 0, 10, 0, 10), (1, 15, 25, 10, 20))
