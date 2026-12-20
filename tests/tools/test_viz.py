@@ -286,7 +286,87 @@ class TestPlotGenomes:
         ax = viz.plot_genomes(self.inversion(), [1, 2])
         assert self.bands(ax) == [3, 0]
         assert [t.get_text() for t in ax.get_yticklabels()] == ["genome 1", "genome 2"]
-        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["homology"]
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["direction", "homology"]
+
+    def test_directions(self):
+        # Chevrons along each genome's material, relative to the root: genome 1's reversed
+        # interval is bold, and the bands are unchanged
+        ax = viz.plot_genomes(self.inversion(), [1, 2], directions=True)
+        assert self.bands(ax) == [3, 0]
+        widths = sorted(line.get_markeredgewidth() for line in ax.lines)
+        assert len(widths) == 4  # genome 1's three intervals and genome 2's one
+        assert widths[-1] > widths[0]
+        assert widths.count(widths[-1]) == 1
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["direction", "homology"]
+        assert len(viz.plot_genomes(self.inversion(), [1, 2], directions=False).lines) == 0
+
+    def test_directions_everywhere_with_nothing_reversed(self):
+        gig = graph((1, 0, 30, 0, 30), (2, 0, 30, 0, 30))
+        ax = viz.plot_genomes(gig, [1, 2], directions=True)
+        assert len(ax.lines) == 2  # forwards chevrons along each genome
+
+    def test_directions_use_the_mode(self):
+        # The root's genome is copied twice into A, the second copy inverted; u inherits both
+        # copies, v only the first. The first MRCA of u and v is A, with no reversal, but u's
+        # second copy is closest (through the root) to v's, reversed
+        tables = gigl.Tables()
+        root = tables.nodes.add_row(2)
+        a = tables.nodes.add_row(1)
+        u = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        v = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(a, root, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(a, root, child_left=10, child_right=20, parent_left=10, parent_right=0)
+        tables.iedges.add_row(u, a, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(v, a, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.sort()
+        gig = tables.graph()
+        assert len(viz.plot_genomes(gig, [u, v]).lines) == 0
+        ax = viz.plot_genomes(gig, [u, v], mode="closest_homologues")
+        widths = [line.get_markeredgewidth() for line in ax.lines]
+        assert max(widths) > min(widths)  # bold where reversed
+
+    def test_directions_clash_with_a_feature(self):
+        regions = {1: {"direction": ([0], [5])}}
+        with pytest.raises(ValueError, match="named 'direction'"):
+            viz.plot_genomes(self.inversion(), [1, 2], features=regions)
+
+    def test_directions_clash_with_a_grouped_feature(self):
+        regions = {1: {"annotations": {"direction": ([0], [5], "red")}}}
+        with pytest.raises(ValueError, match="named 'direction'"):
+            viz.plot_genomes(self.inversion(), [1, 2], features=regions)
+
+    def test_directions_clash_with_a_group(self):
+        regions = {1: {"direction": {"exon": ([2], [6], "red")}}}
+        with pytest.raises(ValueError, match="named 'direction'"):
+            viz.plot_genomes(self.inversion(), [1, 2], features=regions)
+
+    def test_directions_with_a_genome_drawn_twice(self):
+        ax = viz.plot_genomes(self.inversion(), [1, 1], directions=True)
+        assert len(ax.lines) == 2  # chevrons along both rows
+
+    def test_directions_with_an_empty_reference(self):
+        # Genome 3 has no material: there is nothing to show directions along
+        tables = self.inversion().tables.copy()
+        empty = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        ax = viz.plot_genomes(tables.graph(), [empty, 2], directions=True)
+        assert len(ax.lines) == 0
+
+    def test_bad_directions(self):
+        with pytest.raises(ValueError, match="None, True or False"):
+            viz.plot_genomes(self.inversion(), [1, 2], directions=0)
+
+    def test_directions_only_where_reversed(self):
+        # By default, only the material homologous to the part of genome 1 (the first, so the
+        # reference) that is reversed in genome 2, its 10 to 20, has chevrons: thin in genome 1,
+        # bold in genome 2
+        ax = viz.plot_genomes(self.inversion(), [1, 2])
+        forwards, backwards = sorted(ax.lines, key=lambda line: line.get_markeredgewidth())
+        assert forwards.get_markeredgewidth() < backwards.get_markeredgewidth()
+        assert min(forwards.get_xdata()) >= 10
+        assert max(forwards.get_xdata()) <= 20
+        # With nothing reversed, no chevrons
+        gig = graph((1, 0, 30, 0, 30), (2, 0, 30, 0, 30))
+        assert len(viz.plot_genomes(gig, [1, 2]).lines) == 0
 
     def test_bands_joining_features(self):
         # The region homologous to the root's 10 to 20 in each genome: the band joining them is
@@ -420,7 +500,7 @@ class TestPlotInheritance:
     def test_a_band_for_each_iedge(self):
         ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]])
         assert len(ax.collections[0].get_paths()) == 5
-        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["inherited"]
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["direction", "inherited"]
 
     def test_inversion_crosses_over(self):
         # The band of node 1's inverted iedge, from the bottom of the parent's bar (placed at
@@ -444,7 +524,7 @@ class TestPlotInheritance:
 
     def test_features(self):
         ax = viz.plot_inheritance(pedigree(), [[0], [1, 2]], features={2: {"exon": ([5], [8])}})
-        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["exon", "inherited"]
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["direction", "exon", "inherited"]
 
     @staticmethod
     def region():
@@ -506,6 +586,34 @@ class TestPlotInheritance:
     def test_no_end_labels(self):
         ax = viz.plot_inheritance(pedigree(), [[0], [1]], label_ends=False)
         assert [t.get_text() for t in ax.texts] == ["0", "1"]
+
+
+class TestPlotInheritanceDirections:
+    def test_directions_only_where_reversed(self):
+        # Only the root's 10 to 20, and the material homologous to it, have chevrons
+        gig = TestPlotGenomes.inversion()
+        ax = viz.plot_inheritance(gig, [[0], [1, 2]])
+        widths = sorted(line.get_markeredgewidth() for line in ax.lines)
+        assert len(widths) == 3  # one interval in each genome
+        assert widths[-1] > widths[0]  # bold only in genome 1
+        assert widths.count(widths[-1]) == 1
+
+    def test_directions_with_an_empty_top_row(self):
+        # The reference is the first genome of the first row that has any
+        gig = TestPlotGenomes.inversion()
+        ax = viz.plot_inheritance(gig, [[], [0], [1, 2]])
+        assert len(ax.lines) == 3
+        viz.plot_inheritance(gig, [[], [0], [1, 2]], directions=False)
+
+    def test_directions(self):
+        # Genome 1 has the root's 10 to 20 reversed: the root and both genomes have chevrons,
+        # bold only along genome 1's reversed interval
+        gig = TestPlotGenomes.inversion()
+        ax = viz.plot_inheritance(gig, [[0], [1, 2]], directions=True)
+        widths = sorted(line.get_markeredgewidth() for line in ax.lines)
+        assert len(widths) == 5  # the root's one interval, genome 1's three and genome 2's one
+        assert widths[-1] > widths[0]
+        assert widths.count(widths[-1]) == 1
 
 
 class TestPlotHomology:

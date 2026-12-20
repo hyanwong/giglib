@@ -99,7 +99,7 @@ microsatellites, the centromere and founders) can be drawn in one figure without
 | Greys, as bands across the bar | repeat arrays: microsatellites, darker for longer repeat units (grouped by unit length in the legend) |
 | The darkest grey, as a band narrower than the bar (the bar pinched) | the centromere |
 | Marks, extending above and below the bar (black by default; `marks`) | small events that must stand out however short, e.g. indels |
-| Chevrons along a feature (thin forwards, bold reversed), for a kind with a reversed interval in the plot (its intervals then all have them) | direction, e.g. of an inverted region |
+| Chevrons along a feature (thin forwards, bold reversed), for a kind with a reversed interval in the plot (its intervals then all have them) | direction, e.g. of an inverted region; in {func}`~giglib.tools.viz.plot_genomes` and {func}`~giglib.tools.viz.plot_inheritance`, also the direction of the material relative to the first genome drawn, wherever it is reversed in any genome (`directions=True` everywhere, `False` nowhere) |
 | Colours, filling the bar | similarity, e.g. which founder each part descends from (a painting) |
 | Black outlines (optional; `outline`) | picking out features drawn over a painting, e.g. microsatellites |
 | Bands between genomes | homology or inheritance, crossing over where reversed, coloured where they join features of the same kind |
