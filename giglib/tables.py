@@ -3043,6 +3043,12 @@ class Tables:
         Remove the empty space at the left of each genome, as _tskit_'s ``trim()`` does,
         by shifting its coordinates down: e.g. after :meth:`keep_intervals`.
 
+        The rule is to keep genomes aligned wherever the graph says explicitly that their
+        coordinates are identical: genomes joined by an iedge with the same child and parent
+        intervals are shifted together. No offset is worked out through other iedges (e.g.
+        inversions, or iedges that shift positions), as a GIG has no global coordinate system
+        to align them to.
+
         In _tskit_, every genome shares one coordinate system, so all are shifted by the
         same amount. In a GIG, each genome has its own coordinates, and the space at their
         left can differ (e.g. a region starts further right in a genome with a longer
@@ -3062,8 +3068,9 @@ class Tables:
         left. Colinear GIGs (e.g. from _tskit_) stay colinear: every genome connected to
         another through iedges is shifted by the same amount. Only groups of genomes with no
         iedges between them at all (e.g. a part of the graph unrelated to the rest) are shifted
-        separately, each by its own first position. Empty space at the right needs no removing, as the length of a
-        genome is worked out from its iedges (see :meth:`Graph.sequence_length`).
+        separately, each by its own first position. Empty space at the right needs no
+        removing, as the length of a genome is worked out from its iedges (see
+        :meth:`Graph.sequence_length`).
         Coordinates recorded in metadata (e.g. those of features recorded on nodes) are not
         changed.
         """
