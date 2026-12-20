@@ -1,6 +1,7 @@
 import bisect
 import collections
 import dataclasses
+import heapq
 import itertools
 import logging
 import math
@@ -2910,6 +2911,240 @@ class Tables:
             use the sample nodes.
         """
         self.simplify(nodes, iedges_only=True)
+
+    def keep_intervals(self, node, intervals, *, chromosome=0):
+        """
+        Keep only the material that shares its ancestry with the given intervals of one
+        genome, removing the rest of each iedge (and the mutations at the positions
+        removed). The intervals are traced up to where their positions have no parent,
+        and everything that descends from there is kept, in every genome: so a
+        duplicated copy of a region is kept, as are inverted copies, and a genome that
+        has lost the region keeps nothing of it. Nodes are unchanged, so nodes that keep
+        nothing remain, with no iedges (:meth:`simplify` removes them). As in _tskit_'s
+        ``keep_intervals()``, coordinates are unchanged: use :meth:`trim` to remove the
+        space left at the left of each genome.
+
+        If each genome has the region once, on the same chromosome, in the same orientation
+        and with no insertions or deletions within it, then after :meth:`trim` the result is
+        colinear, so it can be converted to a tree sequence (see
+        :meth:`Graph.to_tree_sequence`). Only material that shares ancestry with the
+        intervals of ``node`` is kept, whereas _tskit_'s ``keep_intervals()`` keeps every edge
+        that overlaps them. So on a colinear GIG in which all material in the intervals
+        descends from the same ancestors as ``node`` (e.g. a tree sequence with a single root
+        over the region), ``keep_intervals()`` then ``trim()`` gives the same as _tskit_'s
+        ``keep_intervals(intervals, simplify=False).trim()``.
+
+        :param int node: The ID of the node whose genome the intervals are on
+        :param list intervals: A list of ``(left, right)`` intervals of the genome of
+            ``node``
+        :param int chromosome: The chromosome of ``node`` that the intervals are on
+            (default: 0)
+        """
+        self._require_iedge_flags(ValidityFlags.IEDGES_FOR_TRACING, "keep_intervals()")
+        if not 0 <= node < len(self.nodes):
+            raise ValueError(f"Node {node} is not in the node table")
+        for left, right in intervals:
+            if not 0 <= left < right:
+                raise ValueError(f"Interval ({left}, {right}) must have 0 <= left < right")
+        kept_flags = self._order_independent_flags()
+        times = self.nodes.time
+        iedges = self.iedges
+
+        # 1. Trace the intervals up (youngest node first, so a node is reached from all
+        # its descendants before it is visited), to where their positions have no parent
+        ancestral = {(node, chromosome): interval_sets.normalise(intervals)}
+        tops = {}
+        queue = [(times[node], node, chromosome)]
+        while queue:
+            _, u, c = heapq.heappop(queue)
+            material = ancestral[(u, c)]
+            covered = []
+            for i in iedges.ids_for_child(u, chromosome=c):
+                ie = iedges[i]
+                covered.append((ie.child_left, ie.child_right))
+                to_parent = PositionMap.from_iedge(ie)
+                for left, right in interval_sets.overlapping(material, ie.child_left, ie.child_right):
+                    ends = to_parent.interval(max(left, ie.child_left), min(right, ie.child_right))
+                    key = (ie.parent, ie.parent_chromosome)
+                    if key not in ancestral:
+                        ancestral[key] = []
+                        heapq.heappush(queue, (times[ie.parent], ie.parent, ie.parent_chromosome))
+                    interval_sets.add(ancestral[key], min(ends), max(ends))
+            top = interval_sets.subtract(material, interval_sets.normalise(covered))
+            if top:
+                tops[(u, c)] = top
+
+        # 2. Trace down from there (oldest node first, so a node is reached from all its
+        # ancestors before it is visited), keeping the parts of the iedges that carry it
+        ids_for_parent = collections.defaultdict(list)
+        for i, parent in enumerate(iedges.parent):
+            ids_for_parent[int(parent)].append(i)
+        kept = {key: list(material) for key, material in tops.items()}
+        queue = [(-times[u], u, c) for u, c in tops]
+        heapq.heapify(queue)
+        pieces = collections.defaultdict(list)  # the parts of each iedge to keep
+        while queue:
+            _, u, c = heapq.heappop(queue)
+            material = kept[(u, c)]
+            for i in ids_for_parent[u]:
+                ie = iedges[i]
+                if ie.parent_chromosome != c:
+                    continue
+                to_child = PositionMap.from_iedge(ie).inverse()
+                low, high = sorted((ie.parent_left, ie.parent_right))
+                for left, right in interval_sets.overlapping(material, low, high):
+                    ends = to_child.interval(max(left, low), min(right, high))
+                    child_left, child_right = min(ends), max(ends)
+                    pieces[i].append((child_left, child_right))
+                    key = (ie.child, ie.child_chromosome)
+                    if key not in kept:
+                        kept[key] = []
+                        heapq.heappush(queue, (-times[ie.child], ie.child, ie.child_chromosome))
+                    interval_sets.add(kept[key], child_left, child_right)
+
+        new_iedges = IEdgeTable()
+        for i in sorted(pieces):
+            ie = iedges[i]
+            to_parent = PositionMap.from_iedge(ie)
+            for child_left, child_right in sorted(pieces[i]):
+                parent_left, parent_right = to_parent.interval(child_left, child_right)
+                new_iedges.add_row(
+                    ie.child,
+                    ie.parent,
+                    child_left=child_left,
+                    child_right=child_right,
+                    parent_left=parent_left,
+                    parent_right=parent_right,
+                    child_chromosome=ie.child_chromosome,
+                    parent_chromosome=ie.parent_chromosome,
+                    edge=ie.edge,
+                )
+        new_mutations = MutationTable()
+        for m in self.mutations:
+            if interval_sets.contains(kept.get((m.node, m.chromosome), []), m.position):
+                new_mutations.add_row(
+                    m.node,
+                    m.position,
+                    m.derived_state,
+                    chromosome=m.chromosome,
+                    time=None if is_unknown_time(m.time) else m.time,
+                    flags=m.flags,
+                    metadata=m.metadata,
+                )
+        self.iedges = new_iedges
+        self.mutations = new_mutations
+        self.sort()
+        self._keep_iedge_flags(kept_flags)
+
+    def trim(self):
+        """
+        Remove the empty space at the left of each genome, as _tskit_'s ``trim()`` does,
+        by shifting its coordinates down: e.g. after :meth:`keep_intervals`.
+
+        In _tskit_, every genome shares one coordinate system, so all are shifted by the
+        same amount. In a GIG, each genome has its own coordinates, and the space at their
+        left can differ (e.g. a region starts further right in a genome with a longer
+        microsatellite before it). But shifting each genome by its own first position
+        isn't right either: a genome that has only part of a region (e.g. an ancestor
+        through which only part of it passes) starts further right than its relatives,
+        and shifting it further would misalign positions that were aligned. So genomes
+        joined by an iedge that keeps their coordinates (with the same child and parent
+        intervals) are shifted together, by the smallest first position among them, and
+        each genome on its own is shifted by its first position. The first position of a
+        genome on a chromosome is the first with any material (in an iedge above or below
+        it, or with a mutation above it).
+
+        For example, a genome that has lost the first part of a region, or has it inverted,
+        is shifted by its own first position, unless an aligned part joins it to its
+        relatives, in which case they are shifted together, and may keep some space at their
+        left. Colinear GIGs (e.g. from _tskit_) stay colinear: every genome connected to
+        another through iedges is shifted by the same amount. Only groups of genomes with no
+        iedges between them at all (e.g. a part of the graph unrelated to the rest) are shifted
+        separately, each by its own first position. Empty space at the right needs no removing, as the length of a
+        genome is worked out from its iedges (see :meth:`Graph.sequence_length`).
+        Coordinates recorded in metadata (e.g. those of features recorded on nodes) are not
+        changed.
+        """
+        kept_flags = self._order_independent_flags()
+        # Group the genomes (on each chromosome) joined by iedges that keep their
+        # coordinates, with a union-find structure
+        # Check the references that sort() needs before changing anything, so that the
+        # tables are left unchanged if they are wrong. (The validity flags could often skip
+        # this, but it is a quick NumPy check, negligible next to the loops over every row
+        # below; worth revisiting only if those are vectorized.)
+        for column in (self.iedges.child, self.iedges.parent, self.mutations.node):
+            if len(column) > 0 and (column.min() < 0 or column.max() >= len(self.nodes)):
+                raise ValueError("Iedges or mutations refer to nodes that are not in the node table")
+        # Union-find, with path compression and union by size, so that long chains of
+        # iedges (e.g. from many recombinations) take near-linear time
+        group_of = {}
+        size = {}
+
+        def group(key):
+            root = key
+            while group_of.setdefault(root, root) != root:
+                root = group_of[root]
+            while key != root:
+                group_of[key], key = root, group_of[key]
+            return root
+
+        def join(a, b):
+            a, b = group(a), group(b)
+            if a != b:
+                if size.get(a, 1) < size.get(b, 1):
+                    a, b = b, a
+                group_of[b] = a
+                size[a] = size.get(a, 1) + size.get(b, 1)
+
+        first = {}
+
+        def material_at(key, x):
+            first[key] = min(first.get(key, x), x)
+
+        for ie in self.iedges:
+            child, parent = (ie.child, ie.child_chromosome), (ie.parent, ie.parent_chromosome)
+            material_at(child, ie.child_min)
+            material_at(parent, min(ie.parent_left, ie.parent_right))
+            if ie.child_left == ie.parent_left and ie.child_right == ie.parent_right:
+                join(child, parent)
+        for m in self.mutations:
+            material_at((m.node, m.chromosome), m.position)
+        group_first = {}
+        for key, x in first.items():
+            g = group(key)
+            group_first[g] = min(group_first.get(g, x), x)
+        shift = {key: group_first[group(key)] for key in first}
+
+        new_iedges = IEdgeTable()
+        for ie in self.iedges:
+            child_shift = shift[(ie.child, ie.child_chromosome)]
+            parent_shift = shift[(ie.parent, ie.parent_chromosome)]
+            new_iedges.add_row(
+                ie.child,
+                ie.parent,
+                child_left=ie.child_left - child_shift,
+                child_right=ie.child_right - child_shift,
+                parent_left=ie.parent_left - parent_shift,
+                parent_right=ie.parent_right - parent_shift,
+                child_chromosome=ie.child_chromosome,
+                parent_chromosome=ie.parent_chromosome,
+                edge=ie.edge,
+            )
+        new_mutations = MutationTable()
+        for m in self.mutations:
+            new_mutations.add_row(
+                m.node,
+                m.position - shift[(m.node, m.chromosome)],
+                m.derived_state,
+                chromosome=m.chromosome,
+                time=None if is_unknown_time(m.time) else m.time,
+                flags=m.flags,
+                metadata=m.metadata,
+            )
+        self.iedges = new_iedges
+        self.mutations = new_mutations
+        self.sort()
+        self._keep_iedge_flags(kept_flags)
 
     def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
         """

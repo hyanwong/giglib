@@ -975,6 +975,34 @@ class Graph:
         new_tables.trim_to_ancestry(None if nodes is None else [as_id(u) for u in nodes])
         return new_tables.graph()
 
+    def keep_intervals(self, node, intervals, *, chromosome=0):
+        """
+        Return a new GIG keeping only the material that shares its ancestry with the
+        given intervals of the genome of ``node``. See :meth:`Tables.keep_intervals`.
+
+        :param int node: The node ID (or :class:`~giglib.graph.Node` object) whose
+            genome the intervals are on
+        :param list intervals: A list of ``(left, right)`` intervals
+        :param int chromosome: The chromosome the intervals are on (default: 0)
+        :return: A new GIG object
+        :rtype: Graph
+        """
+        tables = self.dump_tables()
+        tables.keep_intervals(as_id(node), intervals, chromosome=chromosome)
+        return tables.graph()
+
+    def trim(self):
+        """
+        Return a new GIG with the empty space at the left of each genome removed. See
+        :meth:`Tables.trim`, which describes how much each genome is shifted.
+
+        :return: A new GIG object
+        :rtype: Graph
+        """
+        tables = self.dump_tables()
+        tables.trim()
+        return tables.graph()
+
     def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
         """
         Simplify a GIG, keeping only what is needed to describe the ancestry of the
