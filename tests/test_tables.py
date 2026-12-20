@@ -1889,6 +1889,304 @@ class TestPosition:
         assert gig.haplotype(1, **gigl.Segment(1, 4, 1)) == "CGT"
 
 
+class TestKeepIntervals:
+    @staticmethod
+    def rearranged_tables():
+        # An ancestor (node 0) with a genome of 100, and three descendants: one with a
+        # tandem duplication of [20, 40), one with it inverted, and one with it deleted
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        duplicated, inverted, deleted = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(3))
+        tables.iedges.add_row(duplicated, ancestor, child_left=0, child_right=40, parent_left=0, parent_right=40)
+        tables.iedges.add_row(duplicated, ancestor, child_left=40, child_right=60, parent_left=20, parent_right=40)
+        tables.iedges.add_row(duplicated, ancestor, child_left=60, child_right=120, parent_left=40, parent_right=100)
+        tables.iedges.add_row(inverted, ancestor, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(inverted, ancestor, child_left=20, child_right=40, parent_left=40, parent_right=20)
+        tables.iedges.add_row(inverted, ancestor, child_left=40, child_right=100, parent_left=40, parent_right=100)
+        tables.iedges.add_row(deleted, ancestor, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(deleted, ancestor, child_left=20, child_right=80, parent_left=40, parent_right=100)
+        tables.mutations.add_row(ancestor, 30, "A")
+        tables.mutations.add_row(ancestor, 70, "C")
+        tables.mutations.add_row(duplicated, 45, "G")
+        tables.mutations.add_row(duplicated, 10, "T")
+        tables.sort()
+        tables.validate()
+        return tables
+
+    @staticmethod
+    def iedge_tuples(tables):
+        return sorted(
+            (ie.child, ie.child_left, ie.child_right, ie.parent, ie.parent_left, ie.parent_right)
+            for ie in tables.iedges
+        )
+
+    def test_every_copy_is_kept(self):
+        tables = self.rearranged_tables()
+        tables.keep_intervals(0, [(20, 40)])
+        assert self.iedge_tuples(tables) == [
+            (1, 20, 40, 0, 20, 40),
+            (1, 40, 60, 0, 20, 40),  # the duplicate
+            (2, 20, 40, 0, 40, 20),  # inverted
+        ]  # nothing of the deleted region in node 3
+        assert [(m.node, m.position) for m in tables.mutations] == [(0, 30), (1, 45)]
+        tables.graph()
+
+    def test_on_another_chromosome(self):
+        # Node 1 has [20, 50) of the ancestor's chromosome 0 moved to its chromosome 1;
+        # node 2 has the ancestor's chromosome 0 unchanged
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        moved, unchanged = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        tables.iedges.add_row(moved, ancestor, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.iedges.add_row(
+            moved, ancestor, child_left=0, child_right=30, parent_left=20, parent_right=50, child_chromosome=1
+        )
+        tables.iedges.add_row(moved, ancestor, child_left=20, child_right=70, parent_left=50, parent_right=100)
+        tables.iedges.add_row(unchanged, ancestor, child_left=0, child_right=100, parent_left=0, parent_right=100)
+        tables.mutations.add_row(ancestor, 30, "A")  # in the region
+        tables.mutations.add_row(ancestor, 60, "C")
+        tables.mutations.add_row(moved, 10, "G", chromosome=1)  # in the region
+        tables.mutations.add_row(moved, 25, "T", chromosome=1)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(moved, [(5, 25)], chromosome=1)
+        assert sorted(
+            (ie.child, ie.child_chromosome, ie.child_left, ie.child_right, ie.parent_left, ie.parent_right)
+            for ie in tables.iedges
+        ) == [(1, 1, 5, 25, 25, 45), (2, 0, 25, 45, 25, 45)]
+        assert [(m.node, m.chromosome, m.position) for m in tables.mutations] == [(0, 0, 30), (1, 1, 10)]
+
+    def test_picked_on_a_copy(self):
+        # The second copy of the duplicated region traces up to the same ancestral
+        # region, so picking it keeps the same material
+        expected = self.rearranged_tables()
+        expected.keep_intervals(0, [(20, 40)])
+        tables = self.rearranged_tables()
+        tables.keep_intervals(1, [(40, 60)])
+        assert self.iedge_tuples(tables) == self.iedge_tuples(expected)
+
+    def test_part_of_an_inversion(self):
+        # [20, 25) of the inverted genome comes from (40, 35] of the ancestor
+        tables = self.rearranged_tables()
+        tables.keep_intervals(2, [(20, 25)])
+        assert self.iedge_tuples(tables) == [
+            (1, 35, 40, 0, 35, 40),
+            (1, 55, 60, 0, 35, 40),
+            (2, 20, 25, 0, 40, 35),
+        ]
+
+    def test_trim(self):
+        tables = self.rearranged_tables()
+        tables.keep_intervals(0, [(20, 40)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [
+            (1, 0, 20, 0, 0, 20),
+            (1, 20, 40, 0, 0, 20),
+            (2, 0, 20, 0, 20, 0),
+        ]
+        assert [(m.node, m.position) for m in tables.mutations] == [(0, 10), (1, 25)]
+        gig = tables.graph()
+        assert gig.sequence_length(0) == 20
+        assert gig.sequence_length(1) == 40
+
+    def test_trim_an_inverted_copy(self):
+        # [25, 30) of the ancestor is at [30, 35) of the inverted genome. No iedge of that
+        # genome keeps its coordinates, so it is shifted by its own first position, 30
+        tables = self.rearranged_tables()
+        tables.keep_intervals(0, [(25, 30)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [
+            (1, 0, 5, 0, 0, 5),
+            (1, 20, 25, 0, 0, 5),
+            (2, 0, 5, 0, 5, 0),
+        ]
+
+    def test_trim_picked_on_an_inverted_copy(self):
+        expected = self.rearranged_tables()
+        expected.keep_intervals(0, [(25, 30)])
+        expected.trim()
+        tables = self.rearranged_tables()
+        tables.keep_intervals(2, [(30, 35)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == self.iedge_tuples(expected)
+
+    def test_trim_genomes_of_different_lengths(self):
+        # One descendant has an extra copy of [20, 30) to the left of the region kept,
+        # e.g. a longer microsatellite, so the region is 10 further right in its genome
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        longer, same = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        tables.iedges.add_row(longer, ancestor, child_left=0, child_right=30, parent_left=0, parent_right=30)
+        tables.iedges.add_row(longer, ancestor, child_left=30, child_right=40, parent_left=20, parent_right=30)
+        tables.iedges.add_row(longer, ancestor, child_left=40, child_right=110, parent_left=30, parent_right=100)
+        tables.iedges.add_row(same, ancestor, child_left=0, child_right=100, parent_left=0, parent_right=100)
+        tables.sort()
+        tables.validate()
+        untrimmed = tables.copy()
+        untrimmed.keep_intervals(ancestor, [(50, 70)])
+        assert self.iedge_tuples(untrimmed) == [(1, 60, 80, 0, 50, 70), (2, 50, 70, 0, 50, 70)]
+        tables.keep_intervals(ancestor, [(50, 70)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 0, 20, 0, 0, 20), (2, 0, 20, 0, 0, 20)]
+
+    def test_trim_a_region_spanning_two_copies(self):
+        # A child with two copies of its parent's genome: picking both copies on the child
+        # traces each to the parent twice (once through each copy), so the start of the
+        # region would be at -10 in one of the copies, but no genome is shifted right
+        tables = gigl.Tables()
+        parent = tables.nodes.add_row(1)
+        child = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(child, parent, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(child, parent, child_left=10, child_right=20, parent_left=0, parent_right=10)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(child, [(0, 20)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 0, 10, 0, 0, 10), (1, 10, 20, 0, 0, 10)]
+
+    def test_edge_ids_kept(self):
+        tables = self.rearranged_tables()
+        tables.iedges.clear()
+        tables.iedges.add_row(1, 0, child_left=0, child_right=40, parent_left=0, parent_right=40, edge=7)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(0, [(10, 20), (25, 30)])
+        assert list(tables.iedges.edge) == [7, 7]
+
+    def test_no_intervals(self):
+        tables = self.rearranged_tables()
+        tables.keep_intervals(0, [])
+        assert len(tables.iedges) == 0
+        assert len(tables.mutations) == 0
+        tables.trim()
+        assert len(tables.iedges) == 0
+
+    @pytest.mark.parametrize("node", [-1, 4])
+    def test_bad_node(self, node):
+        tables = self.rearranged_tables()
+        with pytest.raises(ValueError, match="not in the node table"):
+            tables.keep_intervals(node, [(20, 40)])
+        assert len(tables.iedges) == 8
+
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_same_as_tskit(self, seed):
+        # Includes ancestral nodes that inherit only part of the region, which must stay
+        # aligned with their relatives
+        intervals = [(200, 500), (700, 760)]
+        ts = msprime.sim_ancestry(5, sequence_length=1000, recombination_rate=1e-3, random_seed=seed)
+        ts = msprime.sim_mutations(ts, rate=1e-2, random_seed=seed)
+        expected = ts.keep_intervals(intervals, simplify=False).trim().simplify()
+        gig = gigl.Graph.from_tree_sequence(ts).keep_intervals(0, intervals).trim()
+        result = gig.to_tree_sequence().simplify()
+        assert result.sequence_length == expected.sequence_length
+        assert list(result.haplotypes()) == list(expected.haplotypes())
+        assert result.breakpoints(as_array=True).tolist() == expected.breakpoints(as_array=True).tolist()
+        for tree, expected_tree in zip(result.trees(), expected.trees()):
+            assert tree.parent_dict == expected_tree.parent_dict
+
+    @staticmethod
+    def one_changed(rows):
+        # An ancestor (node 0) with a genome of 500, a sample (node 1) with the iedges given,
+        # and an unchanged sample (node 2)
+        tables = gigl.Tables()
+        tables.nodes.add_row(1)
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        for child_left, child_right, parent_left, parent_right in rows:
+            tables.iedges.add_row(
+                1, 0, child_left=child_left, child_right=child_right, parent_left=parent_left, parent_right=parent_right
+            )
+        tables.iedges.add_row(2, 0, child_left=0, child_right=500, parent_left=0, parent_right=500)
+        tables.sort()
+        tables.validate()
+        return tables
+
+    def test_trim_a_deletion_of_the_start(self):
+        # Sample 1 has lost the first 10 positions of the region [200, 500), so its material
+        # starts at 200, and it is shifted by 200, like the others (to which none of its
+        # iedges keeps its coordinates)
+        tables = self.one_changed([(0, 200, 0, 200), (200, 490, 210, 500)])
+        tables.keep_intervals(0, [(200, 500)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 0, 290, 0, 10, 300), (2, 0, 300, 0, 0, 300)]
+
+    def test_trim_an_inversion_across_the_start(self):
+        # Sample 1 has [150, 250) of the ancestor inverted, so the start of the region
+        # [200, 500) is inverted to its position 199, and its material starts at 150. Its
+        # last part, [250, 500), keeps its coordinates, so it is shifted with the ancestor
+        # (and so with sample 2), all by 150: the ancestor and sample 2 keep 50 positions
+        # of space at their left, so that this part stays aligned
+        tables = self.one_changed([(0, 150, 0, 150), (150, 250, 250, 150), (250, 500, 250, 500)])
+        tables.keep_intervals(0, [(200, 500)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [
+            (1, 0, 50, 0, 100, 50),
+            (1, 100, 350, 0, 100, 350),
+            (2, 50, 350, 0, 50, 350),
+        ]
+
+    def test_trim_keeps_aligned_genomes_aligned(self):
+        # An ancestor (node 1) with only part of the region: it is shifted with its
+        # relatives, not by its own first position
+        tables = gigl.Tables()
+        root = tables.nodes.add_row(2)
+        ancestor = tables.nodes.add_row(1)
+        sample = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(ancestor, root, child_left=30, child_right=60, parent_left=30, parent_right=60)
+        tables.iedges.add_row(sample, root, child_left=0, child_right=30, parent_left=0, parent_right=30)
+        tables.iedges.add_row(sample, ancestor, child_left=30, child_right=60, parent_left=30, parent_right=60)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(sample, [(20, 60)])
+        tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 10, 40, 0, 10, 40), (2, 0, 10, 0, 0, 10), (2, 10, 40, 1, 10, 40)]
+
+    def test_trim_a_long_chain_of_groups(self):
+        # Child i inherits [100, 101) from root i and [101, 102) from root i + 1, so all
+        # the genomes form one group, joined through a long chain
+        n = 2000
+        tables = gigl.Tables()
+        roots = [tables.nodes.add_row(1) for _ in range(n + 1)]
+        for i in range(n):
+            child = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+            tables.iedges.add_row(child, roots[i], child_left=100, child_right=101, parent_left=100, parent_right=101)
+            tables.iedges.add_row(
+                child, roots[i + 1], child_left=101, child_right=102, parent_left=101, parent_right=102
+            )
+        tables.sort()
+        tables.trim()
+        assert {(ie.child_left, ie.child_right) for ie in tables.iedges} == {(0, 1), (1, 2)}
+
+    def test_trim_a_reversed_child_interval(self):
+        # Not valid, but trim() needs no validity, so it must not make negative positions
+        tables = gigl.Tables()
+        parent = tables.nodes.add_row(1)
+        child = tables.nodes.add_row(0)
+        tables.iedges.add_row(child, parent, child_left=20, child_right=10, parent_left=30, parent_right=40)
+        tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 10, 0, 0, 0, 10)]
+
+    def test_trim_a_missing_node_changes_nothing(self):
+        tables = gigl.Tables()
+        parent = tables.nodes.add_row(1)
+        child = tables.nodes.add_row(0)
+        tables.iedges.add_row(child, parent, child_left=10, child_right=20, parent_left=10, parent_right=20)
+        tables.mutations.add_row(2, 15, "A")  # node 2 isn't in the node table
+        with pytest.raises(ValueError, match="not in the node table"):
+            tables.trim()
+        assert self.iedge_tuples(tables) == [(1, 10, 20, 0, 10, 20)]
+        assert tables.mutations[0].position == 15
+
+    def test_trim_graph(self):
+        gig = self.rearranged_tables().graph().keep_intervals(0, [(20, 40)]).trim()
+        assert gig.sequence_length(0) == 20
+
+    def test_bad_interval(self):
+        tables = self.rearranged_tables()
+        with pytest.raises(ValueError, match="0 <= left < right"):
+            tables.keep_intervals(0, [(30, 20)])
+
+
 class TestDecapitate:
     @staticmethod
     def three_generation_tables(with_individuals):

@@ -61,6 +61,17 @@ without changing their haplotypes or homology (see {ref}`sec_design_simplificati
 `trim_to_ancestry()` only removes the material of the iedges that doesn't reach the samples (or
 other nodes, if given), leaving the nodes and mutations unchanged, and
 `decapitate()` removes everything older than a given time.
+`keep_intervals(node, intervals)` keeps only the material that shares its ancestry with some
+intervals of one genome: the intervals are traced up to where their positions have no parent, and
+everything that descends from there is kept, in every genome (so every copy of a duplicated region,
+in either orientation). As in _tskit_, coordinates are unchanged, and `trim()` then removes the
+space at the left of each genome. Unlike in _tskit_, the shift can differ between genomes, as each
+has its own coordinates (e.g. a region starts further right in a genome with a longer
+microsatellite before it), but genomes joined by iedges that keep their coordinates are shifted
+together, so that they stay aligned. (The length of a genome is worked out from its iedges, so
+there is nothing to remove at the right.) For example, keeping a region that each genome has once,
+on the same chromosome, in the same orientation, with no insertions or deletions within it, and trimming, gives a colinear
+GIG that can be converted to a tree sequence.
 
 **Tools.** The experimental {ref}`giglib.tools <sec_tools>` package has extras built on these:
 converting tree sequences with indels, finding and plotting homology, and some simple

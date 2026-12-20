@@ -117,6 +117,7 @@ Some examples of what methods require:
 | `tables.iedges.ids_for_child()` | `IEDGES_FOR_CHILD_ADJACENT`, `IEDGES_FOR_CHILD_PRIMARY_ORDER_CHR_ASC` |
 | `tables.find_homology()` | `IEDGES_FOR_TRACING` |
 | `tables.trim_to_ancestry()` | `IEDGES_FOR_TRACING` |
+| `tables.keep_intervals()` | `IEDGES_FOR_TRACING` |
 | `tables.simplify()` | `IEDGES_FOR_TRACING` |
 | `tables.iedges.squash()` | `IEDGES_WITHIN_CHILD_SORTED` |
 | `tables.graph()` | `GIG` (everything) |
@@ -329,6 +330,8 @@ need, and the flags they leave on their output:
 |---|---|---|
 | {meth}`~giglib.Tables.simplify` (and {meth}`~giglib.Tables.trim_to_ancestry`) | `IEDGES_FOR_TRACING` | all the flags (it builds new tables, and validates them) |
 | {meth}`~giglib.Tables.decapitate` | none, unless there are mutations to keep (with the default `discard_old_mutations=False`), when the tables must form a valid GIG | the input's order-independent flags, plus the ordering flags |
+| {meth}`~giglib.Tables.keep_intervals` | `IEDGES_FOR_TRACING` | the input's order-independent flags, plus the ordering flags |
+| {meth}`~giglib.Tables.trim` | (none) | the input's order-independent flags, plus the ordering flags |
 | {meth}`~giglib.Tables.remove_non_ancestral_nodes` | `IEDGES_PARENT_OLDER_THAN_CHILD` (so that node IDs are valid) | all the flags |
 | {meth}`~giglib.Tables.sort` | (none) | adds the ordering flags |
 
@@ -336,8 +339,10 @@ The "order-independent" flags ({data}`~giglib.ValidityFlags.IEDGES_ORDER_INDEPEN
 guarantees that still hold if iedges are removed or reordered, or trimmed to part of their
 interval (at integer positions, with the child and parent intervals trimmed to corresponding
 positions), with node times unchanged. An example is that parents are older than children.
-`decapitate()` builds its output from the input iedges in this way, so it keeps any of these
-flags that the input had ({issue}`181`). Those that depend on node times
+`decapitate()` and `keep_intervals()` build their output from the input iedges in this way, so
+they keep any of these flags that the input had ({issue}`181`). `trim()` shifts the coordinates
+of each genome, by the same amount in every iedge above or below it, which keeps them too. Those
+that depend on node times
 are rechecked first if the node table has changed since they were checked.
 
 `simplify()` also keeps the mutation flags, as its output is valid by construction: it moves a
