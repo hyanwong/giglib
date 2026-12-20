@@ -117,8 +117,9 @@ class TestSampleCrossover:
         assert expected == {(x, x) for x in range(1, 10)} | {(x, x - 3) for x in range(14, 23)}
         assert sampled(tables, min_chain_length=23) == expected
         assert allowed(tables, min_chain_length=24) == []
-        assert sampled(tables, min_chain_length=24) == {None}
-        assert sampled(tables, min_chain_length=20, max_gap=2) == {None}
+        # (with no crossover allowed, every draw gives None, so a few draws are enough)
+        assert sampled(tables, n=5, min_chain_length=24) == {None}
+        assert sampled(tables, n=5, min_chain_length=20, max_gap=2) == {None}
 
     def test_not_in_reversed_blocks(self):
         tables = two_samples([(0, 30, 0, 30)], [(0, 10, 0, 10), (10, 20, 20, 10), (20, 30, 20, 30)])
@@ -168,7 +169,7 @@ class TestSampleCrossover:
 
     def test_chain_too_short(self):
         tables = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)])
-        assert sampled(tables, min_chain_length=21) == {None}
+        assert sampled(tables, n=5, min_chain_length=21) == {None}  # (every draw gives None)
 
     def test_far_block_leads_nowhere(self):
         # After u's 0-10, both u's 10-14 and 14-16 can come next (gaps of at most 5), but
