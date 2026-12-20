@@ -2,6 +2,9 @@
 
 # The Genetic Inheritance Graph Library (giglib)
 
+[![Tests](https://github.com/hyanwong/giglib/actions/workflows/tests.yaml/badge.svg)](https://github.com/hyanwong/giglib/actions/workflows/tests.yaml)
+[![codecov](https://codecov.io/gh/hyanwong/giglib/branch/main/graph/badge.svg)](https://codecov.io/gh/hyanwong/giglib)
+
 **Genetic ancestry for genomes that rearrange.**
 
 Two kinds of graph are increasingly used to describe genetic variation. [Ancestral recombination graphs](https://tskit.dev/tutorials/args.html) (ARGs) record

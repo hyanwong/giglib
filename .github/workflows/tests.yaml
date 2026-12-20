@@ -43,13 +43,19 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip
           python3 -m pip install -r requirements.txt
+      # Coverage is measured on the newest Python only (it slows the tests down, and one
+      # upload is enough); the other versions run the tests in parallel
       - name: Test with pytest
+        if: matrix.python-version != '3.15'
+        run: |
+          python3 -m pytest -n auto tests
+      - name: Test with pytest, measuring coverage
+        if: matrix.python-version == '3.15'
         run: |
           python3 -m pytest --cov=giglib --cov-report=xml --cov-branch -n 0 tests
       - name: Upload coverage reports to Codecov
-        uses: codecov/codecov-action@v3
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-      - name: Delete coverage
-        run: |
-            rm .coverage
+        if: matrix.python-version == '3.15'
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml
