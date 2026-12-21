@@ -28,6 +28,14 @@ Bands show how each inherited interval maps from parent to child coordinates. b.
 the interval in both the child's and the parent's coordinates. Modified from an idea by
 [@duncanMR](https://github.com/duncanMR).*
 
+If the history of some structural variation is known or inferred, it can be stored as a GIG,
+from simulations or from real data. For example, here are haplotypes of the human amylase locus
+(from [Bolognini et al. 2024](https://doi.org/10.1038/s41586-024-07911-1)), each drawn as the
+units it inherits from an ancestral haplotype, beside the genealogy of a flanking region
+([details](https://hyanwong.github.io/giglib/examples.html#sec-examples-gigs-amylase)):
+
+<img src="https://raw.githubusercontent.com/hyanwong/giglib/main/docs/_static/amylase.png" alt="Haplotypes of the human amylase locus, with duplicated, deleted and inverted units drawn as arrows, beside the genealogy of the left flank" width="800"/>
+
 📖 **[Documentation](https://hyanwong.github.io/giglib/)** · This is a proof of concept: the API may change at any time.
 
 ## Try it
