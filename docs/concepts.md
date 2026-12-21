@@ -115,6 +115,70 @@ coordinate system is shrunk), as shown above in genome I:
 {child: I, parent: F, child_left: 12, child_right: 25, parent_left: 27, parent_right: 40}
 ```
 
+### A real example: the human amylase locus
+
+GIGs are not only for simulations: they can store any structural variation found in real
+genomes, as long as an ancestry for it can be given (e.g. inferred from the data, or proposed as a
+hypothesis). Real loci often combine all of the kinds above. At the human amylase locus, studied by
+{cite:t}`bolognini2024amylase`, units of about 30 kb, each carrying a copy of one of the genes AMY1,
+AMY2A or AMY2B, have been duplicated, deleted and inverted, many times over, giving haplotypes with
+from 1 to 9 copies of AMY1. The ready-made example {func}`giglib.examples.amylase` is a
+simplified version of the paper's haplotypes. In it, each haplotype is recorded as inheritance of
+the units of an ancestral haplotype, so a duplication is two iedges from the same parental interval,
+an inverted copy is an iedge whose parent interval runs backwards, and a deletion is a gap between
+iedges. Every copy of every gene, including inverted and partial copies, can then be traced back to
+the gene in the ancestor, and the genealogy of the unique flanks is recorded alongside. Here are
+its haplotypes, drawn from the ancestral units they inherit, with arrows showing their direction:
+
+```{code-cell}
+:tags: [hide-input]
+import matplotlib.pyplot as plt
+
+import giglib.examples
+from giglib.tools import annotations, viz
+
+gig = giglib.examples.amylase()
+units = annotations.anchored(gig, "amylase_units")
+samples = [int(u) for u in gig.sample_nodes(time=0).ids]
+found = annotations.descent(gig, units, nodes=samples)
+colours = {
+    "left flank": "0.8",
+    "AMY2B unit": "#f0a050",
+    "link": "#4a7fb5",
+    "spacer": "#f5dc82",
+    "AMY2A unit": "#9ed69a",
+    "AMY1 unit": "#d9403a",
+    "right flank": "0.35",
+}
+longest = max(gig.sequence_length(u) for u in samples)
+fig, axes = plt.subplots(len(samples), 1, figsize=(10, 0.45 * len(samples)), sharex=True)
+for i, (u, ax) in enumerate(zip(samples, axes)):
+    # Each copy of each unit, as an interval from its start to its end (backwards if inverted)
+    features = {}
+    for unit, pieces in zip(units, found[u]):
+        reversed_ = [piece.to_node.sign < 0 for piece in pieces]
+        starts = [p.segment.right if r else p.segment.left for p, r in zip(pieces, reversed_)]
+        ends = [p.segment.left if r else p.segment.right for p, r in zip(pieces, reversed_)]
+        features[unit.info["name"]] = (starts, ends)
+    viz.plot_genome(
+        gig.sequence_length(u),
+        features,
+        right=longest * 1.1,
+        ax=ax,
+        colours=colours,
+        arrows=list(colours),
+        outline=list(colours),
+        legend=i == 0,
+        xaxis=i == len(samples) - 1,
+    )
+    ax.set_frame_on(False)
+    ax.text(gig.sequence_length(u) + longest * 0.01, 0.5, gig.nodes[u].metadata["structure"], va="center")
+plt.show()
+```
+
+The examples page {ref}`describes this example in more detail <sec_examples_gigs_amylase>`, and
+draws the haplotypes beside the genealogy of the flank.
+
 (sec_concepts_homology)=
 
 ## Homology
