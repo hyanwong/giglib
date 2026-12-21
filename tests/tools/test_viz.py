@@ -108,6 +108,62 @@ class TestPlotGenome:
         assert region.get_marker().vertices[1][0] < 0
         assert region.get_markeredgewidth() == 2
 
+    def test_arrows(self):
+        # Each interval of a kind drawn as arrows is a block with a pointed end, pointing from
+        # its start to its end, with no chevrons
+        ax = viz.plot_genome(100, {"gene": ([10, 60], [30, 50])}, arrows=["gene"])
+        (arrows,) = (c for c in ax.collections if c.get_gid() == "arrows")
+        forwards, backwards = (path.vertices for path in arrows.get_paths())
+        assert max(forwards[:, 0]) == 30  # the point, at the end
+        assert forwards[2, 0] == 30
+        assert backwards[2, 0] == 50  # pointing left, to its end
+        assert min(backwards[:, 0]) == 50
+        assert len(ax.lines) == 0
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["gene"]
+
+    def test_arrows_of_a_group(self):
+        features = {"genes": {"AMY1": ([10], [30]), "AMY2A": ([50], [40])}}
+        ax = viz.plot_genome(100, features, arrows=["genes"])
+        polygons = [c for c in ax.collections if c.get_gid() == "arrows"]
+        assert len(polygons) == 2
+
+    def test_arrows_that_are_marks(self):
+        # A mark drawn as arrows extends above and below the bar, as other marks do
+        plain = viz.plot_genome(100, {"gene": ([10], [30])}, arrows=["gene"])
+        marked = viz.plot_genome(100, {"gene": ([10], [30])}, arrows=["gene"], marks=["gene"])
+        heights = [
+            np.ptp(next(c for c in ax.collections if c.get_gid() == "arrows").get_paths()[0].vertices[:, 1])
+            for ax in (plain, marked)
+        ]
+        assert heights[1] > heights[0]
+
+    def test_arrows_cut_at_the_centromere(self):
+        # A gene across the centromere is cut there, as bands are, with the point only on the
+        # piece that holds its end
+        features = {"centromere": ([45], [55]), "gene": ([70], [30])}
+        ax = viz.plot_genome(100, features, arrows=["gene"])
+        (arrows,) = (c for c in ax.collections if c.get_gid() == "arrows")
+        pieces = sorted(
+            (min(p.vertices[:, 0]), max(p.vertices[:, 0]), len(set(p.vertices[:, 0]))) for p in arrows.get_paths()
+        )
+        assert [(left, right) for left, right, _ in pieces] == [(30, 45), (55, 70)]
+        assert [corners for _, _, corners in pieces] == [3, 2]  # pointed (to 30), then a plain block
+
+    def test_arrows_ending_in_the_centromere(self):
+        # An arrow whose end is in the centromere is still pointed, at the centromere's edge
+        features = {"centromere": ([45], [55]), "gene": ([10], [50])}
+        ax = viz.plot_genome(100, features, arrows=["gene"])
+        (arrows,) = (c for c in ax.collections if c.get_gid() == "arrows")
+        (path,) = arrows.get_paths()
+        assert (min(path.vertices[:, 0]), max(path.vertices[:, 0])) == (10, 45)
+        assert len(set(path.vertices[:, 0])) == 3  # pointed
+
+    def test_arrows_with_no_colour(self):
+        # An arrow with no colour couldn't be seen, so it is still drawn as chevrons
+        ax = viz.plot_genome(100, {"region": ([30], [10])}, colours={"region": "none"}, arrows=["region"])
+        assert not any(c.get_gid() == "arrows" for c in ax.collections)
+        assert len(ax.lines) == 1
+
     def test_outline(self):
         # The kinds of a group outlined in black, in the plot and the legend
         features = viz.loci_features(loci_with_centromere(), 0)
@@ -367,6 +423,20 @@ class TestPlotGenomes:
         # With nothing reversed, no chevrons
         gig = graph((1, 0, 30, 0, 30), (2, 0, 30, 0, 30))
         assert len(viz.plot_genomes(gig, [1, 2]).lines) == 0
+
+    def test_arrows(self):
+        gig = self.inversion()
+        regions = {u: {"region": features.homologous_intervals(gig, u, 0, 10, 20)} for u in (1, 2)}
+        ax = viz.plot_genomes(gig, [1, 2], features=regions, arrows=["region"])
+        polygons = [c for c in ax.collections if c.get_gid() == "arrows"]
+        assert len(polygons) == 2  # one for each genome
+
+    def test_arrows_given_as_an_iterator(self):
+        # Every genome gets the arrows, not just the first
+        gig = self.inversion()
+        regions = {u: {"region": features.homologous_intervals(gig, u, 0, 10, 20)} for u in (1, 2)}
+        ax = viz.plot_genomes(gig, [1, 2], features=regions, arrows=iter(["region"]))
+        assert len([c for c in ax.collections if c.get_gid() == "arrows"]) == 2
 
     def test_bands_joining_features(self):
         # The region homologous to the root's 10 to 20 in each genome: the band joining them is
