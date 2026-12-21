@@ -142,7 +142,18 @@ def direction_handles(forwards="forwards", backwards="reversed", colour="0.1"):
 
 
 def plot_genome(
-    length, features, *, left=0, right=None, ax=None, colours=None, outline=(), marks=(), legend=True, xaxis=True
+    length,
+    features,
+    *,
+    left=0,
+    right=None,
+    ax=None,
+    colours=None,
+    outline=(),
+    marks=(),
+    arrows=(),
+    legend=True,
+    xaxis=True,
 ):
     """
     Draw a genome as a bar of its length, with its features as blocks at their positions:
@@ -175,6 +186,10 @@ def plot_genome(
     :param marks: The kinds of feature (or groups of them) to draw as marks, extending above and
         below the bar, so that they stand out however short they are, e.g. indels (default:
         none). Marks are black, unless given a colour
+    :param arrows: The kinds of feature (or groups of them) to draw as arrows, each interval a
+        block with a pointed end showing its direction (pointing left if its end is before
+        its start), rather than as bands with chevrons: e.g. genes, or the units of a
+        structurally variable locus (default: none)
     :param bool legend: Whether to add a legend of the kinds of feature (default True; e.g.
         False for all but one of several genomes drawn one above another)
     :param bool xaxis: Whether to draw the axis of positions (default True; e.g. False for all
@@ -195,7 +210,7 @@ def plot_genome(
     colours = dict(colours or {})  # (the defaults come after features' own colours)
     # (the bar is half the height of the axes, in the middle)
     handles = _draw_genome(
-        ax, length, kinds, 0.25, colours, oriented, right - left, set(outline), set(marks), height=0.5
+        ax, length, kinds, 0.25, colours, oriented, right - left, set(outline), set(marks), set(arrows), height=0.5
     )
     _style_axes(ax, left, right, xaxis)
     ax.set_ylim(0, 1)
@@ -218,6 +233,7 @@ def plot_genomes(
     colours=None,
     outline=(),
     marks=(),
+    arrows=(),
     legend=True,
 ):
     """
@@ -261,6 +277,8 @@ def plot_genomes(
         :func:`plot_genome`
     :param marks: The kinds of feature (or groups) to draw as marks, extending above and below
         the bar, as for :func:`plot_genome`
+    :param arrows: The kinds of feature (or groups) to draw as arrows, as for
+        :func:`plot_genome`
     :param bool legend: Whether to add a legend (default True)
     :return: The axes
     """
@@ -295,7 +313,7 @@ def plot_genomes(
     _draw_bands(ax, bands, _BAND_COLOUR, _BAND_ALPHA)
     _draw_bands(ax, feature_bands, feature_colours, _FEATURE_BAND_ALPHA)
     bars = list(zip(genomes, x, y, lengths))
-    handles = _draw_bars(ax, bars, kinds, colours, longest, outline, marks, label_ends=align != "left")
+    handles = _draw_bars(ax, bars, kinds, colours, longest, outline, marks, arrows, label_ends=align != "left")
     if bands:
         handles.append(_band_handle("homology"))
     _style_axes(ax, 0, longest, xaxis=align == "left")
@@ -363,6 +381,7 @@ def plot_inheritance(
     colours=None,
     outline=(),
     marks=(),
+    arrows=(),
     legend=True,
 ):
     """
@@ -416,6 +435,8 @@ def plot_inheritance(
         :func:`plot_genome`
     :param marks: The kinds of feature (or groups) to draw as marks, extending above and below
         the bar, as for :func:`plot_genome`
+    :param arrows: The kinds of feature (or groups) to draw as arrows, as for
+        :func:`plot_genome`
     :param bool legend: Whether to add a legend (default True)
     :return: The axes
     """
@@ -487,7 +508,7 @@ def plot_inheritance(
     lengths = {u: gig.sequence_length(u, chromosome=chromosome) for u in layout}
     width = max(x + lengths[u] for u, (x, _) in layout.items())
     bars = [(u, x, y, lengths[u]) for u, (x, y) in layout.items()]
-    handles = _draw_bars(ax, bars, kinds, colours, width, outline, marks, label_ends=label_ends)
+    handles = _draw_bars(ax, bars, kinds, colours, width, outline, marks, arrows, label_ends=label_ends)
     for u, (x, y) in layout.items():
         ax.annotate(
             str(labels.get(u, u)),
@@ -649,7 +670,7 @@ def _kinds_and_colours(genomes, features, colours, marks):
     return kinds, colours
 
 
-def _draw_bars(ax, bars, kinds, colours, scale, outline, marks, label_ends):
+def _draw_bars(ax, bars, kinds, colours, scale, outline, marks, arrows, label_ends):
     """
     Draw the genomes of ``bars``, given as (genome, x, y, length), each a bar from ``x`` along
     the plot and from ``y`` up, with its ``kinds`` of feature (see :func:`_draw_genome`), and
@@ -660,11 +681,10 @@ def _draw_bars(ax, bars, kinds, colours, scale, outline, marks, label_ends):
 
     # (a kind with a reversed interval in any genome is drawn with its direction in all of them)
     oriented = _oriented([kind for k in kinds.values() for kind in k], colours)
+    outline, marks, arrows = set(outline), set(marks), set(arrows)  # (once, in case they are iterators)
     handles = {}
     for u, x, y, length in bars:
-        for handle in _draw_genome(
-            ax, length, kinds[u], y, colours, oriented, scale, set(outline), set(marks), offset=x
-        ):
+        for handle in _draw_genome(ax, length, kinds[u], y, colours, oriented, scale, outline, marks, arrows, offset=x):
             handles.setdefault(handle.get_label(), handle)
         if label_ends:
             for position, end in [(0, x), (length, x + length)]:
@@ -725,17 +745,20 @@ def _chevron(direction):
     return Path([(-0.5 * direction, 1), (0.5 * direction, 0), (-0.5 * direction, -1)], [1, 2, 2])
 
 
-def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, marks, height=_BAR_HEIGHT, offset=0):
+def _draw_genome(
+    ax, length, kinds, base, colours, oriented, scale, outline, marks, arrows, height=_BAR_HEIGHT, offset=0
+):
     """
     Draw a genome as a bar from ``base`` to ``base + height`` (see :func:`plot_genome`), starting
     ``offset`` along the plot (so that its position 0 is drawn at ``offset``), with its
     ``kinds`` of feature (from :func:`_leaf_kinds`), chevrons showing the direction of each
     interval of the ``oriented`` kinds (one every ``scale / 60`` positions, ``scale`` being the
     length of the plot), a black outline round the features of the kinds (or groups) in
-    ``outline``, and the kinds (or groups) in ``marks`` extending above and below the bar, and
-    return the handles for a legend of its features
+    ``outline``, the kinds (or groups) in ``marks`` extending above and below the bar, and
+    those in ``arrows`` drawn as arrows, and return the handles for a legend of its features
     """
     import matplotlib.pyplot as plt
+    from matplotlib.collections import PolyCollection
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
 
@@ -794,12 +817,39 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
             band = (base - 0.3 * height, 1.6 * height)  # (extending above and below the bar)
         else:
             band = (base, height)
+        unfilled = isinstance(colour, str) and colour == "none"  # (only its chevrons are drawn)
+        if (name in arrows or group in arrows) and not unfilled:
+            # Each interval a block with a pointed end, pointing from its start to its end, across
+            # the feature's band. (A feature with no colour is still drawn only as chevrons, as an
+            # arrow with no colour couldn't be seen.)
+            # Cut at the centromere, as bands are (unless it is a mark, or the centromere itself),
+            # with the point only on the piece that holds the arrow's end
+            cut = name != "centromere" and name not in marks and group not in marks
+            polygons = []
+            for start, end in zip(starts.tolist(), ends.tolist()):
+                pieces = [(min(start, end), max(start, end))]
+                if cut:
+                    pieces = intervals.subtract(pieces, centromere)
+                # Only the piece nearest the end is pointed (even if the end is in the centromere)
+                last = len(pieces) - 1 if end > start else 0
+                for i, (left, right) in enumerate(pieces):
+                    a, b = (left, right) if end > start else (right, left)  # (from start towards end)
+                    polygons.append(_arrow(offset + a, offset + b, *band, scale, pointed=i == last))
+            ax.add_collection(
+                PolyCollection(
+                    polygons,
+                    facecolors=colour,
+                    edgecolors=edge,
+                    linewidths=0.5,
+                    gid="arrows",  # (e.g. to find them in an SVG)
+                )
+            )
+            continue
         # (each interval drawn separately, even where they touch, e.g. tandem copies)
         pieces = sorted(zip(np.minimum(starts, ends).tolist(), np.maximum(starts, ends).tolist()))
         if name != "centromere" and name not in marks and group not in marks:
             # (filled across the bar, so cut at the centromere, as the bar is)
             pieces = intervals.subtract(pieces, centromere)
-        unfilled = isinstance(colour, str) and colour == "none"  # (only its chevrons are drawn)
         ax.broken_barh(
             [(offset + left, right - left) for left, right in pieces],
             band,
@@ -829,6 +879,22 @@ def _draw_genome(ax, length, kinds, base, colours, oriented, scale, outline, mar
                     markersize=6,
                 )
     return handles
+
+
+def _arrow(start, end, base, height, scale, pointed=True):
+    # The corners of an arrow from start to end (pointing left if end < start), across a bar
+    # from base to base + height: a block with a pointed end, whose point is at most a
+    # fortieth of the plot's length (scale) long, and at most half the arrow's length (or a
+    # plain block, if not pointed)
+    point = min(scale / 40, abs(end - start) / 2) * (1 if end > start else -1) if pointed else 0
+    middle = base + height / 2
+    return [
+        (start, base),
+        (end - point, base),
+        (end, middle),
+        (end - point, base + height),
+        (start, base + height),
+    ]
 
 
 def _style_axes(ax, left, right, xaxis):
