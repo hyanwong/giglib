@@ -9,14 +9,18 @@ equilibrium ``u - v = (a + b n) V / n``, so the prediction using the observed va
 is also given. After each chunk of generations, a row gives the mean and variance of the
 number of competent copies per diploid individual, and that prediction.
 
-Usage: python evaluation/te_equilibrium.py [--diploids 200] [--gens 200] [--quick]
+Usage: python evaluation/theory/te_equilibrium.py [--diploids 200] [--gens 200] [--quick]
 """
 
 import argparse
 import math
+import pathlib
+import sys
 
-import common  # noqa: F401 (puts this checkout's giglib first on the path)
 import numpy as np
+
+sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
+import common  # noqa: F401 (puts this checkout's giglib first on the path)
 
 from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim
 

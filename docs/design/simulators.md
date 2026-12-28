@@ -514,7 +514,7 @@ so only competent copies are excised; retrotransposons have $v \approx 0$).
 - **Cost:** a generation's fitnesses take time in proportion to the population size, from the
   caches, so they should add little to the time per birth.
 
-**First results** (`evaluation/te_equilibrium.py`, `DTWF_TE_mark_sim` with $u = 0.1$, $v = 0.02$,
+**First results** (`evaluation/theory/te_equilibrium.py`, `DTWF_TE_mark_sim` with $u = 0.1$, $v = 0.02$,
 $a = 0$, $b = 0.008$, a 20 kb genome, 150 to 200 generations): the mean copy number settles at about
 6 per individual, not the predicted 10, with 200 or 1000 diploids alike ($Nb = 1.6$ and $8$), so not
 because of drift. The variance is about 1.6 times the mean, not equal to it, and the theory with
