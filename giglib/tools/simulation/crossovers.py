@@ -24,7 +24,10 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     positions (of the parent the break is proposed in), whose blocks are separated by gaps
     of at most ``max_gap`` positions (see :ref:`sec_design_homology`). If the GIG has map
     nodes (see :class:`~giglib.tools.recombination.RecombinationRates`), crossovers are
-    placed in proportion to the rates of their maps, with a rate of 1 elsewhere.
+    placed in proportion to the rates of their maps, with a rate of 1 elsewhere. If there is
+    no place for a crossover (e.g. if one genome's insertions are closer together than
+    ``min_chain_length``), the meiosis has none, and the child inherits one of the two
+    genomes whole, chosen at random, unless ``require_crossover`` is True.
 
     On its own, it simulates crossovers with no mutations. It is mainly a base class: a
     subclass plans each child (see :meth:`plan_inheritance`), e.g. from the segments given
@@ -40,6 +43,8 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         homology between the parents and choose from every allowed crossover
         (:func:`~giglib.tools.recombination.allowed_crossovers`): exact, and a reference for
         sampling, but much slower as the ancestry grows
+    :param bool require_crossover: If True, raise an error if there is no place for a
+        crossover, rather than passing on one genome whole (default False)
     :param int simplify_interval: If given, simplify the tables every this many
         generations, with a horizon at the founders, so that their ancestry isn't traced
         again each time (see
@@ -59,6 +64,7 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         min_chain_length,
         max_gap,
         sample_crossovers=True,
+        require_crossover=False,
         skip_validate=False,
         initial_sizes=None,
         simplify_interval=None,
@@ -73,6 +79,7 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.min_chain_length = min_chain_length
         self.max_gap = max_gap
         self.sample_crossovers = sample_crossovers
+        self.require_crossover = require_crossover
         self._rates = None  # (tables, their RecombinationRates, or None if no map nodes)
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
@@ -105,7 +112,8 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     def find_crossover(self, focal_parent, other_parent, rng):
         """
         Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
-        crossover, and return the two breaks (each between two positions), using the rules
+        crossover, and return the two breaks (each between two positions), or None if there
+        is no place for one, using the rules
         of :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
         homology, and in the same orientation in both.
         One is chosen by proposing breaks of ``focal_parent`` uniformly until one is allowed
@@ -140,8 +148,6 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 rates=self._recombination_rates(),
             )
             breaks = recombination.random_crossover(allowed, rng, rates=self._recombination_rates(), u=focal_parent)
-        if breaks is None:
-            raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         return breaks
 
     def crossover_segments(self, parent_nodes, rng):
@@ -150,17 +156,27 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         ``parent_nodes``, and return ``(left_parent, left_break, right_parent, right_break,
         segments)``: the parent that gives the left of the child (up to ``left_break``) and
         the one that gives the right (from ``right_break``), chosen at random, and the child's
-        genome as a list of segments in order (see :mod:`~giglib.tools.simulation.crossovers`)
+        genome as a list of segments in order (see :mod:`~giglib.tools.simulation.crossovers`).
+        If there is no place for a crossover, the left parent gives the whole child, so its
+        break is at its end, as is the right parent's (unless ``require_crossover`` is True,
+        when an error is raised)
         """
         # The first parental genome is the focal one for the crossover (see find_crossover):
         # new_population gives the parent's genomes in a random order (random_genome_order)
         focal_parent, other_parent = parent_nodes
-        focal_break, other_break = self.find_crossover(focal_parent, other_parent, rng)
-        breaks = {focal_parent: focal_break, other_parent: other_break}
+        found = self.find_crossover(focal_parent, other_parent, rng)
+        if found is None and self.require_crossover:
+            raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         # Choose at random which parent gives the left of the child's genome
         left_parent, right_parent = (focal_parent, other_parent) if rng.random() < 0.5 else (other_parent, focal_parent)
-        left_break, right_break = breaks[left_parent], breaks[right_parent]
-        right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0)
+        # (an empty genome, e.g. one whose copies were all excised, has no iedges)
+        right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0) or 0
+        if found is None:  # no crossover: the left parent gives the whole genome
+            left_break = self.tables.iedges.max_pos_as_child(left_parent, chromosome=0) or 0
+            right_break = right_length
+        else:
+            breaks = dict(zip((focal_parent, other_parent), found))
+            left_break, right_break = breaks[left_parent], breaks[right_parent]
         segments = [
             segment
             for segment in (

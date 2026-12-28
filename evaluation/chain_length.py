@@ -101,14 +101,16 @@ def main():
         names = ("stabs", "empty_stabs", "proposals", "walked", "walked_length", "same_offset", "fallbacks")
         counts.update(dict.fromkeys(names, 0))
         start = time.perf_counter()
+        not_found = 0  # (searches with no place for a crossover, which raised an error before #453)
         for _ in range(args.reps):
             for mum, dad in pairs:
-                sim.find_crossover(mum, dad, sim.rng)
+                not_found += sim.find_crossover(mum, dad, sim.rng) is None
         n = args.reps * len(pairs)
-        per_crossover = (time.perf_counter() - start) / n
+        per_search = (time.perf_counter() - start) / n
         walked = max(counts["walked"], 1)
         print(
-            f"min_chain_length {chain_kb:>4} kb: {per_crossover * 1000:7.2f} ms per crossover, "
+            f"min_chain_length {chain_kb:>4} kb: {per_search * 1000:7.2f} ms per search "
+            f"({not_found} of {n} with no place for a crossover), "
             f"{counts['stabs'] / n:7.1f} stabs ({counts['empty_stabs'] / n:.1f} empty), "
             f"{counts['proposals'] / n:6.2f} proposals, "
             f"{counts['fallbacks']} fall-backs; blocks walked {counts['walked_length'] / walked:5.0f} bp on "

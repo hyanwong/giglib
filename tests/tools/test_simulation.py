@@ -554,12 +554,15 @@ class TestMicrosatelliteSim:
 
     loci = ((20, 2, 5), (70, 3, 4), (120, 2, 6))
 
-    def simulate(self, *, loci=None, mutation_rate=0.2, max_gap=20, min_chain_length=100, gens=8, seed=1):
+    def simulate(
+        self, *, loci=None, mutation_rate=0.2, max_gap=20, min_chain_length=100, gens=8, seed=1, require_crossover=False
+    ):
         sim = DTWF_microsatellite_sim(
             self.loci if loci is None else loci,
             mutation_rate=mutation_rate,
             min_chain_length=min_chain_length,
             max_gap=max_gap,
+            require_crossover=require_crossover,
         )
         gig = sim.run(num_diploids=5, seq_lens=[200], gens=gens, random_seed=seed)
         return sim, gig
@@ -606,7 +609,18 @@ class TestMicrosatelliteSim:
         loci = [(x, 2, 3) for x in range(5, 200, 20)]
         self.simulate(loci=loci, max_gap=10)
         with pytest.raises(ValueError, match="No place for a crossover"):
-            self.simulate(loci=loci, max_gap=0)
+            self.simulate(loci=loci, max_gap=0, require_crossover=True)
+
+    def test_no_place_for_a_crossover(self):
+        # Without chains, there is often no place for a crossover, and a child then
+        # inherits one of its parent's genomes whole
+        loci = [(x, 2, 3) for x in range(5, 200, 20)]
+        sim, gig = self.simulate(loci=loci, max_gap=0)
+        parents = {}
+        for ie in sim.tables.iedges:
+            parents.setdefault(ie.child, set()).add(ie.parent)
+        children = [u for u, ps in parents.items() if sim.default_homology_root not in ps]
+        assert any(len(parents[u]) == 1 for u in children)
 
     def test_no_mutations(self):
         _, gig = self.simulate(mutation_rate=0)
@@ -2101,8 +2115,15 @@ class TestTEEdgeCases:
         # An empty genome has no place for a crossover with the other genome of its individual
         u = empty[0]
         (other,) = (v for genomes in sim.pop.values() if u in genomes for v in genomes if v != u)
-        with pytest.raises(ValueError, match="No place for a crossover"):
-            sim.find_crossover(u, other, sim.rng)
+        assert sim.find_crossover(u, other, sim.rng) is None
+        # So a meiosis of that individual passes on one of its genomes whole, and the
+        # simulation goes on
+        child_lengths = set()
+        for _ in range(20):
+            *_, segments = sim.crossover_segments((u, other), sim.rng)
+            child_lengths.add(sum(segment[2] for segment in segments))
+        assert child_lengths == {0, sim.genome_lengths[other]}
+        sim.run_more(4, 5)
 
     def test_very_large_fitness(self, cls):
         sim = self.make_sim(cls, fitness=lambda n, length: 1e308)
@@ -2170,6 +2191,37 @@ class TestTEGenomeLengths:
         parents = {p for i in lengths for p in gig.tables.individuals[i].parents}
         assert max(lengths.values()) > 900  # (so some individuals couldn't be parents)
         assert all(lengths[p] <= 900 for p in parents)
+
+
+@pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
+class TestTENoPlaceForACrossover:
+    # In a short genome, insertions soon leave no chain of homology as long as
+    # min_chain_length between a parent's two genomes
+
+    def simulate(self, cls, require_crossover):
+        sim = cls(
+            20,
+            [50, 150, 250],
+            transposition_rate=0.5,
+            mutation_rate=0,
+            min_chain_length=40,
+            max_gap=0,
+            require_crossover=require_crossover,
+        )
+        sim.run(num_diploids=5, seq_lens=[300], gens=10, random_seed=1)
+        return sim
+
+    def test_error_if_required(self, cls):
+        with pytest.raises(ValueError, match="No place for a crossover"):
+            self.simulate(cls, require_crossover=True)
+
+    def test_genome_passed_on_whole(self, cls):
+        # Some children then inherit from only one of their parent's genomes
+        sim = self.simulate(cls, require_crossover=False)
+        parents = {}
+        for ie in sim.tables.iedges:
+            parents.setdefault(ie.child, set()).add(ie.parent)
+        assert any(len(ps) == 1 and sim.origin_node not in ps for ps in parents.values())
 
 
 class TestTEMarkSim:
