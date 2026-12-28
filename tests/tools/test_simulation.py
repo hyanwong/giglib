@@ -2089,6 +2089,12 @@ class TestTEEdgeCases:
         with pytest.raises(ValueError, match=f"{name} must be a probability"):
             self.make_sim(cls, **{name: rate})
 
+    @pytest.mark.parametrize("rate", [-0.1, float("inf"), float("nan")])
+    def test_mutation_rate(self, cls, rate):
+        with pytest.raises(ValueError, match="mutation_rate must be finite and not negative"):
+            self.make_sim(cls, mutation_rate=rate)
+        self.make_sim(cls, mutation_rate=2)  # (a rate, not a probability)
+
     def test_lengths_after_no_generations(self, cls):
         sim = self.make_sim(cls)
         sim.run(num_diploids=2, seq_lens=[200], gens=0, random_seed=1)
