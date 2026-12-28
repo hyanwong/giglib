@@ -200,8 +200,8 @@ class TestRandomHomologousPositions:
         chosen = set()
         for _ in range(20):
             pos = homology.random_homologous_positions(shared, rng)
-            assert isinstance(pos.u, gigl.Position)
-            assert isinstance(pos.v, gigl.Position)
+            assert isinstance(pos.u, gigl.Locus)
+            assert isinstance(pos.v, gigl.Locus)
             assert not pos.opposite_orientations
             assert pos.u == pos.v
             chosen.add(pos.u)

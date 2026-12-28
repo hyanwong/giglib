@@ -66,12 +66,12 @@ class Segment(_UnpackableAsKeywords, collections.namedtuple("Segment", "left, ri
     __slots__ = ()
 
 
-class Position(_UnpackableAsKeywords, collections.namedtuple("Position", "position, chromosome")):
+class Locus(_UnpackableAsKeywords, collections.namedtuple("Locus", "position, chromosome")):
     """
-    A single position on a chromosome, in the coordinates of a particular node.
-    Like :class:`Segment`, the chromosome ID comes after the position. This is a
-    named tuple, which can also be unpacked as keyword arguments, e.g.
-    ``gig.allele_at(u, **position)``.
+    A single position on a chromosome, in the coordinates of a particular node (so not
+    shared by all genomes, as a locus in reference coordinates would be). Like
+    :class:`Segment`, the chromosome ID comes after the position. This is a named tuple,
+    which can also be unpacked as keyword arguments, e.g. ``gig.allele_at(u, **locus)``.
     """
 
     __slots__ = ()

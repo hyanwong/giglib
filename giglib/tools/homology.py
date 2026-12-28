@@ -26,7 +26,7 @@ to the simulators that use it. Discussion: :issue:`202`.
 import bisect
 import collections
 
-from giglib import Position, PositionMap
+from giglib import Locus, PositionMap
 
 
 class Block(collections.namedtuple("Block", "u_left, u_right, u_chromosome, v_left, v_right, v_chromosome")):
@@ -288,7 +288,7 @@ def chain_length(chain):
 HomologousPositions = collections.namedtuple("HomologousPositions", "u, v, opposite_orientations")
 HomologousPositions.__doc__ = """
 A pair of homologous positions, as returned by :func:`random_homologous_positions`: ``u``
-and ``v`` are :class:`~giglib.Position` tuples, and ``opposite_orientations`` is whether
+and ``v`` are :class:`~giglib.Locus` tuples, and ``opposite_orientations`` is whether
 one is reversed relative to the other (a property of the pair, not of either position).
 """
 
@@ -354,8 +354,8 @@ def random_homologous_positions(homology, rng):
             to_v = PositionMap.from_intervals((left, right), v_copy[:2])
             position = left + int(loc)
             return HomologousPositions(
-                Position(to_u.position(position), u_copy[2]),
-                Position(to_v.position(position), v_copy[2]),
+                Locus(to_u.position(position), u_copy[2]),
+                Locus(to_v.position(position), v_copy[2]),
                 to_u.is_reversing != to_v.is_reversing,
             )
         loc -= right - left

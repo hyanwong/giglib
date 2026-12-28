@@ -1851,16 +1851,16 @@ class TestSegment:
         assert repr(seg) == "Segment(left=10, right=20, chromosome=1)"
 
 
-class TestPosition:
+class TestLocus:
     # Like Segment, the chromosome comes after the position
-    def test_position_basic(self):
-        pos = gigl.Position(10, 1)
-        assert pos.position == 10
-        assert pos.chromosome == 1
-        assert pos == (10, 1)
-        assert repr(pos) == "Position(position=10, chromosome=1)"
+    def test_locus_basic(self):
+        locus = gigl.Locus(10, 1)
+        assert locus.position == 10
+        assert locus.chromosome == 1
+        assert locus == (10, 1)
+        assert repr(locus) == "Locus(position=10, chromosome=1)"
 
-    @pytest.mark.parametrize(("cls", "values"), [("Position", (10, 1)), ("Segment", (10, 20, 1))])
+    @pytest.mark.parametrize(("cls", "values"), [("Locus", (10, 1)), ("Segment", (10, 20, 1))])
     def test_still_a_tuple(self, cls, values):
         obj = getattr(gigl, cls)(*values)
         assert isinstance(obj, tuple)
@@ -1882,10 +1882,10 @@ class TestPosition:
         tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
         tables.iedges.add_row(1, 0, child_right=5, child_chromosome=1, parent_chromosome=1)
         for position, base in enumerate("ACGTA"):
-            tables.mutations.add_row(0, **gigl.Position(position, 1), derived_state=base)
+            tables.mutations.add_row(0, **gigl.Locus(position, 1), derived_state=base)
         tables.sort()
         gig = tables.graph()
-        assert gig.allele_at(1, **gigl.Position(3, 1)) == "T"
+        assert gig.allele_at(1, **gigl.Locus(3, 1)) == "T"
         assert gig.haplotype(1, **gigl.Segment(1, 4, 1)) == "CGT"
 
 

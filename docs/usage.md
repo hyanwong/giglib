@@ -206,13 +206,13 @@ compatibility with _tskit_. In particular:
   to `0`. Where a method returns a collection, or a value that can be combined over chromosomes
   (e.g. `iedges_for_child`, `mutations_for_node`, `ids_for_child` or `max_pos`), it defaults to
   `None`, meaning all chromosomes. Named tuples follow the same order, e.g.
-  {class}`~giglib.Position` `(position, chromosome)`, {class}`~giglib.Segment`
+  {class}`~giglib.Locus` `(position, chromosome)`, {class}`~giglib.Segment`
   `(left, right, chromosome)`, `MutationTableRow(node, position, chromosome, ...)`, and iedges,
   whose `child_chromosome` and `parent_chromosome` fields follow the coordinates. Since the field
-  names match the argument names, a `Position` or `Segment` can be passed using `**`, e.g.
-  `gig.allele_at(u, **position)` or `gig.haplotype(u, **segment)`. An orientation
+  names match the argument names, a `Locus` or `Segment` can be passed using `**`, e.g.
+  `gig.allele_at(u, **locus)` or `gig.haplotype(u, **segment)`. An orientation
   (e.g. whether one genome is inverted relative to another) belongs to a pair of positions, so is
-  stored alongside them, rather than in a `Position`.
+  stored alongside them, rather than in a `Locus`.
 - **tskit-style names** Some _tskit_ names that do not exist in _giglib_ (e.g. `gig.num_nodes`,
   `gig.samples()`, `gig.node(u)`, `gig.edges()` and `tables.edges`) are provided for convenience,
   but emit a `giglib.TskitNameWarning` suggesting the _giglib_ equivalent (e.g. `len(gig.nodes)`).
