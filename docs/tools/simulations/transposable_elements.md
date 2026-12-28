@@ -33,7 +33,8 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
 - **Each meiosis:** one crossover (as for the
   {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`); then each
   competent copy makes a new copy with probability `transposition_rate`, inserted at a random
-  place, in a random orientation; then each unmutated position of the element is hit with
+  place, in a random orientation, and is excised (left out of the child's genome, a deletion)
+  with probability `excision_rate` (default 0); then each unmutated position of the element is hit with
   probability `1 - exp(-mutation_rate)`, and the mutation is recorded in the GIG; then each
   competent copy is silenced with probability `silencing_rate` (default 0, e.g. by the host),
   recorded as a mark (a mutation row that changes no base, with the flag
@@ -41,6 +42,13 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
 - **Silencing can't be repaired:** a copy's identity is its activity site, so a copy made whole
   by recombination takes its activity site, and its fate, from one of the copies it is made
   from. Silencing is permanent, while mutations elsewhere in a copy can be repaired.
+- **Selection:** if a `fitness` function is given, each parent is chosen with probability
+  proportional to its fitness, `fitness(copies, length)`, a function of its number of competent
+  copies and its genome length (each in both genomes): viability selection, as in the classic
+  theory of copy number (see {ref}`sec_design_simulators_tes`). Otherwise all individuals have
+  the same chance. The simulator doesn't keep the dead copies, but with one family of elements
+  and no other changes in length, the genome length counts all the element's material, dead or
+  alive, so selection on it is selection against all insertions (see below).
 
 As any piece of the element might become part of a competent copy later, the simulator keeps
 every unmutated *piece* of the element in the current genomes (`sim.pieces`), and works out the
@@ -75,6 +83,52 @@ node_map = tables.simplify()
 simplified = competent_copies(tables.graph(), nodes=node_map[current])
 assert simplified == {node_map[u]: copies for u, copies in sim.copies.items()}
 ```
+
+## Live and dead copies
+
+The simulator keeps only the pieces that could still be part of a competent copy, but each
+genome's length is known too (`sim.genome_lengths`). With one family of elements and no other
+changes in length, a genome's length is that of its founders, plus the element's length for each
+copy gained, dead or alive (partial pieces count in proportion to their length). So it gives the
+total number of copies, as copies' worth of the element's material, and the dead copies are the
+rest. This is exact if `max_gap` is 0; otherwise a crossover can bridge a small gap, duplicating or
+deleting a few positions. Here, in a small population with no selection, the competent copies
+are lost after a while (to mutation, silencing and drift), leaving dead copies, whose number is
+then set by drift alone:
+
+```{code-cell}
+import matplotlib.pyplot as plt
+import numpy as np
+
+element_length, founder_copies, founder_length = 30, [50, 150, 250], 400
+outside = founder_length - element_length * len(founder_copies)  # (not the element)
+sim = DTWF_TE_sim(
+    element_length,
+    founder_copies,
+    transposition_rate=0.05,
+    mutation_rate=0.002,
+    silencing_rate=0.01,
+    min_chain_length=40,
+    max_gap=0,
+    simplify_interval=10,
+)
+sim.run(num_diploids=20, seq_lens=[founder_length], gens=1, random_seed=1)
+live, total = [], []
+for generation in range(150):
+    sim.run_more(20, 1)
+    live.append(np.mean([len(copies) for copies in sim.copies.values()]))
+    total.append(np.mean([(length - outside) / element_length for length in sim.genome_lengths.values()]))
+plt.plot(live, label="competent")
+plt.plot(np.array(total) - np.array(live), label="dead (from the genome length)")
+plt.xlabel("generation")
+plt.ylabel("mean copies per genome")
+plt.legend()
+plt.show()
+```
+
+The {func}`~giglib.tools.annotations.descent` of the element finds every piece of it, dead or
+alive, from the GIG alone, so gives exact counts afterwards, e.g. for the genomes sampled at the
+end.
 
 Keeping every unmutated piece, rather than only the competent copies, costs time and memory that
 grow with all the element's material, dead or alive. The

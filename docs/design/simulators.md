@@ -407,7 +407,7 @@ of the second, and the choice between them is a modelling choice as well as one 
 
 #### Excision and selection: containing copy number
 
-**Status: Proposed** ({issue}`412`, step 5)
+**Status: Implemented** ({issue}`412`, step 5): exact excision, and viability selection on $n_c$ through a `parent_weights()` hook in the DTWF base class. Footprints, $u_n$, and selection on $n$ rather than $n_c$ are still to do.
 
 Without excision or selection, copy number only grows: in the benchmarks, competent copies per
 genome rose from 200 to 256 in 30 generations. There is a body of theory on what contains it, from
@@ -463,10 +463,14 @@ so only competent copies are excised; retrotransposons have $v \approx 0$).
   independent. This needs a hook in the DTWF base, giving the weights of the parents (uniform by
   default), which the microsatellite simulator could use too.
 - **What fitness counts:** $n$, all the insertions, is the right count, but the caches only give
-  $n_c$ directly: counting dead copies too would need the first simulator's pieces, or a record of
-  every copy in the second, which it was designed to avoid. So fitness depends on $n_c$ at first,
-  as an approximation that is exact while no copies die (no mutation or silencing, as in the
-  classic models), and $n$ is a choice to make once the simple version is tested.
+  $n_c$ directly: counting dead copies too would need their positions (a crossover splits a
+  parent's copies between its children, so a count alone can't be inherited), which the second
+  simulator was designed not to keep. Genome length is free (each child's length is known when
+  its genome is planned), and with one family and no other changes in length it is the founders'
+  length plus $L$ for each copy gained, dead or alive (partial pieces in proportion), so it stands
+  in for $n$. So fitness is a function of both $n_c$ and the genome length (implemented), giving
+  selection on transposition, on all insertions, or on bulk DNA. Exact counts of all copies can
+  still be found from the GIG afterwards, with {func}`~giglib.tools.annotations.descent`.
 - **The fitness function** is given by the user, as a function of $n$. A stable equilibrium needs
   log fitness to decline faster than linearly with $n$ (synergistic epistasis), or $u_n$ to fall
   with $n$. A form whose equilibrium is easy to predict is
@@ -492,6 +496,15 @@ so only competent copies are excised; retrotransposons have $v \approx 0$).
   differences above (linkage to the source copy) matter.
 - **Cost:** a generation's fitnesses take time in proportion to the population size, from the
   caches, so they should add little to the time per birth.
+
+**First results** (`evaluation/te_equilibrium.py`, `DTWF_TE_mark_sim` with $u = 0.1$, $v = 0.02$,
+$a = 0$, $b = 0.008$, a 20 kb genome, 150 to 200 generations): the mean copy number settles at about
+6 per individual, not the predicted 10, with 200 or 1000 diploids alike ($Nb = 1.6$ and $8$), so not
+because of drift. The variance is about 1.6 times the mean, not equal to it, and the theory with
+the observed variance, $u - v = (a + b \bar n) V_n / \bar n$, gives about 6.2, as observed. The extra
+variance is from linkage, as expected above: one crossover per meiosis, and new copies starting on
+their source's haplotype. So the simulators agree with the theory, but the simple formula for
+$\hat n$ only holds where copies are close to unlinked.
 
 **Later:** a transposition rate $u_n$ that depends on copy number (self-regulation,
 {cite:t}`charlesworth1986evolution`), silencing that can be reversed (activity, as distinct from competence), silencing by

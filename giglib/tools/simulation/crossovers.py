@@ -123,8 +123,9 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 focal_parent,
                 other_parent,
                 rng,
-                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0),
-                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0),
+                # (an empty genome, e.g. one whose copies were all excised, has no iedges)
+                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0) or 0,
+                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0) or 0,
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
                 rates=self._recombination_rates(),

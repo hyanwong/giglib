@@ -33,9 +33,10 @@ can still transpose: **once dead, always dead** ({issue}`412`; the design is in
   also recorded where it falls.
 - **Each meiosis:** one crossover, after which the activity site of each of the parents' competent
   copies that the child inherits, but no longer as part of a whole copy, is marked; then
-  transposition, as for `DTWF_TE_sim`; then each competent copy is mutated with probability
-  `1 - exp(-mutation_rate * element_length)` (as only mutations in competent copies affect the
-  ancestry), or else silenced with probability `silencing_rate`, and its activity site is marked.
+  transposition and excision, as for `DTWF_TE_sim`; then each competent copy is mutated with
+  probability `1 - exp(-mutation_rate * element_length)` (as only mutations in competent copies
+  affect the ancestry), or else silenced with probability `silencing_rate`, and its activity site
+  is marked.
 
 So a copy is competent exactly when its activity site has no mark on its path back to the node
 of origin. Why the rule needs the marks: it is about the history of each copy as a whole, which
