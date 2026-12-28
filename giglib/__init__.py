@@ -18,7 +18,7 @@ from .graph import Descent, Graph  # noqa: F401
 from .tables import (
     Homology,  # noqa: F401
     LineageStep,  # noqa: F401
-    Position,  # noqa: F401
+    Locus,  # noqa: F401
     PositionMap,  # noqa: F401
     Segment,  # noqa: F401
     Tables,

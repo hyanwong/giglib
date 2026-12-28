@@ -26,7 +26,7 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 .. autoclass:: giglib.Segment
   :members:
 
-.. autoclass:: giglib.Position
+.. autoclass:: giglib.Locus
   :members:
 
 .. autoclass:: giglib.PositionMap
