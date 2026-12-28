@@ -83,6 +83,8 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         ]:
             if not 0 <= rate <= 1:  # (also rejects NaN)
                 raise ValueError(f"{name} must be a probability, between 0 and 1")
+        if not 0 <= mutation_rate < math.inf:  # (a rate per position, which can exceed 1; also rejects NaN)
+            raise ValueError("mutation_rate must be finite and not negative")
         self.transposition_rate = transposition_rate
         self.mutation_rate = mutation_rate
         self.silencing_rate = silencing_rate
