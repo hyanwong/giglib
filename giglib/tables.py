@@ -2919,7 +2919,11 @@ class Tables:
         removed). The intervals are traced up to where their positions have no parent,
         and everything that descends from there is kept, in every genome: so a
         duplicated copy of a region is kept, as are inverted copies, and a genome that
-        has lost the region keeps nothing of it. Nodes are unchanged, so nodes that keep
+        has lost the region keeps nothing of it. The genome needn't be a sample: it can be
+        any node, including one with no parents, whose intervals are then kept wherever they
+        descend. For example, to keep only the copies of a transposable element, give the
+        element's interval of its node of origin (see
+        :func:`~giglib.tools.annotations.anchored`). Nodes are unchanged, so nodes that keep
         nothing remain, with no iedges: :meth:`simplify` removes those that aren't samples,
         but keeps every sample it is given, so leave out of its samples any that keep
         nothing, if they aren't wanted. As in _tskit_'s
@@ -2936,7 +2940,8 @@ class Tables:
         over the region), ``keep_intervals()`` then ``trim()`` gives the same as _tskit_'s
         ``keep_intervals(intervals, simplify=False).trim()``.
 
-        :param int node: The ID of the node whose genome the intervals are on
+        :param int node: The ID of the node whose genome the intervals are on (any node,
+            not only a sample)
         :param list intervals: A list of ``(left, right)`` intervals of the genome of
             ``node``
         :param int chromosome: The chromosome of ``node`` that the intervals are on
