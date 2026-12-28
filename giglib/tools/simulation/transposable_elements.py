@@ -43,6 +43,8 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         min_chain_length,
         max_gap,
         silencing_rate=0,
+        excision_rate=0,
+        fitness=None,
         family="TE",
         sample_crossovers=True,
         skip_validate=False,
@@ -71,9 +73,18 @@ class _DTWF_TE_base(DTWF_crossover_sim):
                 raise ValueError("Copies must not overlap")
         if self._founder_copies[0] < 0:
             raise ValueError("Copies must be within the sequence")
+        for name, rate in [
+            ("transposition_rate", transposition_rate),
+            ("silencing_rate", silencing_rate),
+            ("excision_rate", excision_rate),
+        ]:
+            if not 0 <= rate <= 1:  # (also rejects NaN)
+                raise ValueError(f"{name} must be a probability, between 0 and 1")
         self.transposition_rate = transposition_rate
         self.mutation_rate = mutation_rate
         self.silencing_rate = silencing_rate
+        self.excision_rate = excision_rate
+        self.fitness = fitness
         self.family = family
         self.origin_node = None
         self._cache = {}  # for each current genome, what the subclass keeps about it
@@ -90,6 +101,7 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         if self._founder_copies[-1] + self.element_length > seq_lens[0]:
             raise ValueError("Copies must be within the sequence")
         self._cache = {u: self._founder_cache() for nodes in pop.values() for u in nodes}
+        self.validate()  # the founders' iedges (so that e.g. genome_lengths works after 0 generations)
         return pop
 
     def add_founder_iedges(self, u, chromosome, length):
@@ -128,15 +140,48 @@ class _DTWF_TE_base(DTWF_crossover_sim):
 
     def _remap_nodes(self, node_map, current):
         super()._remap_nodes(node_map, current)
-        self.origin_node = int(node_map[self.origin_node])
+        # Once every copy is lost, simplifying fully removes the node of origin
+        origin = int(node_map[self.origin_node]) if self.origin_node is not None else -1
+        self.origin_node = None if origin == -1 else origin
         self._cache = {int(node_map[u]): self._cache[u] for u in current}
+
+    @property
+    def genome_lengths(self):
+        """
+        The length of each genome of the current generation, as a dict mapping each genome to
+        its length. With one family of elements and no other changes in length, a genome's
+        length is the founders' length plus the element's length for each copy gained (dead
+        or alive, with partial pieces counting in proportion to their length), so it can
+        stand in for the total number of copies, which the simulator doesn't keep. (This is
+        exact if ``max_gap`` is 0: otherwise a crossover can bridge a small gap, duplicating
+        or deleting a few positions)
+        """
+        lengths = self.tables.iedges.max_pos_as_child  # (the founders inherit from an origin node)
+        return {u: lengths(u) or 0 for nodes in self.pop.values() for u in nodes}
+
+    def parent_weights(self, individuals):
+        """
+        The fitness of each individual, from its number of competent copies and its genome
+        length (each summed over its two genomes), if a ``fitness`` function is given:
+        viability selection, as in the classic theory (see :ref:`sec_design_simulators_tes`)
+        """
+        if self.fitness is None:
+            return None
+        copies = self.copies
+        lengths = self.genome_lengths
+        return [
+            self.fitness(sum(len(copies[u]) for u in self.pop[i]), sum(lengths[u] for u in self.pop[i]))
+            for i in individuals
+        ]
 
     def _transpose(self, segments, copies, rng):
         """
         Each of the competent ``copies`` of a genome made of ``segments`` makes a new copy
-        of itself (as segments of the parents) with probability ``transposition_rate``,
-        inserted at a random place in a random orientation, one after another (changing
-        ``segments`` in place)
+        of itself (as segments of the parents) with probability ``transposition_rate``, and
+        is excised (left out of the child's genome) with probability ``excision_rate``; then
+        the new copies are inserted at random places in random orientations, one after
+        another (changing ``segments`` in place). So each copy changes the expected number of
+        copies by ``transposition_rate - excision_rate``, whether or not it is excised
         """
         length = self.element_length
         new_copies = [
@@ -144,6 +189,12 @@ class _DTWF_TE_base(DTWF_crossover_sim):
             for start, _ in copies
             if rng.random() < self.transposition_rate
         ]
+        if self.excision_rate > 0:
+            excised = [start for start, _ in copies if rng.random() < self.excision_rate]
+            for start in reversed(excised):  # from the right, so the starts of the others don't move
+                i = split_segments(segments, start)
+                j = split_segments(segments, start + length)
+                del segments[i:j]
         for new_copy in new_copies:
             genome_length = sum(segment[2] for segment in segments)
             i = split_segments(segments, int(rng.integers(genome_length + 1)))
@@ -183,6 +234,9 @@ class DTWF_TE_sim(_DTWF_TE_base):
     - **Transposition:** each competent copy makes a new copy of itself with probability
       ``transposition_rate``, inserted at a random place in the child's genome (which can be
       inside another copy, breaking it), in a random orientation.
+    - **Excision:** each competent copy is excised with probability ``excision_rate``, left
+      out of the child's genome (a deletion, so nothing needs recording). A copy can both
+      make a new copy and be excised in the same meiosis.
     - **Mutation:** each unmutated position of the element is hit with probability
       ``1 - exp(-mutation_rate)``, and the mutation is recorded in the GIG, with a random
       derived state. A mutation at a position that is mutated already would change nothing,
@@ -207,6 +261,15 @@ class DTWF_TE_sim(_DTWF_TE_base):
     :param float mutation_rate: The rate of mutations per unmutated position per meiosis
     :param float silencing_rate: The probability that a competent copy is silenced in each
         meiosis (default 0)
+    :param float excision_rate: The probability that a competent copy is excised in each
+        meiosis (default 0): left out of the child's genome, with nothing left in its place
+    :param fitness: An optional function ``fitness(copies, length)`` of the number of
+        competent copies of an individual and of its genome length (each summed over its two
+        genomes), giving its fitness: each parent is then chosen with probability
+        proportional to its fitness (viability selection). The length stands in for the
+        total number of copies, dead or alive (the length of each current genome is
+        ``sim.genome_lengths``), e.g. for selection against all insertions, as in the classic
+        theory. By default, all individuals have the same chance
     :param str family: The name of the family (default ``"TE"``)
     :param int min_chain_length: The shortest chain of homology in which a crossover can
         be placed (if longer than ``element_length``, crossovers can't join different copies)
@@ -290,7 +353,8 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
       competent copy, but the copy isn't whole any more, the activity site is marked, on
       the child (with flags :data:`~giglib.MUTATION_IS_MARK` and :data:`TE_MARK`).
     - **Transposition:** each competent copy makes a new copy of itself with probability
-      ``transposition_rate``, as for :class:`DTWF_TE_sim`.
+      ``transposition_rate``, and is excised with probability ``excision_rate``, as for
+      :class:`DTWF_TE_sim`.
     - **Mutation:** each competent copy is mutated with probability ``1 - exp(-mutation_rate
       * element_length)``, at a random position in it, recorded in the GIG (with a random
       derived state), and its activity site is marked. Mutations elsewhere don't affect the
@@ -477,11 +541,13 @@ def element_pieces(gig, nodes=None, *, family=None):
         ``(left, length, offset, sign)`` tuples in order along it (see
         :func:`whole_copies`), on chromosome 0
     :rtype: dict(int, list(tuple(int, int, int, int)))
-    :raises ValueError: If the GIG doesn't record exactly one element of the family, or any
+    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
         of it descends onto a chromosome other than 0 in the genomes returned, as the
         simulators only use one chromosome (see :issue:`421`)
     """
     element = _element(gig, family)
+    if element is None:  # every copy is lost
+        return _for_nodes({}, nodes)
 
     def keep(node, pieces):
         # The node of origin's own mutations give the element's ancestral states, and marks
@@ -529,6 +595,8 @@ def competent_copies(gig, nodes=None, *, family=None):
     :rtype: dict(int, list(tuple(int, bool)))
     """
     element = _element(gig, family)
+    if element is None:  # every copy is lost
+        return _for_nodes({}, nodes)
     element_length = element.right - element.left
     pieces = element_pieces(gig, nodes, family=family)
     found = {u: _copies_from_pieces(p, element_length) for u, p in pieces.items()}
@@ -552,11 +620,13 @@ def unmarked_copies(gig, nodes=None, *, family=None):
     :return: For each genome, its competent copies, as a list of ``(start, reversed)``
         tuples in order along it (on chromosome 0)
     :rtype: dict(int, list(tuple(int, bool)))
-    :raises ValueError: If the GIG doesn't record exactly one element of the family, or any
+    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
         activity site descends onto a chromosome other than 0 in the genomes returned, as
         the simulators only use one chromosome (see :issue:`421`)
     """
     element = _element(gig, family)
+    if element is None:  # every copy is lost
+        return _for_nodes({}, nodes)
     element_length = element.right - element.left
     site = element._replace(right=element.left + 1)
 
@@ -583,9 +653,15 @@ def unmarked_copies(gig, nodes=None, *, family=None):
 def _element(gig, family):
     """
     The element recorded by the node of origin of ``family`` (or of the only family the GIG
-    records), as an :class:`~giglib.tools.annotations.Anchor`
+    records), as an :class:`~giglib.tools.annotations.Anchor`, or None if the GIG records
+    no element at all (as once every copy is lost, simplifying fully removes the node of
+    origin). If it records elements, but none of ``family``, that is an error, as the name
+    is probably wrong. (So if one of several families loses every copy, its name is no
+    longer recognised)
     """
-    elements = annotations.anchored(gig, "transposable_elements")
+    elements = annotations.anchored(gig, "transposable_elements", required=False)
+    if not elements:
+        return None
     if family is not None:
         elements = [e for e in elements if e.info["family"] == family]
     if len(elements) != 1:

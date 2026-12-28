@@ -56,8 +56,20 @@ class DTWF_simulator:
         if size is None:
             size = len(prev_pop)
 
-        # 1. Pick individual parent ID pairs at random, `replace=True` allows selfing
-        mum_dad_arr = self.rng.choice(prev_individuals, (size, 2), replace=True)
+        # 1. Pick individual parent ID pairs at random, `replace=True` allows selfing, each
+        # parent chosen independently with probability proportional to its weight (its
+        # fitness) if the simulator gives weights, which is viability selection
+        weights = self.parent_weights(prev_individuals)
+        if weights is None:
+            mum_dad_arr = self.rng.choice(prev_individuals, (size, 2), replace=True)
+        else:
+            weights = np.asarray(weights, dtype=float)
+            if weights.shape != prev_individuals.shape or not np.all(np.isfinite(weights) & (weights >= 0)):
+                raise ValueError("Parent weights must be one per individual, finite and none negative")
+            if not weights.max() > 0:
+                raise ValueError("Parent weights must not all be zero")
+            weights = weights / weights.max()  # (so that very large weights can't overflow their sum)
+            mum_dad_arr = self.rng.choice(prev_individuals, (size, 2), replace=True, p=weights / weights.sum())
         # With random_genome_order, swap the order of each parent's two genomes at random,
         # drawn for every genome of the generation at once, so that plan_inheritance can
         # use the order it is given
@@ -84,6 +96,15 @@ class DTWF_simulator:
         for child_genome, plan in plans:
             self.add_inheritance(child_genome, plan)
         self.validate()
+
+    def parent_weights(self, individuals):
+        """
+        The relative chances of each of ``individuals`` (those of the current generation)
+        being chosen as each parent of each child of the next generation, e.g. their
+        fitnesses, worked out once per generation before any child is planned; or None (the
+        default) for equal chances
+        """
+        return None
 
     def prepare_generation(self):
         """

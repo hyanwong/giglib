@@ -2018,6 +2018,154 @@ class TestTESim:
         gig = sim.run_more(6, 5)
         assert competent_copies(gig, nodes=self.current(sim)) == sim.copies
 
+    def test_excision(self):
+        # Every copy is excised, leaving nothing behind
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, excision_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.pieces[u] == []
+            assert gig.sequence_length(u) == 400 - 3 * 30
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_with_excision(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        current = self.current(sim)
+        assert element_pieces(gig, nodes=current) == sim.pieces
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        assert element_pieces(tables.graph(), nodes=node_map[current]) == {
+            node_map[u]: pieces for u, pieces in sim.pieces.items()
+        }
+
+    def test_selection(self):
+        # Individuals with more than 7 competent copies (in both genomes) have fitness 0,
+        # so are never parents
+        sim = self.make_sim(transposition_rate=0.1, mutation_rate=0, fitness=lambda n, length: float(n <= 7))
+        gig = sim.run(num_diploids=10, seq_lens=[400], gens=5, random_seed=1)
+        copies = competent_copies(gig)
+        nodes = collections.defaultdict(list)  # the genomes of each individual
+        for u, individual in enumerate(gig.tables.nodes.individual):
+            nodes[int(individual)].append(u)
+        num_copies = {i: sum(len(copies.get(u, [])) for u in genomes) for i, genomes in nodes.items() if i >= 0}
+        parents = {p for i in num_copies for p in gig.tables.individuals[i].parents}
+        assert max(num_copies.values()) > 7  # (so some individuals couldn't be parents)
+        assert all(num_copies[p] <= 7 for p in parents)
+
+    def test_selection_with_no_fit_parents(self):
+        sim = self.make_sim(fitness=lambda n, length: 0)
+        with pytest.raises(ValueError, match="must not all be zero"):
+            sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+
+
+@pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
+class TestTEEdgeCases:
+    def make_sim(self, cls, **kwargs):
+        kwargs = {"transposition_rate": 0, "mutation_rate": 0, "min_chain_length": 20, "max_gap": 0, **kwargs}
+        return cls(30, [50], **kwargs)
+
+    @pytest.mark.parametrize("name", ["transposition_rate", "silencing_rate", "excision_rate"])
+    @pytest.mark.parametrize("rate", [-0.1, 1.1, float("nan")])
+    def test_rates_are_probabilities(self, cls, name, rate):
+        with pytest.raises(ValueError, match=f"{name} must be a probability"):
+            self.make_sim(cls, **{name: rate})
+
+    def test_lengths_after_no_generations(self, cls):
+        sim = self.make_sim(cls)
+        sim.run(num_diploids=2, seq_lens=[200], gens=0, random_seed=1)
+        assert set(sim.genome_lengths.values()) == {200}
+
+    def test_negative_fitness(self, cls):
+        sim = self.make_sim(cls, fitness=lambda n, length: -1)
+        with pytest.raises(ValueError, match="finite and none negative"):
+            sim.run(num_diploids=2, seq_lens=[200], gens=2, random_seed=1)
+
+    def test_empty_genome(self, cls):
+        # With min_chain_length shorter than the element, a crossover can join two different
+        # copies, losing what is between them, so a genome can be left with a single copy,
+        # which excision then removes. (Seeds found by trying)
+        seed, gens = {DTWF_TE_sim: (1, 4), DTWF_TE_mark_sim: (64, 2)}[cls]
+        sim = cls(
+            30, [0, 31], transposition_rate=0.3, excision_rate=0.3, mutation_rate=0, min_chain_length=1, max_gap=0
+        )
+        sim.run(num_diploids=4, seq_lens=[61], gens=gens, random_seed=seed)
+        empty = [u for u, length in sim.genome_lengths.items() if length == 0]
+        assert len(empty) > 0
+        assert all(sim.copies[u] == [] for u in empty)
+        # An empty genome has no place for a crossover with the other genome of its individual
+        u = empty[0]
+        (other,) = (v for genomes in sim.pop.values() if u in genomes for v in genomes if v != u)
+        with pytest.raises(ValueError, match="No place for a crossover"):
+            sim.find_crossover(u, other, sim.rng)
+
+    def test_very_large_fitness(self, cls):
+        sim = self.make_sim(cls, fitness=lambda n, length: 1e308)
+        sim.run(num_diploids=2, seq_lens=[200], gens=2, random_seed=1)
+
+    def test_every_copy_lost(self, cls):
+        # Simplifying fully once every copy is excised removes the node of origin
+        sim = self.make_sim(cls, excision_rate=1, full_simplify_interval=1)
+        gig = sim.run(num_diploids=3, seq_lens=[200], gens=3, random_seed=1)
+        assert sim.origin_node is None
+        assert all(length == 170 for length in sim.genome_lengths.values())
+        samples = [int(u) for u in gig.sample_nodes().ids]
+        for rebuild in (element_pieces, competent_copies, unmarked_copies):
+            assert rebuild(gig) == {}
+            assert rebuild(gig, samples) == {u: [] for u in samples}
+
+    def test_wrong_family(self, cls):
+        # A family the GIG doesn't record is an error, even with no copies left in a genome
+        sim = self.make_sim(cls, excision_rate=1)
+        gig = sim.run(num_diploids=3, seq_lens=[200], gens=1, random_seed=1)
+        samples = [int(u) for u in gig.sample_nodes().ids]
+        for rebuild in (element_pieces, competent_copies, unmarked_copies):
+            assert rebuild(gig, samples, family="TE") == {u: [] for u in samples}  # (all excised)
+            with pytest.raises(ValueError, match="0 elements of family 'LINE'"):
+                rebuild(gig, samples, family="LINE")
+
+
+@pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
+class TestTEGenomeLengths:
+    # Founders of length 400, with 3 copies of an element of length 30
+    def make_sim(self, cls, **kwargs):
+        kwargs = {"transposition_rate": 0.3, "mutation_rate": 0.01, "min_chain_length": 40, "max_gap": 5, **kwargs}
+        return cls(30, [50, 150, 250], **kwargs)
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_lengths(self, cls, seed):
+        sim = self.make_sim(cls, silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        assert sim.genome_lengths == {u: gig.sequence_length(u) for u in sim.genome_lengths}
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_length_counts_all_the_element(self, cls, seed):
+        # With one family and no other changes in length, a genome is the founders' 310
+        # positions outside the element, plus all its material of the element, dead or alive.
+        # (With max_gap above 0, a crossover can bridge a small gap, duplicating or deleting
+        # a few positions, which is another change in length)
+        sim = self.make_sim(cls, max_gap=0, silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        (element,) = annotations.anchored(gig, "transposable_elements")
+        found = annotations.descent(gig, [element], nodes=list(sim.genome_lengths))
+        for u, length in sim.genome_lengths.items():
+            (pieces,) = found[u]
+            assert length == 310 + sum(piece.segment.right - piece.segment.left for piece in pieces)
+
+    def test_selection_on_length(self, cls):
+        # Individuals longer than 900 in all (both genomes) have fitness 0, so are never parents
+        sim = self.make_sim(
+            cls, transposition_rate=0.1, mutation_rate=0, fitness=lambda n, length: float(length <= 900)
+        )
+        gig = sim.run(num_diploids=10, seq_lens=[400], gens=5, random_seed=1)
+        nodes = collections.defaultdict(list)  # the genomes of each individual
+        for u, individual in enumerate(gig.tables.nodes.individual):
+            nodes[int(individual)].append(u)
+        lengths = {i: sum(gig.sequence_length(u) for u in genomes) for i, genomes in nodes.items() if i >= 0}
+        parents = {p for i in lengths for p in gig.tables.individuals[i].parents}
+        assert max(lengths.values()) > 900  # (so some individuals couldn't be parents)
+        assert all(lengths[p] <= 900 for p in parents)
+
 
 class TestTEMarkSim:
     def make_sim(self, **kwargs):
@@ -2094,3 +2242,23 @@ class TestTEMarkSim:
         gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
         gig = sim.run_more(6, 5)
         assert unmarked_copies(gig, nodes=self.current(sim)) == sim.copies
+
+    def test_excision_leaves_no_marks(self):
+        sim = self.make_sim(transposition_rate=0, mutation_rate=0, excision_rate=1)
+        gig = sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+        assert len(gig.mutations) == 0
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            assert gig.sequence_length(u) == 400 - 3 * 30
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_matches_rebuild_with_excision(self, seed):
+        sim = self.make_sim(silencing_rate=0.05, excision_rate=0.1)
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=12, random_seed=seed)
+        current = self.current(sim)
+        assert unmarked_copies(gig, nodes=current) == sim.copies
+        tables = gig.tables.copy()
+        node_map = tables.simplify()
+        assert unmarked_copies(tables.graph(), nodes=node_map[current]) == {
+            node_map[u]: copies for u, copies in sim.copies.items()
+        }

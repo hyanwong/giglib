@@ -25,10 +25,11 @@ class Anchor(collections.namedtuple("Anchor", "node, left, right, info")):
     __slots__ = ()
 
 
-def anchored(gig, key):
+def anchored(gig, key, *, required=True):
     """
     The features recorded under ``key`` in the metadata of the *anchors* of a GIG: nodes at
-    time +inf, which simplification always keeps, as they are roots. Each anchor's metadata
+    time +inf, which simplification keeps as roots, as long as any sample inherits from
+    them. Each anchor's metadata
     maps ``key`` to a list of dicts, one per feature, each giving the feature's interval of
     the anchor's genome as ``"left"`` and ``"right"``, with anything else the simulator
     needs. For example, the default homology root of a simulation with microsatellites
@@ -37,10 +38,13 @@ def anchored(gig, key):
 
     :param giglib.Graph gig: The GIG
     :param str key: The key the features are recorded under
+    :param bool required: If False, return an empty list, rather than raise an error, if
+        no anchor records anything under ``key`` (default True)
     :return: The features, in order of their anchor and position (an empty list if the
         anchors record no features)
     :rtype: list(Anchor)
-    :raises ValueError: If no anchor records anything under ``key``
+    :raises ValueError: If no anchor records anything under ``key`` (and ``required``
+        is True)
     """
     found, recorded = [], False
     for node in np.flatnonzero(np.isinf(gig.tables.nodes.time)).tolist():
@@ -50,7 +54,7 @@ def anchored(gig, key):
         recorded = True  # (an anchor can record an empty list, e.g. a simulation with no features)
         for info in metadata[key]:
             found.append(Anchor(node, int(info["left"]), int(info["right"]), info))
-    if not recorded:
+    if not recorded and required:
         raise ValueError(f"The GIG records no features under {key!r} (in the metadata of nodes at time +inf)")
     if any(anchor.left >= anchor.right for anchor in found):
         raise ValueError(f"Each feature recorded under {key!r} must have left < right")
