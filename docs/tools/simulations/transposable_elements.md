@@ -22,8 +22,9 @@ transposable elements (TEs), whose copies copy themselves to new places in the g
 simulator's state as a *cache* that can be rebuilt from the GIG.
 
 - **Founders:** the family has a node of its own, its *node of origin*, whose genome is the
-  element. Each copy in the founders inherits it from that node, so all copies are homologous,
-  and the rest of the founders' genomes from the default homology root.
+  element. The founders all inherit their genomes from one *founder genome*, whose copies inherit
+  the element from the node of origin, so all copies are homologous, and the rest from the default
+  homology root. (So each founder has one iedge, however many copies there are.)
 - **Competent copies:** a copy can transpose if it is a whole copy of the element, in one
   orientation, none of its positions has a mutation on its path back to the node of origin, and
   its *activity site* (its first base) isn't silenced. So a copy that is mutated, or broken by
