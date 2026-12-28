@@ -30,7 +30,7 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
   its *activity site* (its first base) isn't silenced. So a copy that is mutated, or broken by
   an insertion or by a crossover with part of another copy, can become whole and unmutated
   again through a later crossover between two copies broken in different places (*repair by
-  recombination*).
+  recombination*): dead copies are *resurrectable*.
 - **Each meiosis:** one crossover (as for the
   {ref}`microsatellite simulator <sec_tools_simulation_microsatellites_forward>`); then each
   competent copy makes a new copy with probability `transposition_rate`, inserted at a random
@@ -134,7 +134,8 @@ end.
 Keeping every unmutated piece, rather than only the competent copies, costs time and memory that
 grow with all the element's material, dead or alive. The
 {ref}`second simulator <sec_tools_simulation_transposable_elements_marks>` has a faster rule
-("once dead, always dead"), and records each death in the GIG as a mark.
+("once dead, always dead": dead copies aren't resurrectable), and records each death in the GIG
+as a mark.
 
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.transposable_elements

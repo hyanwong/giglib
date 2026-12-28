@@ -293,7 +293,7 @@ In the first simulator (`DTWF_TE_sim`), a copy is competent if it is a whole cop
 one orientation (its interval maps without gaps onto the whole genome of the node of origin), and
 **none of its positions has a mutation on its path back to the node of origin.** So a crossover
 between two copies at the same place, each broken by a mutation in a different part, can make a
-competent copy again.
+competent copy again: dead copies are *resurrectable*.
 
 - **What it keeps:** every unmutated piece of the element in each current genome, from dead copies
   as well as competent ones, as any of them might be repaired. So the cache holds fragments, each
@@ -332,7 +332,8 @@ A mutation is also recorded where it falls.
 
 - **The rule, as it can be read from the GIG:** a copy is competent exactly when its activity site
   has no mark on its path back to the node of origin. The activity site of any copy comes from a
-  single lineage, so two dead copies can't make a competent one.
+  single lineage, so two dead copies can't make a competent one: dead copies aren't
+  resurrectable.
 - **Mutations during the run:** only those in competent copies affect the ancestry, so only they
   are simulated: each competent copy is hit with probability $1 - e^{-\mu L}$ in each meiosis, for
   an element of length $L$. Other mutations can be added afterwards, but not on the stretches of
@@ -390,7 +391,7 @@ other marks.
 | | Repair by recombination (`DTWF_TE_sim`) | Once dead, always dead (`DTWF_TE_mark_sim`) |
 |---|---|---|
 | A copy is competent if | it is whole, and none of its positions is mutated since the node of origin (or its activity site silenced) | its activity site has no mark since the node of origin |
-| Can a dead copy become competent? | yes, by a crossover with another copy | no |
+| Are dead copies resurrectable? | yes, by a crossover with another copy | no |
 | The cache holds | every unmutated piece of the element, dead or alive (fragments) | the competent copies (each a whole element) |
 | Which copies can jump | worked out from the pieces at each birth | the cache, as it stands |
 | The rebuild traces | the whole element, leaving out mutated positions | the activity sites, stopping at marks |
