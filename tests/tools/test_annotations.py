@@ -4,6 +4,7 @@ import tskit
 
 import giglib
 from giglib.tools import annotations
+from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim
 
 
 def gig_with_anchor(*features, reversed_child=False):
@@ -103,3 +104,18 @@ class TestDescent:
         gig = tables.graph()
         (pieces,) = annotations.descent(gig, annotations.anchored(gig, "things"))[child]
         assert [(d.segment.left, d.segment.right, d.segment.chromosome) for d in pieces] == [(2, 4, 1)]
+
+
+def test_keep_only_a_feature():
+    # keep_intervals() from the anchor keeps every copy of the feature, and nothing else
+    sim = DTWF_TE_mark_sim(30, [100, 500], transposition_rate=0.1, mutation_rate=0, min_chain_length=60, max_gap=5)
+    gig = sim.run(num_diploids=5, seq_lens=[1000], gens=20, random_seed=1)
+    (element,) = annotations.anchored(gig, "transposable_elements")
+    samples = [int(u) for u in gig.sample_nodes().ids]
+    tables = gig.tables.copy()
+    tables.keep_intervals(element.node, [(element.left, element.right)])
+    kept = tables.graph()
+    for u in samples:
+        (pieces,) = annotations.descent(gig, [element], nodes=[u])[u]
+        expected = {x for d in pieces for x in range(d.segment.left, d.segment.right)}
+        assert {x for ie in kept.iedges if ie.child == u for x in range(ie.child_left, ie.child_right)} == expected
