@@ -82,6 +82,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         sampling, but much slower as the ancestry grows, and with a centromere whose
         ``centromere_recombination_rate`` isn't zero (as the homology between all its
         units is then found)
+    :param bool require_crossover: As for the base class (default False)
     :param int simplify_interval: If given, simplify the tables every this many
         generations, with a horizon at the founders, so that their ancestry isn't traced
         again each time (see
@@ -102,6 +103,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         centromere_mean_units=1,
         centromere_recombination_rate=0,
         sample_crossovers=True,
+        require_crossover=False,
         skip_validate=False,
         initial_sizes=None,
         simplify_interval=None,
@@ -111,6 +113,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             min_chain_length=min_chain_length,
             max_gap=max_gap,
             sample_crossovers=sample_crossovers,
+            require_crossover=require_crossover,
             skip_validate=skip_validate,
             initial_sizes=initial_sizes,
             simplify_interval=simplify_interval,

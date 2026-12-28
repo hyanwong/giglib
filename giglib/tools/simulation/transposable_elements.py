@@ -48,6 +48,7 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         fitness=None,
         family="TE",
         sample_crossovers=True,
+        require_crossover=False,
         skip_validate=False,
         initial_sizes=None,
         simplify_interval=None,
@@ -57,6 +58,7 @@ class _DTWF_TE_base(DTWF_crossover_sim):
             min_chain_length=min_chain_length,
             max_gap=max_gap,
             sample_crossovers=sample_crossovers,
+            require_crossover=require_crossover,
             skip_validate=skip_validate,
             initial_sizes=initial_sizes,
             simplify_interval=simplify_interval,
@@ -298,6 +300,7 @@ class DTWF_TE_sim(_DTWF_TE_base):
         be placed (if longer than ``element_length``, crossovers can't join different copies)
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param bool sample_crossovers: As for the base class (default True)
+    :param bool require_crossover: As for the base class (default False)
     :param int simplify_interval: If given, simplify the tables every this many
         generations, with a horizon at the founders (see
         :class:`~giglib.tools.simulation.dtwf.DTWF_simulator`), and fully at the end. The
