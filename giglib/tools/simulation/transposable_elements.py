@@ -237,8 +237,8 @@ class DTWF_TE_sim(_DTWF_TE_base):
     """
     A DTWF simulator with one crossover per meiosis (see
     :class:`~giglib.tools.simulation.crossovers.DTWF_crossover_sim`), and copies of one
-    family of transposable elements, each ``element_length`` positions long, in which a
-    dead copy can be repaired by recombination.
+    family of transposable elements, each ``element_length`` positions long, in which dead
+    copies are *resurrectable*: a dead copy can be repaired by recombination.
 
     The family has a node of its own (its *node of origin*, ``origin_node``, at time +inf),
     whose genome is the family's element, and whose metadata records the element and its
@@ -365,8 +365,8 @@ class DTWF_TE_sim(_DTWF_TE_base):
 class DTWF_TE_mark_sim(_DTWF_TE_base):
     """
     A faster alternative to :class:`DTWF_TE_sim`, with the same parameters, in which a copy
-    that dies stays dead ("once dead, always dead"), and each death is recorded in the GIG
-    as a mark at the copy's activity site (its first base).
+    that dies stays dead ("once dead, always dead": dead copies aren't resurrectable), and
+    each death is recorded in the GIG as a mark at the copy's activity site (its first base).
 
     A copy is *competent* (able to transpose) if it is a whole copy of the element, in one
     orientation, every piece of which descends from a competent copy in a parent, and which
