@@ -4,7 +4,7 @@ import tskit
 
 import giglib
 from giglib.tools import annotations
-from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim
+from giglib.tools.simulation.transposable_elements_forward import DTWF_TE_mark_sim
 
 
 def gig_with_anchor(*features, reversed_child=False):

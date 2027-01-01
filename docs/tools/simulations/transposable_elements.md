@@ -39,7 +39,7 @@ simulator's state as a *cache* that can be rebuilt from the GIG.
   probability `1 - exp(-mutation_rate)`, and the mutation is recorded in the GIG; then each
   competent copy is silenced with probability `silencing_rate` (default 0, e.g. by the host),
   recorded as a mark (a mutation row that changes no base, with the flag
-  {data}`~giglib.tools.simulation.transposable_element_copies.TE_MARK`) at its activity site.
+  {data}`~giglib.tools.simulation.transposable_elements.TE_MARK`) at its activity site.
 - **Silencing can't be repaired:** a copy's identity is its activity site, so a copy made whole
   by recombination takes its activity site, and its fate, from one of the copies it is made
   from. Silencing is permanent, while mutations elsewhere in a copy can be repaired.
@@ -56,7 +56,7 @@ every unmutated *piece* of the element in the current genomes (`sim.pieces`), an
 competent copies (`sim.copies`) from them.
 
 ```{code-cell}
-from giglib.tools.simulation.transposable_elements import DTWF_TE_sim
+from giglib.tools.simulation.transposable_elements_forward import DTWF_TE_sim
 
 sim = DTWF_TE_sim(
     30, [50, 150, 250], transposition_rate=0.3, mutation_rate=0.01, min_chain_length=40, max_gap=5
@@ -66,15 +66,15 @@ current = [u for nodes in sim.pop.values() for u in nodes]
 print({u: len(copies) for u, copies in sim.copies.items()})
 ```
 
-{func}`~giglib.tools.simulation.transposable_element_copies.element_pieces` and
-{func}`~giglib.tools.simulation.transposable_element_copies.competent_copies` work the same thing out
+{func}`~giglib.tools.simulation.transposable_elements.element_pieces` and
+{func}`~giglib.tools.simulation.transposable_elements.competent_copies` work the same thing out
 from the GIG alone, by tracing the element down from the node of origin
 ({meth}`~giglib.Graph.trace_down`), leaving out each position from the genome where it is
 mutated or silenced. The rule depends only on what happened to each position, which is what
 simplification keeps, so the rebuild gives the same copies before and after simplifying:
 
 ```{code-cell}
-from giglib.tools.simulation.transposable_element_copies import competent_copies, element_pieces
+from giglib.tools.simulation.transposable_elements import competent_copies, element_pieces
 
 assert element_pieces(gig, nodes=current) == sim.pieces
 assert competent_copies(gig, nodes=current) == sim.copies
@@ -186,11 +186,11 @@ display(HTML(f'<div style="overflow-x: auto">{svg}</div>'))
 ```
 
 ```{eval-rst}
-.. automodule:: giglib.tools.simulation.transposable_elements
+.. automodule:: giglib.tools.simulation.transposable_elements_forward
   :members:
 ```
 
 ```{eval-rst}
-.. automodule:: giglib.tools.simulation.transposable_element_copies
+.. automodule:: giglib.tools.simulation.transposable_elements
   :members:
 ```
