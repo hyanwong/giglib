@@ -17,9 +17,13 @@ from .transposable_elements import (
     POOL,
     TE_MARK,
     activity_site,
+    competent_copies,
     copies_from_pieces,
+    element_pieces,
     merge_pieces,
+    recorded_element,
     remove_positions,
+    unmarked_copies,
 )
 
 _MARK_FLAGS = MUTATION_IS_MARK | TE_MARK
@@ -115,6 +119,58 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         What the cache holds for each founder, all of whose copies are whole and competent
         """
         raise NotImplementedError
+
+    def _rebuild_cache(self, gig, nodes):
+        """
+        What the cache holds for each of ``nodes``, worked out from the GIG alone (see
+        :meth:`run_from_graph`)
+        """
+        raise NotImplementedError
+
+    def run_from_graph(self, gig, gens, *, num_diploids=None, random_seed=None):
+        """
+        Continue a population given as a GIG forward in time, for ``gens`` generations, e.g.
+        the output of an earlier simulation, saved and loaded (a simulator with the same
+        parameters can be made from its provenance record with :meth:`from_graph`). The
+        founders are the sample nodes at time 0 (e.g. the last generation of the earlier
+        simulation), which must be in pairs that are the two genomes of an individual, with
+        only the focal chromosome (0) and the pool (:data:`~.POOL`). Their copies, and the
+        numbers of copies in their pools, are worked out from the GIG alone, from the element
+        recorded by the family's node of origin, so ``copies`` and ``pool_copies`` given to the
+        constructor are ignored, but the element must have the same length. If every copy has
+        been lost, and simplifying fully has removed the node of origin, the founders have
+        none.
+
+        :param giglib.Graph gig: The population to start from
+        :param int gens: The number of generations to simulate
+        :param int num_diploids: The number of diploids in each generation (default: the
+            number of founders)
+        :param int random_seed: The random seed (default: None, for a seed drawn at random,
+            which is recorded)
+        :return: A GIG, of the founders' ancestry and the simulated generations
+        :rtype: giglib.Graph
+        """
+        element = recorded_element(gig, self.family)
+        if element is not None and element.right - element.left != self.element_length:
+            raise ValueError(
+                f"The GIG's element is {element.right - element.left} long, not element_length ({self.element_length})"
+            )
+        founders = self._sample_founders(gig)
+        random_seed = self._start_from_graph(gig, founders, random_seed, chromosomes=(0, POOL))
+        self.origin_node = None if element is None else element.node
+        self._cache = self._rebuild_cache(gig, founders)
+        # (every copy in a pool is whole and competent, one after another, as dead ones are dropped)
+        pools = competent_copies(gig, founders, family=self.family, chromosome=POOL)
+        self._pool = {u: len(pools[u]) for u in founders}
+        for u in founders:
+            if pools[u] != [(k * self.element_length, False) for k in range(len(pools[u]))]:
+                raise ValueError(f"The pool of genome {u} isn't made of whole, competent copies, one after another")
+        if num_diploids is None:
+            num_diploids = len(self.pop)
+        self._continue(num_diploids, gens)
+        arguments = {"founders": founders, "gens": gens, "num_diploids": num_diploids, "random_seed": random_seed}
+        self._record_run("run_from_graph", **arguments)
+        return self.output_graph()
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         self.origin_node = None  # (made when the first founder's iedges are added)
@@ -461,6 +517,9 @@ class DTWF_TE_sim(_DTWF_TE_base):
     def _founder_cache(self):
         return [(start, self.element_length, 0, 1) for start in self._founder_copies]
 
+    def _rebuild_cache(self, gig, nodes):
+        return element_pieces(gig, nodes, family=self.family)
+
     def plan_inheritance(self, parent_nodes, _, rng):
         """
         Plan a child genome: its unmutated pieces of the element, the number of copies in
@@ -541,6 +600,9 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
 
     def _founder_cache(self):
         return [(start, False) for start in self._founder_copies]
+
+    def _rebuild_cache(self, gig, nodes):
+        return unmarked_copies(gig, nodes, family=self.family)
 
     def plan_inheritance(self, parent_nodes, _, rng):
         """

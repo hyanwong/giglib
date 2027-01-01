@@ -44,8 +44,8 @@ materialised annotation, or cache).
   ancestry needn't be saved: when a saved simulation is loaded, it is worked out again, by
   helpers that are tested against the simulator's own record.
 - **Only what can't be worked out is saved:** the annotations on the anchors, in the anchors'
-  own node metadata; the model's parameters and random seed, in a provenance record of each run
-  (recorded, but not yet read back when resuming, {issue}`435`); and state held only by the
+  own node metadata; the model's parameters and random seed, in a provenance record of each run,
+  which the simulator reads back when resuming ({issue}`435`); and state held only by the
   simulator, in the metadata of the nodes or individuals it belongs to.
 
 ## Tracking features
@@ -685,8 +685,9 @@ Resuming a simulation is a different requirement from recovering its history:
 history of every value just to resume, and conversely, keeping the current genomes' values doesn't
 make past ones recoverable. The forward microsatellite simulator can
 ({issue}`410`): `DTWF_microsatellite_sim.run_from_graph()` works out the founders' loci from the
-GIG when they aren't given. The simulators of transposable elements can work out their caches
-from the GIG too, but have no way to resume yet. This section sets out how a simulator resumes.
+GIG when they aren't given, and so can the simulators of transposable elements, which work out
+their caches from the GIG. `from_graph()` makes a simulator with the parameters of its latest
+provenance record. This section sets out how a simulator resumes.
 
 ### What is saved, and what is worked out again
 
@@ -723,10 +724,15 @@ go out of date. The parameters of a run go in the provenance table, as in _tskit
 defaults), the arguments of the run, and the random seed, drawn and recorded if none is given
 (or, for `run_more` without a seed, the state of the generator it continues with), which is also a
 record of how the file was made. The simplifications done as a simulation goes add no records:
-the constructor's parameters say how often they happen. Still to do ({issue}`435`): provenance
-holds the only copy of the parameters, so when resuming, the simulator should read them from its
-own latest record, unless they are given, which needs a version for each simulator's record, and a
-test that a saved GIG resumes with the same parameters. Recombination rates
+the constructor's parameters say how often they happen. Provenance holds the only copy of the
+parameters: when resuming, `DTWF_simulator.from_graph(gig, **parameters)` reads them from the
+latest record of a run of the same class, unless they are given. Each record has a version
+(`record_version`), so a record of another version is refused rather than misread, and lists the
+parameters that JSON can't hold exactly (e.g. a fitness function, recorded by name), which must be
+given. Tests check that a GIG saved to a file resumes with the same parameters and the same cache.
+Resuming *exactly* (continuing with the same random numbers as the simulation in memory would)
+isn't supported: it would also need the generator's state at the end of the run, and everything
+else the simulator holds, in the same order. Recombination rates
 are already stored on map nodes, so they need nothing extra.
 
 ### Working out the features again
@@ -764,9 +770,10 @@ simplification. The shared parts are in {ref}`giglib.tools.annotations <sec_tool
   their dynamics, or only a source of insertions) is then the simulator's choice.
 
 Each simulator's rules stay in its own rebuild (which copies of an element are competent, how the
-units of a locus are counted). Still to share: resuming in the DTWF base class (with a hook for each
-simulator's rebuild, and its parameters read from provenance, {issue}`435`), laying out founders'
-iedges to anchors, and a test helper that compares the cache with the rebuild.
+units of a locus are counted). Resuming is shared: `DTWF_crossover_sim` checks the founders and
+takes the GIG's tables, each simulator's `run_from_graph()` then rebuilds its own cache, and
+`from_graph()` reads the parameters from provenance ({issue}`435`). Still to share: laying out
+founders' iedges to anchors, and a test helper that compares the cache with the rebuild.
 
 Other features could later be anchored in the same way, e.g. a centromere in the TE simulators,
 recorded as the microsatellite simulator records its own (an anchored feature with

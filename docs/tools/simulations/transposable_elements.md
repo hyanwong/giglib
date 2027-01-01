@@ -232,6 +232,29 @@ assert competent_copies(gig, nodes=current, chromosome=POOL) == {
 }
 ```
 
+## Continuing a saved simulation
+
+A GIG saved by the simulator is enough to continue it. Each run records the simulator's
+parameters in the GIG's provenance (see {ref}`sec_usage_provenance`), so
+{meth}`~giglib.tools.simulation.dtwf.DTWF_simulator.from_graph` makes a simulator with the same
+parameters. Then its `run_from_graph()` method (of both TE simulators) works out the copies of the founders (the sample nodes at time 0) from the GIG alone, and continues
+from them:
+
+```{code-cell}
+import os
+import tempfile
+
+import giglib
+
+with tempfile.TemporaryDirectory() as tmpdir:
+    path = os.path.join(tmpdir, "te.gig")
+    gig.dump(path)
+    saved = giglib.load(path)
+resumed = DTWF_TE_sim.from_graph(saved)
+more = resumed.run_from_graph(saved, 10, random_seed=1)
+print("Competent copies per genome:", [len(copies) for copies in resumed.copies.values()])
+```
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.transposable_elements_forward
   :members:

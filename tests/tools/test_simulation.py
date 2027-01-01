@@ -2536,6 +2536,8 @@ class TestProvenance:
         assert parameters["command"] == "run"
         assert parameters["simulator"] == {
             "class": "giglib.tools.simulation.no_recombination.DTWF_no_recombination_sim",
+            "record_version": 1,
+            "not_restorable": [],
             "parameters": {
                 "skip_validate": False,
                 "initial_sizes": None,
@@ -2628,3 +2630,122 @@ class TestProvenance:
             5, 10, duplication_rate=0.2, deletion_rate=0.1, simplify_interval=3, random_seed=parameters["random_seed"]
         )
         assert again.tables.equals(gig.tables, ignore_timestamps=True)
+
+
+@pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
+class TestTEResuming:
+    """
+    A TE simulation saved to a file can be continued from the file alone: the simulator is
+    made from its provenance record (from_graph), and its cache from the GIG (run_from_graph)
+    """
+
+    def make_sim(self, cls, **kwargs):
+        kwargs = {"transposition_rate": 0.3, "mutation_rate": 0.01, "min_chain_length": 40, "max_gap": 5, **kwargs}
+        return cls(30, [50, 150, 250], **kwargs)
+
+    @pytest.mark.parametrize("simplify_interval", [None, 3])
+    def test_cache_rebuilt(self, cls, tmp_path, simplify_interval):
+        sim = self.make_sim(cls, silencing_rate=0.05, simplify_interval=simplify_interval)
+        sim.run(num_diploids=4, seq_lens=[400], gens=8, random_seed=1).dump(tmp_path / "sim.gig")
+        gig = giglib.load(tmp_path / "sim.gig")
+        resumed = cls.from_graph(gig)
+        assert resumed.mutation_rate == 0.01
+        assert resumed.silencing_rate == 0.05
+        resumed.run_from_graph(gig, 0, random_seed=2)
+        assert resumed.copies == sim.copies
+        assert resumed.origin_node == sim.origin_node
+
+    def test_pool_rebuilt(self, cls, tmp_path):
+        sim = self.make_sim(cls, pool_copies=2, focal_share=0.5, simplify_interval=3)
+        gig = sim.run(num_diploids=4, seq_lens=[400], gens=8, random_seed=1)
+        resumed = cls.from_graph(gig)
+        resumed.run_from_graph(gig, 0, random_seed=2)
+        assert resumed.pool == sim.pool
+        assert resumed.copies == sim.copies
+        more = resumed.run_from_graph(gig, 5, random_seed=2)  # (the pool is continued too)
+        current = [u for nodes in resumed.pop.values() for u in nodes]
+        assert {u: len(c) for u, c in competent_copies(more, current, chromosome=POOL).items()} == resumed.pool
+
+    def test_continued(self, cls):
+        gig = self.make_sim(cls).run(num_diploids=4, seq_lens=[400], gens=5, random_seed=1)
+        resumed = cls.from_graph(gig)
+        more = resumed.run_from_graph(gig, 5, random_seed=2)
+        assert [p["command"] for p in provenance_parameters(more)] == ["run", "run_from_graph"]
+        current = [u for nodes in resumed.pop.values() for u in nodes]
+        assert resumed.copies == {u: copies for u, copies in unmarked_or_competent(cls, more, current).items()}
+
+    def test_element_length_must_match(self, cls):
+        gig = self.make_sim(cls).run(num_diploids=2, seq_lens=[400], gens=1, random_seed=1)
+        with pytest.raises(ValueError, match="not element_length"):
+            cls(20, [50], transposition_rate=0, mutation_rate=0, min_chain_length=20, max_gap=0).run_from_graph(gig, 1)
+
+    def test_fitness_must_be_given(self, cls):
+        def fitness(num_copies, genome_length):
+            return 1.0
+
+        gig = self.make_sim(cls, fitness=fitness).run(num_diploids=2, seq_lens=[400], gens=1, random_seed=1)
+        with pytest.raises(ValueError, match=r"must be given: \['fitness'\]"):
+            cls.from_graph(gig)
+        assert cls.from_graph(gig, fitness=fitness).fitness is fitness
+
+
+def unmarked_or_competent(cls, gig, nodes):
+    if cls is DTWF_TE_mark_sim:
+        return unmarked_copies(gig, nodes)
+    return competent_copies(gig, nodes)
+
+
+class TestFromGraph:
+    def test_parameters_replaced(self):
+        gig = DTWF_no_recombination_sim(simplify_interval=2).run(num_diploids=2, seq_lens=[100], gens=2)
+        assert DTWF_no_recombination_sim.from_graph(gig).simplify_interval == 2
+        assert DTWF_no_recombination_sim.from_graph(gig, simplify_interval=3).simplify_interval == 3
+
+    def test_latest_record_of_the_class(self):
+        gig = DTWF_no_recombination_sim(simplify_interval=2).run(num_diploids=2, seq_lens=[100], gens=2)
+        tables = gig.dump_tables()
+        tables.provenances.add_row(giglib.provenance.make_record({"command": "other"}))
+        tables.provenances.add_row("[]")  # (records of other programs, or not JSON)
+        tables.provenances.add_row("not JSON")
+        assert DTWF_no_recombination_sim.from_graph(tables.graph()).simplify_interval == 2
+
+    def test_no_record(self):
+        gig = DTWF_no_recombination_sim().run(num_diploids=2, seq_lens=[100], gens=2)
+        with pytest.raises(ValueError, match="no provenance record of a run of"):
+            DTWF_one_break_no_rec_inversions_slow_sim.from_graph(gig)
+
+    def test_other_version(self):
+        gig = DTWF_no_recombination_sim().run(num_diploids=2, seq_lens=[100], gens=2)
+        tables = gig.dump_tables()
+        record = json.loads(tables.provenances[0].record)
+        record["parameters"]["simulator"]["record_version"] = 2
+        tables.provenances.clear()
+        tables.provenances.add_row(json.dumps(record))
+        with pytest.raises(ValueError, match="of version 2, not 1"):
+            DTWF_no_recombination_sim.from_graph(tables.graph())
+
+    def test_microsatellites(self):
+        sim = DTWF_microsatellite_sim([(20, 2, 5)], mutation_rate=0.2, min_chain_length=100, max_gap=20)
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=3, random_seed=1)
+        resumed = DTWF_microsatellite_sim.from_graph(gig)
+        resumed.run_from_graph(gig, 0, random_seed=2)
+        assert resumed.loci == sim.loci
+
+    def test_microsatellites_with_a_centromere(self):
+        # The loci are recorded as lists, and sorted with the centromere when restored: the
+        # restored simulator runs as the original did
+        sim = DTWF_microsatellite_sim(
+            [(20, 2, 5)], centromere=(70, 2, 5), mutation_rate=0.2, min_chain_length=100, max_gap=20
+        )
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=3, random_seed=1)
+        again = DTWF_microsatellite_sim.from_graph(gig).run(num_diploids=3, seq_lens=[100], gens=3, random_seed=1)
+        assert again.tables.equals(gig.tables, ignore_provenance=True)
+
+    def test_longdouble_must_be_given(self):
+        # A longdouble is recorded by its repr() (with a warning), so can't be restored
+        with pytest.warns(UserWarning, match="longdouble"):
+            gig = DTWF_no_recombination_sim(simplify_interval=np.longdouble(2)).run(
+                num_diploids=2, seq_lens=[100], gens=2
+            )
+        with pytest.raises(ValueError, match="simplify_interval"):
+            DTWF_no_recombination_sim.from_graph(gig)
