@@ -29,6 +29,8 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
 .. autoclass:: giglib.Locus
   :members:
 
+.. autoclass:: giglib.NodePosition
+
 .. autoclass:: giglib.PositionMap
   :members: from_intervals, from_iedge, is_reversing, interval, position, inverse, then
 
@@ -36,8 +38,12 @@ This page provides formal documentation for the {ref}`giglib<sec_welcome>` Pytho
   :members: map, length, is_reversed
 
 .. autoclass:: giglib.LineageStep
+  :members: node_position
 
 .. autoclass:: giglib.Descent
+
+.. autoclass:: giglib.LocalTree
+  :members: root, parent, children, time, sign, samples, nodes, to_tree_sequence
 
 .. autoclass:: giglib.TskitNameWarning
 

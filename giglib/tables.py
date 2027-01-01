@@ -77,6 +77,17 @@ class Locus(_UnpackableAsKeywords, collections.namedtuple("Locus", "position, ch
     __slots__ = ()
 
 
+class NodePosition(collections.namedtuple("NodePosition", "node, locus")):
+    """
+    A position in the genome of a node: ``locus`` is a :class:`Locus` (a position and a
+    chromosome), in the coordinates of ``node``, as the API takes them, e.g.
+    ``gig.allele_at(p.node, **p.locus)``. It can be unpacked as
+    ``node, (position, chromosome) = p``.
+    """
+
+    __slots__ = ()
+
+
 class Homology(collections.namedtuple("Homology", "u, v, mrca, mrca_segment")):
     """
     A pair of homologous segments, as returned by :meth:`Tables.find_homology`: the
@@ -129,6 +140,13 @@ class LineageStep(collections.namedtuple("LineageStep", "node, position, chromos
     """
 
     __slots__ = ()
+
+    @property
+    def node_position(self):
+        """
+        The :class:`NodePosition` that this step reaches
+        """
+        return NodePosition(self.node, Locus(self.position, self.chromosome))
 
 
 class PositionMap(collections.namedtuple("PositionMap", "sign, offset")):
@@ -3163,7 +3181,7 @@ class Tables:
     def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
         """
         Simplify the tables in place, keeping only what is needed to describe the
-        ancestry of the samples: the samples, and the branch points of the position tree
+        ancestry of the samples: the samples, and the branch points of the local trees
         (see :ref:`sec_design_simplification_branch_points`). Each position of a genome
         inherits from a single position of a single parent, so the lineages of the
         samples' positions form a tree. A node is kept in the regions where lineages of
@@ -3782,13 +3800,15 @@ class Tables:
         result.sort(key=lambda h: (h.u.chromosome, h.u.left, h.u.right, h.v.chromosome, h.v.left, h.v.right, h.mrca))
         return result
 
-    def lineage(self, u, position, *, chromosome=0):
+    def lineage(self, u, position, *, chromosome=0, until=None):
         """
         Trace a single position of genome ``u`` up through the graph, to the node at
         which it has no parent. Each position has one parent (if any), so this is a
         single path, whose length is the number of nodes the position passes through
         (whatever the length of the genome), and each step is a binary search of a
-        node's iedges. See :ref:`sec_design_finding_homology`.
+        node's iedges. See :ref:`sec_design_finding_homology`. Tracing can stop sooner,
+        with ``until``: e.g. to trace many lineages only until they meet one traced
+        already.
 
         This needs the iedges to have the flags in
         :data:`~giglib.ValidityFlags.IEDGES_FOR_TRACING`, and those of each child to be
@@ -3798,6 +3818,9 @@ class Tables:
         :param int u: The genome (node ID)
         :param int position: The position, in ``u``'s coordinates
         :param int chromosome: The chromosome of ``u`` (default 0)
+        :param until: An optional container of :class:`NodePosition` objects: tracing stops
+            at the first step after ``u`` itself whose ``node_position`` is in it, which is
+            the last step returned (default: None, to trace to the end)
         :return: The steps of the lineage, starting with ``u`` itself
         :rtype: list(LineageStep)
         """
@@ -3810,15 +3833,17 @@ class Tables:
         )
         if position < 0:
             raise ValueError("position must be non-negative")
-        return self._lineage(u, position, chromosome)
+        return self._lineage(u, position, chromosome, until=until)
 
-    def _lineage(self, u, position, chromosome, cache=None):
+    def _lineage(self, u, position, chromosome, cache=None, until=None):
         """
         As :meth:`lineage` (without its checks). With a ``cache`` (a dict mapping a genome
         and chromosome to the lineage last traced from it, which this updates), the steps
         of the last lineage from ``u`` whose spans contain ``position`` are reused: every
-        iedge up to them contains it too, so only the rest of the lineage is traced
+        iedge up to them contains it too, so only the rest of the lineage is traced. A
+        lineage cut short by ``until`` isn't a whole lineage, so the two can't be combined
         """
+        assert cache is None or until is None
         steps = []
         if cache is not None:
             for step in cache.get((u, chromosome), ()):
@@ -3851,6 +3876,8 @@ class Tables:
             x = to_parent.position(x)
             node, node_chromosome = ie.parent, ie.parent_chromosome
             steps.append(LineageStep(node, x, node_chromosome, ie_id, Segment(*span, chromosome), to_node))
+            if until is not None and NodePosition(node, Locus(x, node_chromosome)) in until:
+                break
         if cache is not None:
             cache[(u, chromosome)] = steps
         return steps

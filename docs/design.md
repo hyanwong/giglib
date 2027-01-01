@@ -39,8 +39,10 @@ The notes, grouped by what they are about:
 
 **Ancestry and homology**
 
-- {ref}`sec_design_simplification`: what simplification keeps (the branch points of the position
-  tree), and its options.
+- {ref}`sec_design_local_trees`: the local tree of a position, as giglib's own `LocalTree`, whose
+  nodes are positions of genomes.
+- {ref}`sec_design_simplification`: what simplification keeps (the branch points of the local
+  trees), and its options.
 - {ref}`sec_design_homology`: what homology is, as recorded by a GIG, and what each mechanism finds.
 - {ref}`sec_design_finding_homology`: finding homology locally, without tracing whole genomes.
 
