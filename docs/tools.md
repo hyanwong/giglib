@@ -19,7 +19,7 @@ _giglib_, but is **not part of the core API**:
 
 | Bit | Flag | Module | Status |
 |---|---|---|---|
-| 16 | {data}`~giglib.tools.simulation.transposable_element_copies.TE_MARK` (mutation flag) | {ref}`giglib.tools.simulation.transposable_elements <sec_tools_simulation_transposable_elements>` | experimental |
+| 16 | {data}`~giglib.tools.simulation.transposable_elements.TE_MARK` (mutation flag) | {ref}`giglib.tools.simulation.transposable_elements <sec_tools_simulation_transposable_elements>` | experimental |
 | 17-22 | (used by _msprime_, e.g. `msprime.NODE_IS_RE_EVENT`) | | avoided |
 
 The tools are:

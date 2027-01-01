@@ -20,7 +20,7 @@ import common  # noqa: F401 (puts this checkout's giglib first on the path)
 import numpy as np
 from te_simulators import founder_starts, timed
 
-from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim
+from giglib.tools.simulation.transposable_elements_forward import DTWF_TE_mark_sim
 
 
 def with_active(cls, num_active):

@@ -22,7 +22,7 @@ import numpy as np
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
 import common  # noqa: F401 (puts this checkout's giglib first on the path)
 
-from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim
+from giglib.tools.simulation.transposable_elements_forward import DTWF_TE_mark_sim
 
 
 def main():
