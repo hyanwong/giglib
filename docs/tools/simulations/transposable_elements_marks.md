@@ -28,7 +28,7 @@ can still transpose: **once dead, always dead** ({issue}`412`; the design is in
   crossover with part of a dead copy) dies, and no piece of it makes a competent copy again.
 - **Each death is recorded in the GIG, as a mark** (a mutation row that changes no base, see
   {ref}`sec_design_mutations_marks`, with the flag
-  {data}`~giglib.tools.simulation.transposable_elements.TE_MARK`) **at the copy's activity
+  {data}`~giglib.tools.simulation.transposable_element_copies.TE_MARK`) **at the copy's activity
   site**, the position of its first base, on the child in which the copy dies. A mutation is
   also recorded where it falls.
 - **Each meiosis:** one crossover, after which the activity site of each of the parents' competent
@@ -66,7 +66,7 @@ print({u: len(copies) for u, copies in sim.copies.items()})
 print(sum(m.is_mark() for m in gig.mutations), "marks")
 ```
 
-{func}`~giglib.tools.simulation.transposable_elements.unmarked_copies` works the competent copies
+{func}`~giglib.tools.simulation.transposable_element_copies.unmarked_copies` works the competent copies
 out from the GIG alone, by tracing only the activity sites down from the node of origin
 ({meth}`~giglib.Graph.trace_down`), one position for each copy, and stopping at marks.
 Simplification moves marks down, or removes them where no sample inherits them, as for other
@@ -74,7 +74,7 @@ mutations, so the rebuild gives the same copies before and after simplifying, wi
 node flags or extra nodes kept:
 
 ```{code-cell}
-from giglib.tools.simulation.transposable_elements import unmarked_copies
+from giglib.tools.simulation.transposable_element_copies import unmarked_copies
 
 assert unmarked_copies(gig, nodes=current) == sim.copies
 

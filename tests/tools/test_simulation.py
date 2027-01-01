@@ -13,10 +13,8 @@ from giglib.tools.simulation.microsatellites_forward import DTWF_microsatellite_
 from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
-from giglib.tools.simulation.transposable_elements import (
+from giglib.tools.simulation.transposable_element_copies import (
     TE_MARK,
-    DTWF_TE_mark_sim,
-    DTWF_TE_sim,
     competent_copies,
     element_pieces,
     merge_pieces,
@@ -24,6 +22,7 @@ from giglib.tools.simulation.transposable_elements import (
     unmarked_copies,
     whole_copies,
 )
+from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim, DTWF_TE_sim
 from tests.gigutil import homologous_positions, two_samples
 
 INVERTED_CHILD_FLAG = 1 << 17

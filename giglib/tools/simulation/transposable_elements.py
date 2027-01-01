@@ -2,7 +2,8 @@
 Two forward-time simulators of a family of transposable elements (TEs), whose copies can copy
 themselves to new places in the genome (copy-and-paste transposition), with different rules
 for which copies can still do so, and the helpers that work out from a GIG which copies can
-(see :ref:`sec_design_simulators_tes`).
+(see :ref:`sec_design_simulators_tes`). The functions that work out the copies from the GIG
+alone are in :mod:`~giglib.tools.simulation.transposable_element_copies`.
 """
 
 import bisect
@@ -10,15 +11,9 @@ import math
 
 import numpy as np
 
-from ...graph import Descent
-from ...tables import MUTATION_IS_MARK, Segment
-from .. import annotations
+from ...tables import MUTATION_IS_MARK
 from .crossovers import DTWF_crossover_sim, copy_segments, segment_iedges, split_segments
-
-#: The mutation flag of a mark made by these simulators (see :ref:`sec_tools`), set as well as
-#: :data:`~giglib.MUTATION_IS_MARK`, at the activity site of a copy that is silenced, or (in
-#: :class:`DTWF_TE_mark_sim`) that is no longer competent
-TE_MARK = np.uint32(1 << 16)
+from .transposable_element_copies import TE_MARK, activity_site, copies_from_pieces, merge_pieces, remove_positions
 
 _MARK_FLAGS = MUTATION_IS_MARK | TE_MARK
 
@@ -270,15 +265,15 @@ class DTWF_TE_sim(_DTWF_TE_base):
       so those aren't simulated.
     - **Silencing:** each competent copy is silenced with probability ``silencing_rate``
       (e.g. by the host), recorded as a mark (with flags :data:`~giglib.MUTATION_IS_MARK`
-      and :data:`TE_MARK`) at its activity site. A copy's identity is its activity site,
+      and :data:`~.TE_MARK`) at its activity site. A copy's identity is its activity site,
       so a silenced copy can't be repaired: a copy made whole by recombination takes its
       activity site, and its fate, from one of the copies it is made from.
 
     As any piece of the element might become part of a competent copy later, the simulator
     keeps every unmutated *piece* of the element in each genome of the current generation
     (:attr:`pieces`), and works out the competent copies (:attr:`copies`) from them. That
-    is a cache of what the GIG gives: see :func:`element_pieces` and
-    :func:`competent_copies`.
+    is a cache of what the GIG gives: see :func:`~.element_pieces` and
+    :func:`~.competent_copies`.
 
     :param int element_length: The length of the element
     :param list copies: The starts of the copies in the founders (on chromosome 0, each
@@ -317,8 +312,8 @@ class DTWF_TE_sim(_DTWF_TE_base):
         """
         The unmutated pieces of the element in each genome of the current generation, as a
         dict mapping each genome to a list of ``(left, length, offset, sign)`` tuples in
-        order along it (the cache: see :func:`whole_copies` for what the tuples mean, and
-        :func:`element_pieces` for the same thing worked out from the GIG). A silenced
+        order along it (the cache: see :func:`~.whole_copies` for what the tuples mean, and
+        :func:`~.element_pieces` for the same thing worked out from the GIG). A silenced
         activity site is left out, like a mutated position.
         """
         return {u: list(pieces) for u, pieces in self._cache.items()}
@@ -328,9 +323,9 @@ class DTWF_TE_sim(_DTWF_TE_base):
         """
         The competent copies of each genome of the current generation, as a dict mapping
         each genome to a list of ``(start, reversed)`` tuples in order along it, worked out
-        from :attr:`pieces` (see :func:`competent_copies`)
+        from :attr:`pieces` (see :func:`~.competent_copies`)
         """
-        return {u: _copies_from_pieces(pieces, self.element_length) for u, pieces in self._cache.items()}
+        return {u: copies_from_pieces(pieces, self.element_length) for u, pieces in self._cache.items()}
 
     def _founder_cache(self):
         return [(start, self.element_length, 0, 1) for start in self._founder_copies]
@@ -343,7 +338,7 @@ class DTWF_TE_sim(_DTWF_TE_base):
         """
         *_, segments = self.crossover_segments(parent_nodes, rng)
         length = self.element_length
-        self._transpose(segments, _copies_from_pieces(inherited_pieces(segments, self._cache), length), rng)
+        self._transpose(segments, copies_from_pieces(inherited_pieces(segments, self._cache), length), rng)
         # Mutation: each unmutated position of the element can be hit, and is then no part
         # of any competent copy, now or later
         pieces = inherited_pieces(segments, self._cache)
@@ -356,7 +351,7 @@ class DTWF_TE_sim(_DTWF_TE_base):
         if self.silencing_rate > 0:
             sites = [
                 activity_site(start, is_reversed, length)
-                for start, is_reversed in _copies_from_pieces(pieces, length)
+                for start, is_reversed in copies_from_pieces(pieces, length)
                 if rng.random() < self.silencing_rate
             ]
             mutations += [(site, "", _MARK_FLAGS) for site in sites]
@@ -379,7 +374,7 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
 
     - **Death by breaking:** wherever the child inherits the activity site of a parent's
       competent copy, but the copy isn't whole any more, the activity site is marked, on
-      the child (with flags :data:`~giglib.MUTATION_IS_MARK` and :data:`TE_MARK`).
+      the child (with flags :data:`~giglib.MUTATION_IS_MARK` and :data:`~.TE_MARK`).
     - **Transposition:** each competent copy makes a new copy of itself with probability
       ``transposition_rate``, and is excised with probability ``excision_rate``, as for
       :class:`DTWF_TE_sim`.
@@ -393,7 +388,7 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
     So a copy is competent exactly when its activity site has no mark on its path back to
     the node of origin. The simulator keeps only the competent copies of each genome of the
     current generation (:attr:`copies`), each a whole element, as a cache of what the GIG
-    gives (see :func:`unmarked_copies`).
+    gives (see :func:`~.unmarked_copies`).
 
     The parameters are as for :class:`DTWF_TE_sim`.
     """
@@ -403,7 +398,7 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
         """
         The competent copies of each genome of the current generation, as a dict mapping
         each genome to a list of ``(start, reversed)`` tuples in order along it (the cache:
-        see :func:`unmarked_copies` for the same thing worked out from the GIG)
+        see :func:`~.unmarked_copies` for the same thing worked out from the GIG)
         """
         return {u: list(copies) for u, copies in self._cache.items()}
 
@@ -418,11 +413,11 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
         *_, segments = self.crossover_segments(parent_nodes, rng)
         length = self.element_length
         competent = {parent: _pieces_of_copies(self._cache[parent], length) for parent in parent_nodes}
-        self._transpose(segments, _copies_from_pieces(inherited_pieces(segments, competent), length), rng)
+        self._transpose(segments, copies_from_pieces(inherited_pieces(segments, competent), length), rng)
         # The pieces of the parents' competent copies that the child inherits, and the
         # activity sites among them: those not of a whole copy any more are marked
         pieces = inherited_pieces(segments, competent)
-        whole = _copies_from_pieces(pieces, length)
+        whole = copies_from_pieces(pieces, length)
         whole_sites = {activity_site(start, is_reversed, length) for start, is_reversed in whole}
         mutations = [(site, "", _MARK_FLAGS) for site in _activity_sites(pieces) if site not in whole_sites]
         copies = []
@@ -438,17 +433,9 @@ class DTWF_TE_mark_sim(_DTWF_TE_base):
         return copies, segment_iedges(segments), mutations
 
 
-def activity_site(start, is_reversed, element_length):
-    """
-    The activity site of a whole copy of an element (the position of its first base): its
-    ``start`` if it is forwards, or its last position if it is reversed
-    """
-    return start + element_length - 1 if is_reversed else start
-
-
 def inherited_pieces(segments, pieces_by_parent):
     """
-    The pieces of the element (see :func:`whole_copies`) in a genome made of ``segments``:
+    The pieces of the element (see :func:`~.whole_copies`) in a genome made of ``segments``:
     the parents' pieces in ``pieces_by_parent`` (a dict mapping each parent to its pieces),
     in the child's coordinates, in order along the child's genome
     """
@@ -482,254 +469,9 @@ def inherited_pieces(segments, pieces_by_parent):
     return merge_pieces(pieces)
 
 
-def whole_copies(pieces, element_length):
-    """
-    The whole copies of an element made of ``pieces``, each a ``(left, length, offset,
-    sign)`` tuple: a stretch of a genome from ``left``, whose leftmost position is position
-    ``offset`` of the element, with the element's positions running in the same direction
-    (``sign`` 1) or the opposite one (-1). A whole copy is made of pieces that follow each
-    other along the genome and through the element in one direction, covering it all.
-    Returns a list of ``(start, reversed, indexes)`` tuples, with the indexes of the pieces
-    of each copy, in order along the genome.
-    """
-    copies = []
-    run = []  # the indexes of the pieces that continue each other, so far
-    order = sorted(range(len(pieces)), key=lambda k: pieces[k][0])
-
-    def finish(run):
-        left, _, offset, sign = pieces[run[0]]
-        covered = sum(pieces[k][1] for k in run)
-        first_offset = 0 if sign > 0 else element_length - 1
-        if covered == element_length and offset == first_offset:
-            copies.append((left, sign < 0, list(run)))
-
-    for k in order:
-        left, n, offset, sign = pieces[k]
-        if run:
-            last_left, last_n, last_offset, last_sign = pieces[run[-1]]
-            if left == last_left + last_n and sign == last_sign and offset == last_offset + sign * last_n:
-                run.append(k)
-                continue
-            finish(run)
-        run = [k]
-    if run:
-        finish(run)
-    return copies
-
-
-def merge_pieces(pieces):
-    """
-    The pieces (see :func:`whole_copies`) in order along the genome, with those that follow
-    each other along the genome and through the element joined into one
-    """
-    merged = []
-    for left, length, offset, sign in sorted(pieces):
-        if merged:
-            last_left, last_length, last_offset, last_sign = merged[-1]
-            if left == last_left + last_length and sign == last_sign and offset == last_offset + sign * last_length:
-                merged[-1] = (last_left, last_length + length, last_offset, last_sign)
-                continue
-        merged.append((left, length, offset, sign))
-    return merged
-
-
-def remove_positions(pieces, positions):
-    """
-    The pieces (see :func:`whole_copies`, in order along the genome) with the given
-    positions of the genome taken out of them, splitting a piece in two where a position
-    removed is in the middle of it
-
-    :param list positions: The positions to remove, in increasing order
-    """
-    kept = []
-    i = 0
-    for left, length, offset, sign in pieces:
-        while i < len(positions) and positions[i] < left:
-            i += 1
-        start = left
-        while i < len(positions) and positions[i] < left + length:
-            if positions[i] > start:
-                kept.append((start, positions[i] - start, offset + sign * (start - left), sign))
-            start = positions[i] + 1
-            i += 1
-        if start < left + length:
-            kept.append((start, left + length - start, offset + sign * (start - left), sign))
-    return kept
-
-
-def element_pieces(gig, nodes=None, *, family=None):
-    """
-    The unmutated pieces of an element in the genomes of a GIG, found from the GIG alone,
-    as the cache of :class:`DTWF_TE_sim` holds them (:attr:`~DTWF_TE_sim.pieces`). The
-    element is the one recorded by its node of origin, as an anchored feature under
-    ``"transposable_elements"`` (:func:`giglib.tools.annotations.anchored`), and its pieces
-    are found by tracing it down (:func:`giglib.tools.annotations.descent`), leaving out
-    each position from the genome where it is mutated or marked with :data:`TE_MARK` (below
-    the node of origin, whose own mutations give the ancestral states of the element; other
-    marks, which change no base, are ignored). The rule depends only on what happened to
-    each position, which is what simplification keeps (where a position came from, and the
-    mutations on its path), so simplifying first makes no difference to the pieces of the
-    genomes that are left.
-
-    :param giglib.Graph gig: The GIG
-    :param list nodes: The genomes whose pieces to return (default: all those with any)
-    :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its unmutated pieces of the element, as a list of
-        ``(left, length, offset, sign)`` tuples in order along it (see
-        :func:`whole_copies`), on chromosome 0
-    :rtype: dict(int, list(tuple(int, int, int, int)))
-    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
-        of it descends onto a chromosome other than 0 in the genomes returned, as the
-        simulators only use one chromosome (see :issue:`421`)
-    """
-    element = _element(gig, family)
-    if element is None:  # every copy is lost
-        return _for_nodes({}, nodes)
-
-    def keep(node, pieces):
-        # The node of origin's own mutations give the element's ancestral states, and marks
-        # of other programs change no base, so neither breaks a copy
-        if node == element.node:
-            return pieces
-        kept = []
-        for index, descent in pieces:
-            chromosome = descent.segment.chromosome
-            mutations = _mutations_on(gig, node, chromosome)
-            removed = sorted(m.position for m in mutations if not m.is_mark() or m.flags & TE_MARK)
-            for left, length, _, _ in remove_positions([_piece(descent)], removed):
-                kept.append((index, Descent(Segment(left, left + length, chromosome), descent.to_node)))
-        return kept
-
-    descents = annotations.descent(gig, [element], nodes=nodes, keep=keep)
-    annotations.require_chromosome_0(descents)
-    found = {u: merge_pieces([_piece(d) for d in found]) for u, (found,) in descents.items()}
-    return _for_nodes(found, nodes)
-
-
-def _piece(descent):
-    """
-    A part of the element in a genome, as a ``(left, length, offset, sign)`` piece (see
-    :func:`whole_copies`)
-    """
-    segment, to_node = descent
-    return (segment.left, segment.right - segment.left, to_node.inverse().position(segment.left), to_node.sign)
-
-
-def competent_copies(gig, nodes=None, *, family=None):
-    """
-    The competent copies of an element in the genomes of a GIG, found from the GIG alone,
-    by the rule of :class:`DTWF_TE_sim`: whole copies of the element, none of whose
-    positions has a mutation on its path back to its node of origin, nor its activity site
-    a mark of silencing. They are the whole copies (:func:`whole_copies`) made of the pieces
-    that :func:`element_pieces` finds, so simplifying first makes no difference to them
-    either.
-
-    :param giglib.Graph gig: The GIG
-    :param list nodes: The genomes whose copies to return (default: all those with any)
-    :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its competent copies, as a list of ``(start, reversed)``
-        tuples in order along it (on chromosome 0)
-    :rtype: dict(int, list(tuple(int, bool)))
-    """
-    element = _element(gig, family)
-    if element is None:  # every copy is lost
-        return _for_nodes({}, nodes)
-    element_length = element.right - element.left
-    pieces = element_pieces(gig, nodes, family=family)
-    found = {u: _copies_from_pieces(p, element_length) for u, p in pieces.items()}
-    return _for_nodes(found, nodes)
-
-
-def unmarked_copies(gig, nodes=None, *, family=None):
-    """
-    The competent copies of an element in the genomes of a GIG, found from the GIG alone,
-    by the rule of :class:`DTWF_TE_mark_sim`: those whose activity site has no mark with
-    :data:`TE_MARK` on its path back to the element's node of origin (other marks, and
-    mutations, are ignored). They are found by tracing only the activity site (position 0
-    of the element) down (:func:`giglib.tools.annotations.descent`), stopping at marks, so
-    the cost grows with the competent copies, not with all the element's material.
-    Simplification moves marks down, or removes them where no sample inherits them, so
-    simplifying first makes no difference to the copies of the genomes that are left.
-
-    :param giglib.Graph gig: The GIG
-    :param list nodes: The genomes whose copies to return (default: all those with any)
-    :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its competent copies, as a list of ``(start, reversed)``
-        tuples in order along it (on chromosome 0)
-    :rtype: dict(int, list(tuple(int, bool)))
-    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
-        activity site descends onto a chromosome other than 0 in the genomes returned, as
-        the simulators only use one chromosome (see :issue:`421`)
-    """
-    element = _element(gig, family)
-    if element is None:  # every copy is lost
-        return _for_nodes({}, nodes)
-    element_length = element.right - element.left
-    site = element._replace(right=element.left + 1)
-
-    def keep(node, pieces):
-        kept = []
-        for index, d in pieces:
-            mutations = _mutations_on(gig, node, d.segment.chromosome)
-            if not any(m.position == d.segment.left and m.is_mark() and m.flags & TE_MARK for m in mutations):
-                kept.append((index, d))
-        return kept
-
-    found = {}
-    sites = annotations.descent(gig, [site], nodes=nodes, keep=keep)
-    annotations.require_chromosome_0(sites)
-    for u, (descents,) in sites.items():
-        copies = []
-        for d in descents:
-            is_reversed = d.to_node.sign < 0
-            copies.append((d.segment.left - element_length + 1 if is_reversed else d.segment.left, is_reversed))
-        found[u] = sorted(copies)
-    return _for_nodes(found, nodes)
-
-
-def _element(gig, family):
-    """
-    The element recorded by the node of origin of ``family`` (or of the only family the GIG
-    records), as an :class:`~giglib.tools.annotations.Anchor`, or None if the GIG records
-    no element at all (as once every copy is lost, simplifying fully removes the node of
-    origin). If it records elements, but none of ``family``, that is an error, as the name
-    is probably wrong. (So if one of several families loses every copy, its name is no
-    longer recognised)
-    """
-    elements = annotations.anchored(gig, "transposable_elements", required=False)
-    if not elements:
-        return None
-    if family is not None:
-        elements = [e for e in elements if e.info["family"] == family]
-    if len(elements) != 1:
-        which = "any family" if family is None else f"family {family!r}"
-        raise ValueError(f"The GIG records {len(elements)} elements of {which}: expected one")
-    if elements[0].left != 0:
-        # (the element is positions 0 to its length of the node of origin's genome)
-        raise ValueError("The element recorded by a node of origin must start at position 0")
-    return elements[0]
-
-
-def _mutations_on(gig, node, chromosome):
-    """
-    The mutations of a node on a chromosome
-    """
-    return gig.mutations_for_node(node, chromosome=chromosome)
-
-
-def _for_nodes(found, nodes):
-    """
-    The entries of ``found`` for each of ``nodes`` (empty for those not found), or if
-    ``nodes`` is None, those that aren't empty
-    """
-    if nodes is None:
-        return {u: value for u, value in found.items() if value}
-    return {u: found.get(u, []) for u in nodes}
-
-
 def _pieces_of_copies(copies, element_length):
     """
-    Whole copies, given as ``(start, reversed)``, as pieces (see :func:`whole_copies`)
+    Whole copies, given as ``(start, reversed)``, as pieces (see :func:`~.whole_copies`)
     """
     return [
         (start, element_length, element_length - 1, -1) if is_reversed else (start, element_length, 0, 1)
@@ -747,14 +489,6 @@ def _activity_sites(pieces):
         if 0 <= step < length:
             sites.append(left + step)
     return sites
-
-
-def _copies_from_pieces(pieces, element_length):
-    """
-    The ``(start, reversed)`` of each whole copy made of ``pieces``, in order along the
-    genome
-    """
-    return [(start, is_reversed) for start, is_reversed, _ in whole_copies(pieces, element_length)]
 
 
 def _position_of(pieces, i):
