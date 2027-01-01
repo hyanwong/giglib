@@ -16,7 +16,9 @@ from .constants import Const
 from .tables import (
     IEdgeTableRow,
     IndividualTableRow,
+    Locus,
     MutationTableRow,
+    NodePosition,
     NodeTableRow,
     PositionMap,
     Segment,
@@ -746,6 +748,82 @@ class Graph:
             for c, length in zip(chromosomes, sequence_lengths)
         ]
 
+    def tree_below(self, u, position, *, chromosome=0, samples=None):
+        """
+        The local tree below a position of genome ``u``: the genealogy of that position and of
+        every copy of it in the genomes ``samples``, as a :class:`LocalTree` whose nodes are
+        positions of genomes (:class:`~giglib.NodePosition` objects). Its root is the position
+        of ``u``, its tips are the copies, and its other nodes are every position that the
+        lineages of the copies pass through on the way up to the root. As well as copies in
+        different genomes, copies in one genome can merge, where one was copied from the other
+        (e.g. by a duplication, or the transposition of a transposable element), so a genome
+        can have several copies in the tree, or none. See :ref:`sec_design_local_trees`.
+
+        The position is traced down the graph (:meth:`trace_down`) to find the copies, and the
+        lineage of each copy is traced back up (:meth:`Tables.lineage`) until it meets a
+        position already in the tree, or ``u``. Only the descendants of the position are
+        visited, never anything above ``u``, so the tracing grows with the size of the part of
+        the genealogy below the position, not of the whole graph.
+
+        ``u`` can be any node: e.g. the node of origin of a feature (see
+        :func:`~giglib.tools.annotations.anchored`), to give the genealogy of every copy of
+        the feature, or a recent ancestor, to give the tree below it. For the tree that
+        contains a position of a sample, start from the top of its lineage, where the position
+        has no parent::
+
+            top = gig.tables.lineage(sample, x)[-1].node_position
+            tree = gig.tree_below(top.node, **top.locus)
+
+        :param int u: The genome (node ID) whose position is traced
+        :param int position: The position, in ``u``'s coordinates
+        :param int chromosome: The chromosome of ``u`` (default 0)
+        :param list samples: The genomes whose copies to include (default: the sample nodes)
+        :return: The local tree
+        :rtype: LocalTree
+        """
+        u = as_id(u)
+        wanted = set(self.sample_nodes().ids if samples is None else [as_id(v) for v in samples])
+        for v in (u, *wanted):
+            if not 0 <= v < len(self.nodes):
+                raise ValueError(f"Node {v} is not in the node table")
+        if position != int(position) or not 0 <= position < self.sequence_length(u, chromosome=chromosome):
+            raise ValueError(f"Position {position} is not a position of chromosome {chromosome} of node {u}")
+        root = NodePosition(u, Locus(int(position), chromosome))
+        copies = []  # (NodePosition, sign)
+        for v, descents in self.trace_down(
+            u, chromosome=chromosome, left=root.locus.position, right=root.locus.position + 1
+        ).items():
+            if v in wanted:
+                copies.extend(
+                    (NodePosition(v, Locus(d.segment.left, d.segment.chromosome)), d.to_node.sign) for d in descents
+                )
+        copies.sort(key=lambda copy: _tree_order(copy[0]))
+        parent = {root: None}
+        sign = {root: 1}
+        for copy, copy_sign in copies:
+            if copy in parent:  # (the root itself, if u is a sample)
+                continue
+            parent[copy] = None  # (set below)
+            sign[copy] = copy_sign
+            # Trace up until the lineage meets a position already in the tree (at worst, the root)
+            steps = self.tables.lineage(copy.node, **copy.locus, until=parent)
+            child = copy
+            for step in steps[1:]:
+                parent[child] = step.node_position
+                child = step.node_position
+                # step.to_node maps the copy to this position, so gives its sign relative to the copy
+                sign.setdefault(child, copy_sign * step.to_node.sign)
+            assert parent[copy] is not None  # (every copy descends from the root)
+        times = self.tables.nodes.time
+        return LocalTree(
+            root=root,
+            parent=parent,
+            sign=sign,
+            time={p: float(times[p.node]) for p in parent},
+            samples=[copy for copy, _ in copies],
+            time_units=self.time_units,
+        )
+
     def _chromosome_to_tree_sequence(self, chromosome, sequence_length, infinite_time):
         """
         Convert one chromosome of this GIG to a tree sequence (see :meth:`to_tree_sequence`)
@@ -817,11 +895,9 @@ class Graph:
                     f"every other node's and mutation's, e.g. {example}), or remove them first (e.g. "
                     "with decapitate())"
                 )
-            if not (np.isfinite(infinite_time) and infinite_time > largest):
-                raise ValueError(
-                    "infinite_time must be finite, and greater than the time of every other node and "
-                    f"every mutation with a known time ({largest})"
-                )
+            _check_infinite_time(
+                infinite_time, largest, "the time of every other node and every mutation with a known time"
+            )
             time = np.where(infinite, infinite_time, time)
         tables = tskit.TableCollection(sequence_length)
         tables.time_units = self.time_units
@@ -1224,6 +1300,123 @@ def _merge_descents(descents):
     return merged
 
 
+def _tree_order(node_position):
+    """The order of the nodes of a :class:`LocalTree`: by genome, chromosome and position"""
+    return (node_position.node, node_position.locus.chromosome, node_position.locus.position)
+
+
+class LocalTree:
+    """
+    A local tree of a GIG, as returned by :meth:`Graph.tree_below`: the genealogy of one
+    position (the root) and of its copies in a set of sample genomes. Each node of the tree is
+    a :class:`~giglib.NodePosition`, a position of a genome, and the methods take and return
+    them directly; a genome can have several positions in the tree (e.g. after a duplication).
+    Every position that the lineages pass through is a node, including those with one child.
+    The names follow ``tskit.Tree`` where the meaning is the same. See
+    :ref:`sec_design_local_trees`.
+
+    A ``LocalTree`` is complete when it is made, and isn't changed afterwards. It isn't made
+    directly, but by :meth:`Graph.tree_below`.
+    """
+
+    def __init__(self, *, root, parent, sign, time, samples, time_units):
+        self._root = root
+        self._parent = parent
+        self._sign = sign
+        self._time = time
+        self._samples = tuple(samples)
+        self.time_units = time_units
+        children = {p: [] for p in parent}
+        for p, q in parent.items():
+            if q is not None:
+                children[q].append(p)
+        self._children = {p: tuple(sorted(c, key=_tree_order)) for p, c in children.items()}
+
+    @property
+    def root(self):
+        """The root of the tree: the position whose genealogy this is"""
+        return self._root
+
+    def __len__(self):
+        """The number of nodes (positions) in the tree"""
+        return len(self._parent)
+
+    def __contains__(self, node_position):
+        return node_position in self._parent
+
+    def parent(self, node_position):
+        """The parent of a node of the tree, as a :class:`~giglib.NodePosition` (``None`` at the root)"""
+        return self._parent[node_position]
+
+    def children(self, node_position):
+        """The children of a node of the tree, in order of genome, chromosome and position"""
+        return self._children[node_position]
+
+    def time(self, node_position):
+        """The time of a node of the tree (the time of its genome, which can be +inf)"""
+        return self._time[node_position]
+
+    def sign(self, node_position):
+        """1 if the position is in the same orientation as the root, -1 if reversed"""
+        return self._sign[node_position]
+
+    def samples(self):
+        """
+        The copies of the root in the sample genomes, in order of genome, chromosome and
+        position. A sample can also be an internal node (e.g. an ancient sample, ancestral to
+        others), or the root.
+        """
+        return self._samples
+
+    def nodes(self):
+        """The nodes of the tree in preorder: the root first, and each node before its children"""
+        order = []
+        stack = [self._root]
+        while stack:
+            p = stack.pop()
+            order.append(p)
+            stack.extend(reversed(self._children[p]))
+        return order
+
+    def to_tree_sequence(self, infinite_time=None):
+        """
+        The tree as a _tskit_ tree sequence of length 1, with one tree, and a node for each
+        position (in :meth:`nodes` order), whose metadata gives it as ``{"node": v,
+        "position": x, "chromosome": c, "sign": s}``. The copies in the samples are its
+        samples. All the nodes are kept, including those with one child: the tree sequence's
+        ``simplify()`` keeps only the samples and the branch points (so also removes the root,
+        if it has one child, unless given ``keep_input_roots=True``).
+
+        :param float infinite_time: The time to give nodes at time +inf, which a tree sequence
+            can't have: it must be finite, and greater than every other time in the tree. Only
+            needed if there are such nodes (default: None)
+        :rtype: tskit.TreeSequence
+        """
+        order = self.nodes()
+        finite = [t for t in self._time.values() if np.isfinite(t)]
+        if len(finite) < len(order):
+            if infinite_time is None:
+                raise ValueError("The tree has nodes at time +inf, so infinite_time is needed")
+            _check_infinite_time(infinite_time, max(finite, default=-np.inf), "every other time in the tree")
+        samples = set(self._samples)
+        tables = tskit.TableCollection(sequence_length=1)
+        tables.time_units = self.time_units
+        tables.nodes.metadata_schema = tskit.MetadataSchema.permissive_json()
+        ids = {}
+        for p in order:
+            v, (x, c) = p
+            t = self._time[p]
+            ids[p] = tables.nodes.add_row(
+                time=t if np.isfinite(t) else infinite_time,
+                flags=tskit.NODE_IS_SAMPLE if p in samples else 0,
+                metadata={"node": int(v), "position": int(x), "chromosome": int(c), "sign": int(self._sign[p])},
+            )
+            if self._parent[p] is not None:
+                tables.edges.add_row(0, 1, ids[self._parent[p]], ids[p])
+        tables.sort()
+        return tables.tree_sequence()
+
+
 class Node(_NodeMethods, namedtuple("Node", (*NodeTableRow._fields, "id"))):
     """
     An object representing a single node in a :class:`Graph`. This acts like an
@@ -1245,3 +1438,12 @@ class Individual(namedtuple("Individual", (*IndividualTableRow._fields, "id"))):
     """
 
     pass
+
+
+def _check_infinite_time(infinite_time, largest, description):
+    """
+    Check that ``infinite_time``, the time to give nodes at time +inf in a tree sequence, is
+    finite and greater than ``largest``, the largest time it must exceed (``description``)
+    """
+    if not (np.isfinite(infinite_time) and infinite_time > largest):
+        raise ValueError(f"infinite_time must be finite, and greater than {description} ({largest})")

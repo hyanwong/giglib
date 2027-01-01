@@ -137,6 +137,54 @@ grow with all the element's material, dead or alive. The
 ("once dead, always dead": dead copies aren't resurrectable), and records each death in the GIG
 as a mark.
 
+## The genealogy of the copies
+
+The copies of the element in a set of genomes have a genealogy of their own:
+{meth}`~giglib.Graph.tree_below`, from a position of the node of origin (here the activity site,
+the element's first position), traces it down to every copy, and gives the tree their lineages
+form, as a {class}`~giglib.LocalTree` whose nodes are positions of genomes. Lineages merge where
+copies share an ancestor: either the same copy in an ancestral genome, or, for copies in one
+genome, the copy that one of them was made from by transposition. So one genome can have several
+copies in the tree, which a tree whose nodes are genomes (as in _tskit_) couldn't show. Copies
+descended from different founder copies only meet at the root, the node of origin, at time +inf.
+
+Here, the copies in two individuals of the last generation, coloured by genome, and labelled with
+the position of the copy in its genome. To draw the tree, it is converted to a _tskit_ tree
+sequence, with a node for each position, giving the root a finite time (`infinite_time`), and
+simplified to keep only the copies and the points where lineages merge:
+
+```{code-cell}
+import collections
+
+from IPython.display import HTML, display
+from matplotlib.colors import to_hex
+
+sim = DTWF_TE_sim(
+    30, [50, 250], transposition_rate=0.1, mutation_rate=0.002, min_chain_length=40, max_gap=5
+)
+gig = sim.run(num_diploids=10, seq_lens=[400], gens=20, random_seed=6)
+genomes = [u for nodes in list(sim.pop.values())[:2] for u in nodes]
+tree = gig.tree_below(sim.origin_node, 0, samples=genomes)
+print("Copies in each genome:", collections.Counter(copy.node for copy in tree.samples()))
+ts = tree.to_tree_sequence(infinite_time=30).simplify()  # (the founders are at time 20)
+colours = {u: to_hex(plt.cm.tab10(i)) for i, u in enumerate(genomes)}
+labels = {}
+style = ""
+for u in ts.samples():
+    copy = ts.node(u).metadata
+    labels[u] = str(copy["position"])
+    style += f"#copy_tree .n{u} > .sym {{fill: {colours[copy['node']]}}}"
+svg = ts.draw_svg(
+    size=(700, 320),
+    node_labels=labels,
+    style=style,
+    y_axis=True,
+    x_axis=False,  # (the tree sequence is of a single position)
+    root_svg_attributes={"id": "copy_tree"},
+)
+display(HTML(f'<div style="overflow-x: auto">{svg}</div>'))
+```
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.transposable_elements
   :members:

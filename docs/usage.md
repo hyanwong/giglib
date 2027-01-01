@@ -249,8 +249,9 @@ compatibility with _tskit_. In particular:
   edges for a given child are adjacent, child intervals for those edges cannot overlap. Edges for a
   given child are ordered by left coordinate, which helps algorithmic efficiency. The internal
   `gig.iedges_for_parent(u)` method returns iedges for a parent in the order expected by tskit.
-- **No `.trees()` iterator** The concept of a local tree in a GIG is complicated (see
-  {issue}`35`).
+- **No `.trees()` iterator** A tree sequence lists its local trees in order along coordinates that
+  all genomes share, but a GIG has no shared coordinates. Instead, `gig.tree_below(u, x)` gives
+  the local tree below one position of one genome (see {ref}`sec_concepts_local_trees`).
 - **Algorithms on tables** Unlike _tskit_, some fundamental algorithms such as `find_homology` and
   `simplify` can be run directly on a set of tables.
   For this to work, the tables need to conform to certain validity criteria, recorded as separate
@@ -406,6 +407,19 @@ Some details to be aware of:
   sequence keeps all the GIG's nodes, with the same IDs, so nodes with nothing on that chromosome
   are isolated in it, until simplified away.) Nodes at time +inf need a finite time in a tree
   sequence, given by `infinite_time`.
+- **The local tree of a position** `gig.tree_below(u, x)` gives the genealogy of position `x` of
+  genome `u` and of every copy of it in the samples, as a {class}`~giglib.LocalTree`, whose nodes
+  are positions of genomes ({class}`~giglib.NodePosition` objects). Its root is the position of
+  `u`, each copy is a sample, so a genome with two copies (e.g. after a duplication) has two, and
+  the other nodes are every position on the lineages between them. Unlike `to_tree_sequence()`,
+  this works for any GIG, and `u` can be any node, e.g. the node of origin of a transposable
+  element, or a recent ancestor for a smaller tree: only the descendants of the position are
+  visited, never anything above `u`. For the tree that contains position `x` of a sample, start
+  from the top of its lineage, where the position has no parent:
+  `top = gig.tables.lineage(sample, x)[-1].node_position`, then
+  `gig.tree_below(top.node, **top.locus)`. `tree.to_tree_sequence()` converts the tree to a
+  _tskit_ tree sequence of one tree (e.g. to draw it), with a node for each position; nodes at
+  time +inf need a finite time, given by `infinite_time`. See {ref}`sec_design_local_trees`.
 
 For the full design, and the reasons behind it, see {ref}`sec_design_mutations`.
 

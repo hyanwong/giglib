@@ -2280,6 +2280,23 @@ class TestTEMarkSim:
             assert self.marks(gig, u) == [50, 150, 250]
             assert len(gig.mutations_for_node(u)) == 3
 
+    def test_tree_below_origin(self):
+        # Every copy of the activity site in the samples is a sample of the genealogy from the
+        # node of origin, and the lineages of the two founder copies only merge there
+        sim = DTWF_TE_mark_sim(30, [100, 500], transposition_rate=0.1, mutation_rate=0, min_chain_length=60, max_gap=5)
+        gig = sim.run(num_diploids=5, seq_lens=[1000], gens=20, random_seed=1)
+        samples = gig.sample_nodes().ids
+        num_copies = sum(len(gig.trace_down(sim.origin_node, left=0, right=1).get(u, [])) for u in samples)
+        tree = gig.tree_below(sim.origin_node, 0)
+        assert len(tree.samples()) == num_copies > 2
+        assert tree.root.node == sim.origin_node
+        assert tree.time(tree.root) == np.inf
+        ts = tree.to_tree_sequence(infinite_time=100).simplify()
+        assert ts.num_samples == num_copies
+        root = ts.first().root
+        assert ts.node(root).metadata["node"] == sim.origin_node
+        assert ts.first().num_children(root) == 2
+
     @pytest.mark.parametrize("seed", range(5))
     @pytest.mark.parametrize("sample_crossovers", [True, False])
     @pytest.mark.parametrize("silencing_rate", [0, 0.05])

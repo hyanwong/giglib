@@ -38,7 +38,8 @@ anchor
   found by tracing down from it (see {ref}`sec_tools_annotations`).
 
 branch point
-  A position of an ancestral genome where lineages of sample positions merge: either from
+  A position of an ancestral genome where lineages of sample positions merge (a node of a
+  {term}`local tree` with two or more children): either from
   different children (a split) or through two iedges of the same child (a copy, e.g. the parent of
   a duplication). Simplification keeps exactly the branch points (see
   {ref}`sec_design_simplification_branch_points`).
@@ -74,6 +75,14 @@ iedge
 lineage
   The path of a single position of a genome back through its ancestors, one parent position at a
   time, to a node where it has no parent (see {meth}`~giglib.Tables.lineage`).
+
+local tree
+  The genealogy of one ancestral position: its root is that position, its tips are the copies of
+  it in the samples, and its other nodes are the positions that their lineages pass through. Its
+  nodes are positions of genomes (each a {class}`~giglib.NodePosition`), not whole genomes, so a
+  genome with two copies of the position (e.g. after a duplication) has two tips. A tree
+  sequence's local trees are the special case in which every genome has each position once, at
+  the same coordinate (see {ref}`sec_concepts_local_trees` and {meth}`~giglib.Graph.tree_below`).
 
 location
   In _giglib_, as in _tskit_, the spatial location of an individual (a column of the individuals

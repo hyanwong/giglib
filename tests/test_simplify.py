@@ -1,6 +1,6 @@
 """
 Tests for Tables.simplify (and Graph.simplify): simplification keeps the samples and the
-branch points of the position tree, so the ancestry of the samples is unchanged (see the
+branch points of the local trees, so the ancestry of the samples is unchanged (see the
 simplification design note)
 """
 

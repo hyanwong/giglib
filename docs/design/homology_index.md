@@ -114,7 +114,7 @@ orientation) and the code that composes maps, but not their status.
 The index composes iedges, as {meth}`~giglib.Tables.simplify` does, but with a different rule for
 which nodes to keep, and is built from the oldest node down (see
 {ref}`sec_design_homology_index_building`). Simplification keeps every branch point
-of the position tree, of two kinds (see {ref}`sec_design_simplification_branch_points`):
+of the local trees, of two kinds (see {ref}`sec_design_simplification_branch_points`):
 *splits*, where lineages from different children merge, and *copies*, where two iedges of one child
 inherit the same position (the parent of a duplication). There is a range of options:
 

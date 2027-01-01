@@ -139,9 +139,11 @@ equivalent.
 
 ### What you won't find (yet)
 
-- **No `ts.trees()` equivalent.** The concept of a local tree in a GIG is complicated (see
-  [#35](https://github.com/hyanwong/giglib/issues/35)), so algorithms instead work directly on the
-  graph, by tracing intervals up through the iedges.
+- **No `ts.trees()` equivalent.** A tree sequence lists its local trees in order along coordinates
+  that all genomes share, but a GIG has no shared coordinates, so algorithms instead work directly
+  on the graph, by tracing intervals up through the iedges. `gig.tree_below(u, x)` gives the
+  local tree below one position of one genome, as a `LocalTree`: its nodes are positions of
+  genomes rather than whole genomes, as a genome can carry several copies of the position.
 - **No sites table.** In tskit a site is a position in the shared coordinate system, so a global
   sites table doesn't make sense for a GIG. Instead, each mutation stores its position in the
   coordinates of the node it lies above, and ancestral states are mutations above roots. There is
@@ -156,5 +158,6 @@ differences from tskit).
 ## Get involved
 
 giglib is an experiment in what an ARG library for structural variation could look like, and
-there are plenty of open questions, from how to simplify a GIG to how to define local trees. Ideas,
+there are plenty of open questions, from how to simplify a GIG to how to step through the local
+trees along a genome. Ideas,
 use cases and pull requests are very welcome: see the [issues](https://github.com/hyanwong/giglib/issues).

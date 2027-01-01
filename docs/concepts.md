@@ -60,8 +60,10 @@ link to be given the same `edge` ID.)
 ```
 
 _Giglib_ has a set of indexes to locate the iedges above a node, which allow efficient traversal
-up the graph (see {ref}`sec_design_tracing`). However, the concept of a local tree,
-much used in _tskit_, is more complicated in a GIG, and usually avoided (see {issue}`35`).
+up the graph (see {ref}`sec_design_tracing`). A GIG also has *local trees*, the genealogies of
+single positions, but they differ from _tskit_'s: their nodes are positions of genomes rather than
+whole genomes, and as genomes don't share coordinates, they can't be listed in order along the
+genome (see {ref}`sec_concepts_local_trees`).
 
 ## Structural variation
 
@@ -189,15 +191,6 @@ position can be traced back through the iedges to its position in each ancestor:
 **homologous** if they trace back to the same position in a common ancestor. This is homology by
 descent, recorded in the graph, rather than similarity of sequence.
 
-As each position has a single parent position, the lineages of positions form trees, but trees of
-*positions*, not of genomes. The nodes of such a **position tree** are positions (a node, a
-chromosome and a position), so two positions of the same genome can be in the same tree (e.g. the
-two copies of a duplicated region, which meet where the region was copied), and a genome can be a
-branch point of the tree for some of its positions but not for others. This is the main difference
-from the local trees of a tree sequence, whose nodes are whole genomes, and is why homology is not
-a one-to-one map between genomes, and why {meth}`~giglib.Tables.simplify` keeps or bypasses a node
-region by region ({ref}`sec_design_simplification`).
-
 Homology is easiest to see in a *homology plot* (akin to a dot plot, which shows the similarity of
 two sequences, rather than their homology by descent), which draws each homologous segment of two
 genomes as a line, at its position in one genome (horizontally) and in the other (vertically).
@@ -274,6 +267,36 @@ homology that result.
 See {ref}`finding homology <sec_usage_homology>` for how to find it, {ref}`the homology tools <sec_tools_homology>` for tools that
 build on it (e.g. joining homology into chains, to decide where crossovers can happen), and
 {ref}`the homology design note <sec_design_homology>` for the design.
+
+(sec_concepts_local_trees)=
+
+### Local trees
+
+As in an ARG, a GIG has local trees. Each position of a genome has a single parent position, so
+following it back in time gives a single *lineage* ({meth}`~giglib.Tables.lineage`). The **local
+tree** of a base in an ancestor is the genealogy of every copy of that base in the samples: its
+root is the ancestral base, its tips are the copies, and its other nodes are the positions that
+the lineages of the copies pass through on the way up to the root (some of which are where they
+merge).
+
+With no structural variation, this is the usual local tree of a tree sequence (as in _tskit_):
+every genome has each base once, at the same coordinate, so the tree has at most one node per
+genome, and the trees can be listed in order along the genome, changing only at recombination
+breakpoints. With structural variation, local trees can be more complex. Their nodes are positions
+of genomes, not whole genomes: after a recent duplication, for example, two positions of the same
+sample can both be tips of the same tree, and a genome can be a branch point at some of its
+positions but not at others (which is why {meth}`~giglib.Tables.simplify` keeps or bypasses a node
+region by region). And as genomes don't share coordinates, there is no single order of trees along
+the genome. At the extreme, in a GIG that grows from a single ancestral base (as in the
+{ref}`single-origin simulation <sec_tools_simulation_single_origin>`), every position of every
+sample descends from that base, so its local tree is the whole GIG.
+
+{meth}`~giglib.Graph.tree_below` gives the local tree below a base of any genome, as a
+{class}`~giglib.LocalTree` (see {ref}`sec_design_local_trees`). It is common to want the local tree at a position of a sample, which is not an
+ancestor. Then, ascend the sample's lineage at that position, either to its top (where it has no
+parent) or to a chosen ancestor (e.g. of a certain age, or the MRCA with another sample), and take
+the base reached as the root of the local tree. Stopping at an ancestor gives only the part of the
+tree below it.
 
 ## Mutations
 

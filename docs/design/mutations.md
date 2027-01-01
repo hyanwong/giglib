@@ -372,7 +372,7 @@ an inversion.
 ## Simplification
 
 - A node with a duplication beneath it (where the copies of a region merge) is a branch point of
-  the position tree, so {meth}`~giglib.Tables.simplify` keeps it (see
+  the local tree, so {meth}`~giglib.Tables.simplify` keeps it (see
   {ref}`sec_design_simplification`). So a mutation above it never has to be turned into several
   mutations, one for each copy.
 - {meth}`~giglib.Tables.simplify` moves the mutations above a bypassed region of a node down to

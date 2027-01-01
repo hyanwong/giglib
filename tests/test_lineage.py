@@ -44,6 +44,20 @@ class TestLineage:
         assert steps[1].to_node.is_reversing
         assert (steps[2].span.left, steps[2].span.right) == (10, 20)
 
+    def test_node_position(self):
+        steps = chain_with_inversion().lineage(2, 12)
+        assert steps[1].node_position == gigl.NodePosition(1, gigl.Locus(27, 0))
+        node, (position, chromosome) = steps[1].node_position
+        assert (node, position, chromosome) == (1, 27, 0)
+
+    def test_until(self):
+        tables = chain_with_inversion()
+        steps = tables.lineage(2, 3, until={gigl.NodePosition(1, gigl.Locus(8, 0))})
+        assert [(s.node, s.position) for s in steps] == [(2, 3), (1, 8)]
+        # The starting position itself doesn't stop it
+        assert len(tables.lineage(2, 3, until={gigl.NodePosition(2, gigl.Locus(3, 0))})) == 3
+        assert len(tables.lineage(2, 3, until={gigl.NodePosition(1, gigl.Locus(9, 0))})) == 3
+
     def test_no_parent(self):
         steps = chain_with_inversion().lineage(0, 7)
         assert len(steps) == 1

@@ -3,7 +3,7 @@
 # Simplification
 
 **Status: Implemented** ({pr}`241`). {meth}`~giglib.Tables.simplify` keeps the branch points of
-the position tree, region by region, with the algorithm below, and the ends of lineages. The
+the local trees, region by region, with the algorithm below, and the ends of lineages. The
 options `keep` and `iedges_only` are implemented ({ref}`sec_design_simplification_options`);
 further options (e.g. keeping nodes by flags) are proposed in {issue}`244`. Incremental simplification, which only re-traces what has changed since the last
 simplification, is proposed in {ref}`sec_design_simplification_incremental`. The
@@ -30,7 +30,7 @@ This note also records **where the discussion has reached** (see
   which nodes to keep, gives both simplification, and the more aggressive homology index
   ({ref}`sec_design_homology_index`), a cache for finding equivalent positions in different
   genomes (e.g. to place recombination breakpoints).
-- **Simplification keeps the branch points of the position tree.** Each position of a genome has
+- **Simplification keeps the branch points of the local trees.** Each position of a genome has
   a single parent position, so the ancestry of the samples' positions is a tree. Simplification
   keeps the nodes (in the regions) where lineages of sample positions merge, whether from
   different children (a split) or through two iedges of the same child (a copy), and bypasses
@@ -69,12 +69,13 @@ _tskit_'s `simplify()` does with edges.
 
 (sec_design_simplification_branch_points)=
 
-## What simplification keeps: the branch points of the position tree
+## What simplification keeps: the branch points of the local trees
 
 Each position of a genome inherits from a single position of a single parent, so following a
-position back in time gives a single lineage. The lineages of all the samples' positions therefore
-form a tree, the *position tree* (or a forest, if there are several roots), whose leaves are the
-positions of the samples (see {issue}`111`). A **branch point** of this tree is a position of an
+position back in time gives a single lineage. The lineages of the samples' positions therefore join
+up into trees, the *local trees* (see {issue}`111`): each is rooted at a position with no parent,
+and its leaves are the positions of the samples that descend from it. A **branch point** of a
+local tree is a position of an
 ancestral node where two or more lineages of sample positions merge, either
 
 - from **different children** (a split, as at a coalescence in a tree sequence), or
@@ -108,7 +109,7 @@ nodes that a simulator has flagged as duplications.
 
 | | Keeps | Removes |
 |---|---|---|
-| **Simplification** | samples, and the branch points of the position tree (where lineages split, and where they are copied) | everything else, e.g. unary nodes |
+| **Simplification** | samples, and the branch points of the local trees (where lineages split, and where they are copied) | everything else, e.g. unary nodes |
 | **Homology index** ({ref}`sec_design_homology_index`) | samples, duplication nodes (in their duplicated regions), and the ends of lineages (and optionally coalescences that save pieces) | unary nodes, ordinary coalescence nodes, *and* the branch points where copies merge |
 
 So the homology index is a more aggressive simplification, kept alongside the real iedges. Both
@@ -385,7 +386,7 @@ options, so the two can't drift apart, and renamed `trim_to_ancestry(nodes=None)
 whose ancestry is kept needn't be samples (and aren't flagged as samples):
 
 - **`keep`** says where the nodes ancestral to the samples are kept: `"coalescent"` (the
-  default), only at branch points of the position tree and where lineages end; or
+  default), only at branch points of the local trees and where lineages end; or
   `"ancestral"`, wherever they are ancestral to the samples, so that no node is bypassed (like
   _tskit_'s `keep_unary=True`). Other values (e.g. keeping part-coalescent nodes in all their
   ancestral regions, or nodes with given flags) are proposed in {issue}`244`.
@@ -543,7 +544,7 @@ conversation about the giglib API, mutations, and storage (November 2026), and i
 - The definition of a duplication node above ("the oldest node whose genome contains both
   copies, at different positions") was proposed so that duplications created by unequal
   crossing-over are handled. It has not been challenged, but has not been formally agreed.
-- Simplification keeps the branch points of the position tree, region by region, so that
+- Simplification keeps the branch points of the local trees, region by region, so that
   {meth}`~giglib.Tables.find_homology` gives the same results afterwards (proposed in November
   2026, after the homology work of {issue}`111`; see
   {ref}`sec_design_simplification_branch_points`). For a duplication, the branch point is the

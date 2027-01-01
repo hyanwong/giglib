@@ -1057,6 +1057,167 @@ class TestTraceDown:
                 assert traced == expected[(start, start_chromosome)]
 
 
+class TestLocalTree:
+    @staticmethod
+    def gig_with_duplication():
+        # An ancestor (node 0, time +inf, genome of 10) is inherited by node 1 (time 3), and
+        # node 2 (time 2) inherits from node 1. Sample 3 (time 0) inherits node 2's genome
+        # twice, at 0 to 10 and (reversed) at 10 to 20, and sample 4 (time 0) inherits node 1's.
+        # So position 2 of node 0 is at 2 and 17 of sample 3, whose lineages merge at position
+        # 2 of node 2, and at 2 of sample 4, whose lineage merges with theirs at node 1
+        tables = gigl.Tables()
+        n0 = tables.nodes.add_row(time=np.inf)
+        n1 = tables.nodes.add_row(time=3)
+        n2 = tables.nodes.add_row(time=2)
+        s3 = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+        s4 = tables.nodes.add_row(time=0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(n1, n0, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(n2, n1, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(s3, n2, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.iedges.add_row(s3, n2, child_left=10, child_right=20, parent_left=10, parent_right=0)
+        tables.iedges.add_row(s4, n1, child_left=0, child_right=10, parent_left=0, parent_right=10)
+        tables.sort()
+        return tables.graph()
+
+    @staticmethod
+    def pos(node, position):
+        return gigl.NodePosition(node, gigl.Locus(position, 0))
+
+    def test_tree(self):
+        pos = self.pos
+        gig = self.gig_with_duplication()
+        tree = gig.tree_below(0, 2)
+        assert tree.root == pos(0, 2)
+        assert tree.samples() == (pos(3, 2), pos(3, 17), pos(4, 2))
+        assert tree.parent(pos(3, 2)) == tree.parent(pos(3, 17)) == pos(2, 2)
+        assert tree.parent(pos(2, 2)) == tree.parent(pos(4, 2)) == pos(1, 2)
+        assert tree.parent(pos(1, 2)) == pos(0, 2)
+        assert tree.parent(pos(0, 2)) is None
+        assert tree.children(pos(0, 2)) == (pos(1, 2),)  # (a unary node is kept)
+        assert tree.children(pos(1, 2)) == (pos(2, 2), pos(4, 2))
+        assert tree.children(pos(3, 17)) == ()
+        assert [tree.sign(q) for q in tree.samples()] == [1, -1, 1]
+        assert tree.sign(pos(2, 2)) == 1
+        assert [tree.time(q) for q in tree.nodes()] == [np.inf, 3, 2, 0, 0, 0]
+        assert tree.nodes() == [pos(0, 2), pos(1, 2), pos(2, 2), pos(3, 2), pos(3, 17), pos(4, 2)]
+        assert len(tree) == 6
+        assert pos(2, 2) in tree
+        assert pos(2, 3) not in tree
+
+    def test_reversed_internal_node(self):
+        # Sample 3 inherits node 2 reversed at 10 to 20, so position 7 of node 2 is at 12, and
+        # sample 5 inherits that part of sample 3: position 12 of sample 3 is reversed relative
+        # to node 2, and so is its copy in sample 5
+        pos = self.pos
+        tables = self.gig_with_duplication().tables.copy()
+        s5 = tables.nodes.add_row(time=-1, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(s5, 3, child_left=0, child_right=20, parent_left=0, parent_right=20)
+        tables.sort()
+        tree = tables.graph().tree_below(2, 7)
+        assert tree.samples() == (pos(3, 7), pos(3, 12), pos(5, 7), pos(5, 12))
+        assert tree.parent(pos(5, 12)) == pos(3, 12)
+        assert [tree.sign(q) for q in tree.samples()] == [1, -1, 1, -1]
+
+    def test_recent_root(self):
+        # From node 2, only the copies in sample 3 descend, and the lineages stop at node 2
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(2, 9)
+        assert tree.root == pos(2, 9)
+        assert tree.samples() == (pos(3, 9), pos(3, 10))
+        assert tree.children(tree.root) == tree.samples()
+
+    def test_single_lineage(self):
+        # Only one lineage reaches node 1 from sample 4, but node 1 is still the root
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(1, 2, samples=[4])
+        assert tree.nodes() == [pos(1, 2), pos(4, 2)]
+
+    def test_root_is_a_sample(self):
+        # If u is one of the samples, it is a sample of the tree too, here its root
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(2, 9, samples=[2, 3])
+        assert tree.samples() == (pos(2, 9), pos(3, 9), pos(3, 10))
+        assert tree.root == pos(2, 9)
+        assert tree.parent(pos(3, 10)) == pos(2, 9)
+
+    def test_internal_sample(self):
+        # Node 2 is a sample of the tree, and also an internal node of it
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(0, 2, samples=[2, 3])
+        assert tree.samples() == (pos(2, 2), pos(3, 2), pos(3, 17))
+        assert tree.children(pos(2, 2)) == (pos(3, 2), pos(3, 17))
+
+    def test_samples(self):
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(0, 2, samples=[4])
+        assert tree.nodes() == [pos(0, 2), pos(1, 2), pos(4, 2)]
+
+    def test_no_copies(self):
+        # Sample 4 doesn't descend from node 2, so the tree is just the root
+        pos = self.pos
+        tree = self.gig_with_duplication().tree_below(2, 2, samples=[4])
+        assert tree.nodes() == [pos(2, 2)]
+        assert tree.samples() == ()
+
+    def test_bad_position(self):
+        gig = self.gig_with_duplication()
+        for bad in [10, -1, 2.5]:
+            with pytest.raises(ValueError, match=f"Position {bad} is not a position of chromosome 0 of node 0"):
+                gig.tree_below(0, bad)
+
+    def test_bad_node(self):
+        gig = self.gig_with_duplication()
+        with pytest.raises(ValueError, match="Node 99 is not in the node table"):
+            gig.tree_below(99, 0)
+        with pytest.raises(ValueError, match="Node 99 is not in the node table"):
+            gig.tree_below(0, 2, samples=[3, 99])
+
+    def test_to_tree_sequence(self):
+        tree = self.gig_with_duplication().tree_below(0, 2)
+        ts = tree.to_tree_sequence(infinite_time=10)
+        assert ts.num_trees == 1
+        assert ts.num_nodes == 6
+        assert [ts.node(u).metadata for u in ts.samples()] == [
+            {"node": 3, "position": 2, "chromosome": 0, "sign": 1},
+            {"node": 3, "position": 17, "chromosome": 0, "sign": -1},
+            {"node": 4, "position": 2, "chromosome": 0, "sign": 1},
+        ]
+        root = ts.first().root
+        assert ts.node(root).metadata == {"node": 0, "position": 2, "chromosome": 0, "sign": 1}
+        assert ts.node(root).time == 10
+        assert ts.first().num_children(root) == 1  # (the unary nodes are kept)
+        # simplify() keeps the samples and the branch points (nodes 2 and 1), as node 0 is unary
+        assert ts.simplify().num_nodes == 5
+
+    def test_to_tree_sequence_infinite_time(self):
+        tree = self.gig_with_duplication().tree_below(0, 2)
+        with pytest.raises(ValueError, match="The tree has nodes at time \\+inf, so infinite_time is needed"):
+            tree.to_tree_sequence()
+        for bad in [3, np.inf, np.nan]:
+            with pytest.raises(ValueError, match="infinite_time must be finite, and greater than every other"):
+                tree.to_tree_sequence(infinite_time=bad)
+        # Not needed if every time is finite
+        assert self.gig_with_duplication().tree_below(1, 2).to_tree_sequence().num_nodes == 5
+
+    def test_time_units(self):
+        tables = self.gig_with_duplication().tables.copy()
+        tables.time_units = "generations"
+        tree = tables.graph().tree_below(1, 2)
+        assert tree.time_units == "generations"
+        assert tree.to_tree_sequence().time_units == "generations"
+
+    @pytest.mark.parametrize("x", [0, 123, 999])
+    def test_same_as_tskit(self, x):
+        # The tree at a position of a sample, from the top of its lineage, is tskit's tree
+        ts = msprime.sim_ancestry(5, sequence_length=1000, recombination_rate=1e-3, random_seed=1)
+        gig = gigl.Graph.from_tree_sequence(ts)
+        top = gig.tables.lineage(0, x)[-1].node_position
+        tree = gig.tree_below(top.node, **top.locus)
+        assert [q.locus.position for q in tree.samples()] == [x] * ts.num_samples
+        parents = {q.node: tree.parent(q).node for q in tree.nodes() if q != tree.root}
+        assert parents == ts.at(x).parent_dict
+
+
 class TestIEdge:
     """
     Test the wrapper around a single iedge
