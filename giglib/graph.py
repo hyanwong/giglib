@@ -1051,7 +1051,7 @@ class Graph:
         new_tables.trim_to_ancestry(None if nodes is None else [as_id(u) for u in nodes])
         return new_tables.graph()
 
-    def keep_intervals(self, node, intervals, *, chromosome=0):
+    def keep_intervals(self, node, intervals, *, chromosome=0, align_coordinates=False):
         """
         Return a new GIG keeping only the material that shares its ancestry with the
         given intervals of the genome of ``node``. See :meth:`Tables.keep_intervals`.
@@ -1060,11 +1060,13 @@ class Graph:
             genome the intervals are on
         :param list intervals: A list of ``(left, right)`` intervals
         :param int chromosome: The chromosome the intervals are on (default: 0)
+        :param bool align_coordinates: Whether to give the kept material new coordinates,
+            aligned by inheritance (default: False)
         :return: A new GIG object
         :rtype: Graph
         """
         tables = self.dump_tables()
-        tables.keep_intervals(as_id(node), intervals, chromosome=chromosome)
+        tables.keep_intervals(as_id(node), intervals, chromosome=chromosome, align_coordinates=align_coordinates)
         return tables.graph()
 
     def trim(self):

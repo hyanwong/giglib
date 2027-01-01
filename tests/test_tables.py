@@ -2084,6 +2084,159 @@ class TestKeepIntervals:
         for tree, expected_tree in zip(result.trees(), expected.trees()):
             assert tree.parent_dict == expected_tree.parent_dict
 
+    @pytest.mark.parametrize("seed", [1, 2, 3])
+    def test_align_coordinates_same_as_tskit(self, seed):
+        # On a colinear GIG, aligning the coordinates joins the kept intervals up: the tree
+        # at each kept position is tskit's tree at the original position, and the genotypes
+        # are tskit's, in the same order
+        intervals = [(200, 500), (700, 760)]
+        ts = msprime.sim_ancestry(5, sequence_length=1000, recombination_rate=1e-3, random_seed=seed)
+        ts = msprime.sim_mutations(ts, rate=1e-2, random_seed=seed)
+        expected = ts.keep_intervals(intervals, simplify=False).simplify()
+        gig = gigl.Graph.from_tree_sequence(ts).keep_intervals(0, intervals, align_coordinates=True)
+        result = gig.to_tree_sequence().simplify()
+        assert result.sequence_length == 360
+        kept = [*range(200, 500), *range(700, 760)]  # (at new positions 0, 1, 2, ...)
+        assert result.sites_position.tolist() == [kept.index(x) for x in expected.sites_position]
+        assert result.genotype_matrix().tolist() == expected.genotype_matrix().tolist()
+        for new_x, x in enumerate(kept):
+            assert result.at(new_x).parent_dict == expected.at(x).parent_dict
+
+    @staticmethod
+    def with_insertion():
+        # An ancestor (node 0, time 2) with a genome of 100, and a source (node 1, time 3) of
+        # an insertion: sample 2 has 10 positions of the source inserted at 50, and sample 3
+        # inherits the ancestor's genome unchanged
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(2)
+        source = tables.nodes.add_row(3)
+        inserted, unchanged = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        tables.iedges.add_row(inserted, ancestor, child_left=0, child_right=50, parent_left=0, parent_right=50)
+        tables.iedges.add_row(inserted, source, child_left=50, child_right=60, parent_left=0, parent_right=10)
+        tables.iedges.add_row(inserted, ancestor, child_left=60, child_right=110, parent_left=50, parent_right=100)
+        tables.iedges.add_row(unchanged, ancestor, child_left=0, child_right=100, parent_left=0, parent_right=100)
+        tables.mutations.add_row(source, 5, "A")  # (in the insertion)
+        tables.mutations.add_row(inserted, 70, "C")  # (after the insertion)
+        tables.sort()
+        tables.validate()
+        return tables
+
+    def test_align_coordinates_removes_an_insertion(self):
+        tables = self.with_insertion()
+        tables.keep_intervals(0, [(0, 100)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == [
+            (2, 0, 50, 0, 0, 50),
+            (2, 50, 100, 0, 50, 100),
+            (3, 0, 100, 0, 0, 100),
+        ]
+        assert [(m.node, m.position) for m in tables.mutations] == [(2, 60)]
+
+    def test_align_coordinates_in_a_region(self):
+        tables = self.with_insertion()
+        tables.keep_intervals(0, [(20, 80)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == [
+            (2, 0, 30, 0, 0, 30),
+            (2, 30, 60, 0, 30, 60),
+            (3, 0, 60, 0, 0, 60),
+        ]
+
+    def test_align_coordinates_without_it(self):
+        tables = self.with_insertion()
+        tables.keep_intervals(0, [(0, 100)])
+        assert (2, 60, 110, 0, 50, 100) in self.iedge_tuples(tables)
+
+    def test_align_coordinates_keeps_missing_data(self):
+        # Sample 1 has no material at [30, 60) (missing data, not a deletion), which stays
+        # missing rather than being closed up
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        missing, full = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        tables.iedges.add_row(missing, ancestor, child_left=0, child_right=30, parent_left=0, parent_right=30)
+        tables.iedges.add_row(missing, ancestor, child_left=60, child_right=100, parent_left=60, parent_right=100)
+        tables.iedges.add_row(full, ancestor, child_left=0, child_right=100, parent_left=0, parent_right=100)
+        tables.sort()
+        tables.validate()
+        expected = self.iedge_tuples(tables)
+        tables.keep_intervals(ancestor, [(0, 100)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == expected
+
+    def test_align_coordinates_follows_the_parent(self):
+        # The ancestor's positions [30, 60) are passed to no one, so are closed up in both
+        # samples (one of which has them missing)
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        a, b = (tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE) for _ in range(2))
+        for child in (a, b):
+            tables.iedges.add_row(child, ancestor, child_left=0, child_right=30, parent_left=0, parent_right=30)
+            tables.iedges.add_row(child, ancestor, child_left=60, child_right=100, parent_left=60, parent_right=100)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(ancestor, [(0, 100)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == [
+            (1, 0, 30, 0, 0, 30),
+            (1, 30, 70, 0, 30, 70),
+            (2, 0, 30, 0, 0, 30),
+            (2, 30, 70, 0, 30, 70),
+        ]
+
+    def test_align_coordinates_keeps_iedges_whole(self):
+        # Each genome inherits its parent's whole genome, through two iedges split at a
+        # different point: aligning changes nothing, and in particular doesn't split a child's
+        # iedges at its parent's breakpoint, as the new coordinates continue across it
+        tables = gigl.Tables()
+        grandparent = tables.nodes.add_row(2)
+        parent = tables.nodes.add_row(1)
+        child = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        for u, v, x in [(parent, grandparent, 30), (child, parent, 60)]:
+            tables.iedges.add_row(u, v, child_left=0, child_right=x, parent_left=0, parent_right=x)
+            tables.iedges.add_row(u, v, child_left=x, child_right=100, parent_left=x, parent_right=100)
+        tables.sort()
+        tables.validate()
+        expected = self.iedge_tuples(tables)
+        tables.keep_intervals(grandparent, [(0, 100)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == expected
+
+    def test_align_coordinates_translocation(self):
+        # The sample carries the ancestor's two halves swapped, with no inversion or
+        # duplication: aligning puts them back in the ancestor's order, with the mutation
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        sample = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(sample, ancestor, child_left=0, child_right=10, parent_left=10, parent_right=20)
+        tables.iedges.add_row(sample, ancestor, child_left=10, child_right=20, parent_left=0, parent_right=10)
+        tables.mutations.add_row(sample, 3, "T")  # (at position 13 of the ancestor)
+        tables.sort()
+        tables.validate()
+        tables.keep_intervals(ancestor, [(0, 20)], align_coordinates=True)
+        assert self.iedge_tuples(tables) == [(1, 0, 10, 0, 0, 10), (1, 10, 20, 0, 10, 20)]
+        assert [(m.node, m.position) for m in tables.mutations] == [(1, 13)]
+
+    def test_align_coordinates_not_colinear(self):
+        with pytest.raises(ValueError, match="iedge .* is inverted"):
+            self.rearranged_tables().keep_intervals(0, [(0, 100)], align_coordinates=True)
+
+    def test_align_coordinates_needs_one_parent_per_position(self):
+        # Position 0 of the sample has two parents, so would have two new coordinates
+        tables = gigl.Tables()
+        a, b = tables.nodes.add_row(1), tables.nodes.add_row(1)
+        sample = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(sample, a, child_left=0, child_right=1, parent_left=0, parent_right=1)
+        tables.iedges.add_row(sample, b, child_left=0, child_right=1, parent_left=100, parent_right=101)
+        tables.validate(gigl.ValidityFlags.IEDGES_FOR_TRACING)
+        with pytest.raises(ValueError, match="IEDGES_FOR_CHILD_NONOVERLAPPING"):
+            tables.keep_intervals(sample, [(0, 1)], align_coordinates=True)
+
+    def test_align_coordinates_duplication(self):
+        tables = gigl.Tables()
+        ancestor = tables.nodes.add_row(1)
+        sample = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+        tables.iedges.add_row(sample, ancestor, child_left=0, child_right=40, parent_left=0, parent_right=40)
+        tables.iedges.add_row(sample, ancestor, child_left=40, child_right=60, parent_left=20, parent_right=40)
+        tables.sort()
+        tables.validate()
+        with pytest.raises(ValueError, match=r"positions 20 and 40 of node 1 would both be at 20, .* duplication"):
+            tables.keep_intervals(ancestor, [(0, 40)], align_coordinates=True)
+
     @staticmethod
     def one_changed(rows):
         # An ancestor (node 0) with a genome of 500, a sample (node 1) with the iedges given,
