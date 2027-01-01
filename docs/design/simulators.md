@@ -530,6 +530,63 @@ sites that can be occupied), and ectopic exchange between copies (non-allelic ho
 recombination, whose cost grows with about $n^2$, {cite:t}`langley1988role`), which would also produce
 rearrangements.
 
+(sec_design_simulators_te_unlinked)=
+
+#### The rest of the genome: unlinked copies
+
+**Status: Proposed** ({issue}`421`).
+
+TEs move between chromosomes, so a simulation of one chromosome misses the copies elsewhere in
+the genome, which transpose into it and which its copies transpose to. Simulating the whole genome,
+with crossovers on every chromosome ({issue}`421`), is exact but costly. An approximation is to
+simulate one *focal* chromosome in full, as now, and to keep the copies in the rest of the genome
+without their physical locations: as **unlinked copies**, each inherited independently of the
+others and of the focal chromosome, as if on a chromosome of its own, with no crossovers between or
+within them.
+
+- **This is the classic model.** The theory {cite:p}`charlesworth1983population` assumes many
+  insertion sites, each rarely occupied, with free recombination between copies. The unlinked
+  copies follow it exactly, and the focal chromosome adds linkage (new copies near their sources,
+  one crossover per meiosis). So a run with a short focal chromosome should give the theory's
+  equilibrium, $\hat n \approx (u - v - a) / b$, rather than the lower one found above, where the
+  extra variance came from linkage.
+- **In the GIG,** the unlinked copies of each genome are laid end to end in **the pool**: one extra
+  chromosome (with ID 1, the focal chromosome being 0), which is only a container, not a real
+  chromosome. The copies in it are in no particular order: a position in the pool says which copy,
+  and where in the copy, not where the copy is in the genome. The simulator would name its ID with
+  a constant, not a bare 1, which readers could take for the usual first chromosome. One pool is
+  needed, not a chromosome for each copy, as the core's indexes hold an entry for each node and
+  chromosome ID, so a chromosome for each copy would take memory in proportion to nodes × copies.
+- **Inheritance:** in each meiosis, each unlinked copy of each of the parent's two genomes is passed
+  on with probability 1/2, independently; the child's pool holds those of the first genome, in
+  their order, then those of the second. Each run of copies adjacent in a parent's genome is one
+  iedge, so a birth adds about one iedge for every two unlinked copies passed on.
+- **Transposition:** a competent copy, on either chromosome, makes a new copy as now, which lands on
+  the focal chromosome with probability $f$, its share of the genome's length (e.g. 50 Mb out of
+  3 Gb), at a uniformly random position, and otherwise is added to the end of the child's
+  pool. The new copy's iedge goes to its source, so it can join the focal chromosome and the
+  pool, as the core allows. The length of the rest of the genome is a parameter, used only for $f$ (and for
+  fitness by genome length).
+- **Dead copies** in the pool can never come back to life, as nothing recombines there, in
+  either simulator. So they can be dropped, keeping only a count of them for $n$ (the burden that
+  selection acts on), or kept, if the genealogy of every copy is wanted. Dropping them keeps
+  the pool, and the iedges it adds, in proportion to the competent copies, which in a real
+  family are few.
+- **What else works unchanged:**
+  - The homology of all copies is through the node of origin, as now.
+  - Crossovers are only placed on the focal chromosome, so the crossover base needs only to ignore
+    the pool, rather than supporting several chromosomes.
+  - The caches are rebuilt by tracing down from the node of origin, which follows copies onto
+    the focal chromosome or into the pool (the checks for chromosome 0 in `competent_copies` and `element_pieces`
+    are relaxed).
+  - {meth}`~giglib.Graph.tree_below` gives the genealogy of every copy, in the pool or not.
+  - The host genealogy of the focal chromosome, from `keep_intervals(..., align_coordinates=True)`
+    on the default homology root, leaves the pool out, as it doesn't descend from the root.
+- **What it leaves out:** linkage between copies outside the focal chromosome (e.g. copies near
+  each other on another chromosome), crossovers between copies there (ectopic exchange, or the
+  repair of dead copies), and any structure of the rest of the genome. Simulating several
+  chromosomes in full ({issue}`421`) remains the exact alternative, if these turn out to matter.
+
 ### Recombination
 
 Where crossovers can happen, and at what rates, is discussed in its own note,
