@@ -2297,6 +2297,24 @@ class TestTEMarkSim:
         assert ts.node(root).metadata["node"] == sim.origin_node
         assert ts.first().num_children(root) == 2
 
+    @pytest.mark.parametrize("simplify", [False, True])
+    def test_host_genealogy(self, simplify):
+        # Keeping the whole genome of the default homology root, with aligned coordinates,
+        # closes the gaps left by the copies, giving the host genomes without them: colinear,
+        # so a tree sequence (with no gaps between crossovers, which would leave small indels)
+        sim = self.make_sim(transposition_rate=0.1, mutation_rate=0, min_chain_length=60, max_gap=0)
+        gig = sim.run(num_diploids=5, seq_lens=[1000], gens=20, random_seed=1)
+        samples = self.current(sim)
+        root = sim.default_homology_root
+        if simplify:
+            tables = gig.tables.copy()
+            node_map = tables.simplify(samples)  # (keeps the root)
+            gig, samples, root = tables.graph(), node_map[samples], node_map[root]
+        host = gig.keep_intervals(root, [(0, 1000)], align_coordinates=True)
+        assert {host.sequence_length(u) for u in samples} == {1000 - 3 * 30}
+        ts = host.to_tree_sequence(infinite_time=100)
+        assert ts.sequence_length == 1000 - 3 * 30
+
     @pytest.mark.parametrize("seed", range(5))
     @pytest.mark.parametrize("sample_crossovers", [True, False])
     @pytest.mark.parametrize("silencing_rate", [0, 0.05])

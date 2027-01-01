@@ -2930,7 +2930,7 @@ class Tables:
         """
         self.simplify(nodes, iedges_only=True)
 
-    def keep_intervals(self, node, intervals, *, chromosome=0):
+    def keep_intervals(self, node, intervals, *, chromosome=0, align_coordinates=False):
         """
         Keep only the material that shares its ancestry with the given intervals of one
         genome, removing the rest of each iedge (and the mutations at the positions
@@ -2944,9 +2944,32 @@ class Tables:
         :func:`~giglib.tools.annotations.anchored`). Nodes are unchanged, so nodes that keep
         nothing remain, with no iedges: :meth:`simplify` removes those that aren't samples,
         but keeps every sample it is given, so leave out of its samples any that keep
-        nothing, if they aren't wanted. As in _tskit_'s
-        ``keep_intervals()``, coordinates are unchanged: use :meth:`trim` to remove the
-        space left at the left of each genome.
+        nothing, if they aren't wanted. As in _tskit_'s ``keep_intervals()``, coordinates
+        are unchanged by default: use :meth:`trim` to remove the space left at the left of
+        each genome, or ``align_coordinates`` (below) to give the kept material new
+        coordinates, aligned by inheritance.
+
+        With ``align_coordinates=True``, the kept material is also given new coordinates,
+        aligned to the *tops*: the kept positions with no parent, where the intervals were
+        traced to. The positions of the tops that are used (passed on to a child, or with a
+        mutation) are numbered consecutively on each chromosome, from 0, and every other
+        genome then takes the new coordinates of the positions it inherits, following the
+        iedges down. So genomes are aligned by their shared ancestry:
+
+        * positions that are passed on to no one (e.g. an insertion that isn't kept, or
+          positions of an ancestor that no kept material descends from) are closed up;
+        * a stretch that a genome lacks (e.g. missing data) stays a hole;
+        * material that a genome carries in a different order from its parent (a
+          translocation) is put back in its parent's order.
+
+        Keeping a region with ``align_coordinates=True`` therefore removes the insertions
+        that some genomes have within it (e.g. of transposable elements, whose positions
+        descend from elsewhere), and keeping the whole genome of the default homology root
+        removes every insertion: if those and translocations are the only differences in
+        length or order, the result is colinear. A :class:`ValueError` is raised if the kept
+        material can't be aligned this way: if an inverted iedge is kept (inversions aren't
+        undone), or if two positions of a genome would be given the same new coordinate (as
+        by a duplication).
 
         If each genome has the region once, on the same chromosome, in the same orientation
         and with no insertions or deletions within it, then after :meth:`trim` the result is
@@ -2956,7 +2979,8 @@ class Tables:
         that overlaps them. So on a colinear GIG in which all material in the intervals
         descends from the same ancestors as ``node`` (e.g. a tree sequence with a single root
         over the region), ``keep_intervals()`` then ``trim()`` gives the same as _tskit_'s
-        ``keep_intervals(intervals, simplify=False).trim()``.
+        ``keep_intervals(intervals, simplify=False).trim()``, and keeping several intervals
+        with ``align_coordinates=True`` gives the same, with the intervals joined up.
 
         :param int node: The ID of the node whose genome the intervals are on (any node,
             not only a sample)
@@ -2964,6 +2988,9 @@ class Tables:
             ``node``
         :param int chromosome: The chromosome of ``node`` that the intervals are on
             (default: 0)
+        :param bool align_coordinates: Whether to give the kept material new coordinates,
+            aligned to the tops, as described above (default: False, leaving coordinates
+            unchanged)
         """
         self._require_iedge_flags(ValidityFlags.IEDGES_FOR_TRACING, "keep_intervals()")
         if not 0 <= node < len(self.nodes):
@@ -3027,29 +3054,52 @@ class Tables:
                         heapq.heappush(queue, (-times[ie.child], ie.child, ie.child_chromosome))
                     interval_sets.add(kept[key], child_left, child_right)
 
+        # 3. With align_coordinates, the new (aligned) coordinates of each genome's kept positions
+        maps = None
+        if align_coordinates:
+            # Each position of a genome must have one parent, so one new coordinate
+            self._require_iedge_flags(
+                ValidityFlags.IEDGES_FOR_CHILD_NONOVERLAPPING, "keep_intervals(align_coordinates=True)"
+            )
+            maps = self._aligned_coordinates(pieces, tops)
+
         new_iedges = IEdgeTable()
         for i in sorted(pieces):
             ie = iedges[i]
             to_parent = PositionMap.from_iedge(ie)
             for child_left, child_right in sorted(pieces[i]):
-                parent_left, parent_right = to_parent.interval(child_left, child_right)
-                new_iedges.add_row(
-                    ie.child,
-                    ie.parent,
-                    child_left=child_left,
-                    child_right=child_right,
-                    parent_left=parent_left,
-                    parent_right=parent_right,
-                    child_chromosome=ie.child_chromosome,
-                    parent_chromosome=ie.parent_chromosome,
-                    edge=ie.edge,
-                )
+                if maps is None:
+                    parent_left, parent_right = to_parent.interval(child_left, child_right)
+                    rows = [(child_left, child_right, parent_left, parent_right)]
+                else:
+                    # Each part of the piece has its parent's new coordinates
+                    child_map = maps[(ie.child, ie.child_chromosome)]
+                    rows = [
+                        (new, new + right - left, new, new + right - left)
+                        for left, right, new in _overlapping_entries(child_map, child_left, child_right)
+                    ]
+                for child_left_, child_right_, parent_left, parent_right in rows:
+                    new_iedges.add_row(
+                        ie.child,
+                        ie.parent,
+                        child_left=child_left_,
+                        child_right=child_right_,
+                        parent_left=parent_left,
+                        parent_right=parent_right,
+                        child_chromosome=ie.child_chromosome,
+                        parent_chromosome=ie.parent_chromosome,
+                        edge=ie.edge,
+                    )
         new_mutations = MutationTable()
         for m in self.mutations:
             if interval_sets.contains(kept.get((m.node, m.chromosome), []), m.position):
+                position = m.position
+                if maps is not None:
+                    ((left, _, new),) = _overlapping_entries(maps[(m.node, m.chromosome)], position, position + 1)
+                    position = new + position - left
                 new_mutations.add_row(
                     m.node,
-                    m.position,
+                    position,
                     m.derived_state,
                     chromosome=m.chromosome,
                     time=None if is_unknown_time(m.time) else m.time,
@@ -3060,6 +3110,82 @@ class Tables:
         self.mutations = new_mutations
         self.sort()
         self._keep_iedge_flags(kept_flags)
+
+    def _aligned_coordinates(self, pieces, tops):
+        """
+        The new coordinates of the kept material of :meth:`keep_intervals`, aligned to the
+        tops: for each (node, chromosome), a sorted list of ``(left, right, new_left)``, each
+        a stretch of the genome's kept positions and where it starts in the new coordinates.
+        ``pieces`` gives the parts of each iedge that are kept (in child coordinates), and
+        ``tops`` the kept positions that have no parent. Those that are used (passed to a
+        child, or with a mutation) are numbered consecutively on each chromosome (all
+        together, so that genomes whose coordinates agree stay aligned): the rest don't
+        appear in the result. Every other kept part then takes its parent's new
+        coordinates, going down the graph (oldest first, so a parent's are known before its
+        children's).
+        """
+        times = self.nodes.time
+        used = collections.defaultdict(list)  # the positions of the tops that are used
+        for i, child_pieces in pieces.items():
+            ie = self.iedges[i]
+            key = (ie.parent, ie.parent_chromosome)
+            if key in tops:
+                to_parent = PositionMap.from_iedge(ie)
+                used[key].extend(tuple(sorted(to_parent.interval(left, right))) for left, right in child_pieces)
+        for m in self.mutations:
+            if (m.node, m.chromosome) in tops:
+                used[(m.node, m.chromosome)].append((m.position, m.position + 1))
+        tops = {
+            key: interval_sets.intersect(intervals, interval_sets.normalise(used[key]))
+            for key, intervals in tops.items()
+            if key in used
+        }
+        tops_on = collections.defaultdict(list)
+        for (_, chromosome), intervals in tops.items():
+            tops_on[chromosome].extend(intervals)
+        numbered = {}  # chromosome: (the union of the tops' positions, where each stretch starts)
+        for chromosome, intervals in tops_on.items():
+            union = interval_sets.normalise(intervals)
+            numbered[chromosome] = (union, [0, *itertools.accumulate(right - left for left, right in union)])
+        maps = collections.defaultdict(list)
+        for (u, chromosome), intervals in tops.items():
+            union, starts = numbered[chromosome]
+            for left, right in intervals:
+                k = bisect.bisect_right(union, (left, math.inf)) - 1
+                maps[(u, chromosome)].append((left, right, starts[k] + left - union[k][0]))
+        for key, entries in maps.items():
+            maps[key] = _merged_entries(entries)
+
+        by_child = collections.defaultdict(list)
+        for i in pieces:
+            by_child[int(self.iedges.child[i])].append(i)
+        for u in sorted(by_child, key=lambda u: -times[u]):
+            keys = set()
+            for i in by_child[u]:
+                ie = self.iedges[i]
+                if ie.parent_left > ie.parent_right:
+                    raise ValueError(
+                        f"Can't align coordinates: iedge {i} is inverted, so the kept material isn't colinear"
+                    )
+                offset = ie.parent_left - ie.child_left  # (from the child's coordinates to the parent's)
+                parent_map = maps[(ie.parent, ie.parent_chromosome)]
+                for child_left, child_right in pieces[i]:
+                    for left, right, new in _overlapping_entries(parent_map, child_left + offset, child_right + offset):
+                        maps[(u, ie.child_chromosome)].append((left - offset, right - offset, new))
+                keys.add((u, ie.child_chromosome))
+            for key in keys:
+                maps[key] = _merged_entries(maps[key])  # (before u's children look them up)
+
+        for (u, _), entries in maps.items():
+            by_new = sorted(entries, key=lambda entry: entry[2])
+            for (left, right, new), (next_left, _, next_new) in zip(by_new, by_new[1:]):
+                if new + right - left > next_new:
+                    position = left + next_new - new  # (the position of the first stretch at next_new)
+                    raise ValueError(
+                        f"Can't align coordinates: positions {position} and {next_left} of node {u} would both be at "
+                        f"{next_new}, so the kept material isn't colinear (e.g. a duplication)"
+                    )
+        return maps
 
     def trim(self):
         """
@@ -4195,3 +4321,38 @@ class Tables:
                     Segment(*(int(x) for x in u_to_mrca.interval(left, right)), mrca_segment.chromosome),
                 )
             )
+
+
+def _merged_entries(entries):
+    """
+    A list of ``(left, right, new_left)`` entries, sorted by position, with adjacent ones
+    merged where the new coordinates continue too: so a genome's map has a stretch for each
+    jump in its new coordinates, not one for each of its iedges (otherwise each genome would
+    inherit the breakpoints of all its ancestors' iedges)
+    """
+    merged = []
+    for left, right, new in sorted(entries):
+        if merged:
+            last_left, last_right, last_new = merged[-1]
+            if last_right == left and last_new + last_right - last_left == new:
+                merged[-1] = (last_left, right, last_new)
+                continue
+        merged.append((left, right, new))
+    return merged
+
+
+def _overlapping_entries(entries, left, right):
+    """
+    The parts of ``[left, right)`` in the stretches of a sorted list of ``(left, right,
+    new_left)`` entries (as :meth:`Tables._aligned_coordinates` gives), as entries
+    themselves, found by bisection
+    """
+    k = max(bisect.bisect_right(entries, (left, math.inf, math.inf)) - 1, 0)
+    found = []
+    while k < len(entries) and entries[k][0] < right:
+        entry_left, entry_right, new = entries[k]
+        lo, hi = max(left, entry_left), min(right, entry_right)
+        if lo < hi:
+            found.append((lo, hi, new + lo - entry_left))
+        k += 1
+    return found
