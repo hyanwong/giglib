@@ -24,12 +24,8 @@ import time
 import common  # noqa: F401 (puts this checkout's giglib first on the path)
 import numpy as np
 
-from giglib.tools.simulation.transposable_elements import (
-    DTWF_TE_mark_sim,
-    DTWF_TE_sim,
-    competent_copies,
-    unmarked_copies,
-)
+from giglib.tools.simulation.transposable_element_copies import competent_copies, unmarked_copies
+from giglib.tools.simulation.transposable_elements import DTWF_TE_mark_sim, DTWF_TE_sim
 
 
 def timed(cls):
