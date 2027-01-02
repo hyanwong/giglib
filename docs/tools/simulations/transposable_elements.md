@@ -185,6 +185,53 @@ svg = ts.draw_svg(
 display(HTML(f'<div style="overflow-x: auto">{svg}</div>'))
 ```
 
+## The rest of the genome: a pool of unlinked copies
+
+TEs move between chromosomes, but the simulator follows only one chromosome, the *focal*
+chromosome. The copies in the rest of the genome can be kept without their physical locations,
+as *unlinked copies*, in each genome's *pool* (see {ref}`sec_design_simulators_te_unlinked`):
+
+- **Where they are:** the pool is an extra chromosome, with ID
+  {data}`~giglib.tools.simulation.transposable_elements.POOL` (1), holding the copies one after
+  another, each whole and forwards. It is only a container: a position in it says which copy, not
+  where the copy is.
+- **Inheritance:** each copy in the pool of each of a parent's two genomes is passed on with
+  probability 1/2, independently, with no crossovers.
+- **New copies:** each lands on the focal chromosome with probability `focal_share` (e.g. its
+  share of the genome's length), and otherwise is added to the pool. Copies in the pool transpose
+  as other competent copies do, so copies move both ways.
+- **Dead copies** in the pool are dropped, as nothing recombines there to bring them back, so the
+  simulator only keeps the number of copies in each genome's pool (`sim.pool`), and the rules of
+  the two simulators are the same there.
+- **Founders** can have copies in the pool too (`pool_copies`).
+
+With the pool alone (`focal_share=0`, and the founders' copies in the pool), nothing is linked, as
+in the classic theory of copy number, and the simulations agree with an exact result (see
+{ref}`sec_design_simulators_te_theory`). Here, half the new copies go into the pool, and the pools
+found from the GIG (with `chromosome=POOL`) are those the simulator keeps:
+
+```{code-cell}
+from giglib.tools.simulation.transposable_elements import POOL
+
+sim = DTWF_TE_sim(
+    30,
+    [50, 250],
+    pool_copies=2,
+    focal_share=0.5,
+    transposition_rate=0.1,
+    mutation_rate=0.002,
+    min_chain_length=40,
+    max_gap=5,
+)
+gig = sim.run(num_diploids=10, seq_lens=[400], gens=20, random_seed=6)
+current = [u for nodes in sim.pop.values() for u in nodes]
+print("Copies in each pool:", [sim.pool[u] for u in current])
+print("Competent copies on the focal chromosome:", [len(sim.copies[u]) for u in current])
+assert competent_copies(gig, nodes=current, chromosome=POOL) == {
+    u: [(30 * k, False) for k in range(sim.pool[u])] for u in current
+}
+```
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.transposable_elements_forward
   :members:

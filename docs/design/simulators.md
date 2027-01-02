@@ -515,13 +515,11 @@ so only competent copies are excised; retrotransposons have $v \approx 0$).
   caches, so they should add little to the time per birth.
 
 **First results** (`evaluation/theory/te_equilibrium.py`, `DTWF_TE_mark_sim` with $u = 0.1$, $v = 0.02$,
-$a = 0$, $b = 0.008$, a 20 kb genome, 150 to 200 generations): the mean copy number settles at about
-6 per individual, not the predicted 10, with 200 or 1000 diploids alike ($Nb = 1.6$ and $8$), so not
-because of drift. The variance is about 1.6 times the mean, not equal to it, and the theory with
-the observed variance, $u - v = (a + b \bar n) V_n / \bar n$, gives about 6.2, as observed. The extra
-variance is from linkage, as expected above: one crossover per meiosis, and new copies starting on
-their source's haplotype. So the simulators agree with the theory, but the simple formula for
-$\hat n$ only holds where copies are close to unlinked.
+$a = 0$, $b = 0.008$, a 20 kb genome, 200 diploids): the mean copy number settles at about 5.8 per
+individual, not the predicted 10, as the variance is about 1.5 times the mean, not equal to it. The
+reasons, and checks against an exact result, are in {ref}`sec_design_simulators_te_theory` below:
+in short, selection sets the variance, not the mean, and both linkage and new copies starting in
+the same genome as their source raise the variance above the mean.
 
 **Later:** a transposition rate $u_n$ that depends on copy number (self-regulation,
 {cite:t}`charlesworth1986evolution`), silencing that can be reversed (activity, as distinct from competence), silencing by
@@ -534,7 +532,8 @@ rearrangements.
 
 #### The rest of the genome: unlinked copies
 
-**Status: Proposed** ({issue}`421`).
+**Status: Implemented** ({issue}`421`), with dead copies in the pool dropped (keeping them is not
+implemented), as the `pool_copies` and `focal_share` parameters of both TE simulators.
 
 TEs move between chromosomes, so a simulation of one chromosome misses the copies elsewhere in
 the genome, which transpose into it and which its copies transpose to. Simulating the whole genome,
@@ -547,38 +546,39 @@ within them.
 - **This is the classic model.** The theory {cite:p}`charlesworth1983population` assumes many
   insertion sites, each rarely occupied, with free recombination between copies. The unlinked
   copies follow it exactly, and the focal chromosome adds linkage (new copies near their sources,
-  one crossover per meiosis). So a run with a short focal chromosome should give the theory's
-  equilibrium, $\hat n \approx (u - v - a) / b$, rather than the lower one found above, where the
-  extra variance came from linkage.
+  one crossover per meiosis). So a run with the pool alone (`focal_share=0`, and the founders'
+  copies in the pool) should give the theory's equilibrium, $\hat n \approx (u - v - a) / b$, if
+  copy number is about Poisson-distributed.
 - **In the GIG,** the unlinked copies of each genome are laid end to end in **the pool**: one extra
   chromosome (with ID 1, the focal chromosome being 0), which is only a container, not a real
   chromosome. The copies in it are in no particular order: a position in the pool says which copy,
-  and where in the copy, not where the copy is in the genome. The simulator would name its ID with
-  a constant, not a bare 1, which readers could take for the usual first chromosome. One pool is
+  and where in the copy, not where the copy is in the genome. The simulators name its ID with a
+  constant, `POOL`, not a bare 1, which readers could take for the usual first chromosome. One pool is
   needed, not a chromosome for each copy, as the core's indexes hold an entry for each node and
   chromosome ID, so a chromosome for each copy would take memory in proportion to nodes × copies.
 - **Inheritance:** in each meiosis, each unlinked copy of each of the parent's two genomes is passed
   on with probability 1/2, independently; the child's pool holds those of the first genome, in
   their order, then those of the second. Each run of copies adjacent in a parent's genome is one
   iedge, so a birth adds about one iedge for every two unlinked copies passed on.
-- **Transposition:** a competent copy, on either chromosome, makes a new copy as now, which lands on
-  the focal chromosome with probability $f$, its share of the genome's length (e.g. 50 Mb out of
-  3 Gb), at a uniformly random position, and otherwise is added to the end of the child's
-  pool. The new copy's iedge goes to its source, so it can join the focal chromosome and the
-  pool, as the core allows. The length of the rest of the genome is a parameter, used only for $f$ (and for
-  fitness by genome length).
+- **Transposition:** a competent copy, on either chromosome, makes a new copy as now (after the
+  crossover, in the chromosome the child inherits: see the assumption below), which lands on
+  the focal chromosome with probability $f$ (`focal_share`), e.g. its share of the genome's length
+  (50 Mb out of 3 Gb), at a uniformly random position, and otherwise is added to the end of the
+  child's pool. The new copy's iedge goes to its source, so it can join the focal chromosome and
+  the pool, as the core allows. The rest of the genome has no length of its own: a genome's length
+  is its focal chromosome and its pool.
 - **Dead copies** in the pool can never come back to life, as nothing recombines there, in
-  either simulator. So they can be dropped, keeping only a count of them for $n$ (the burden that
-  selection acts on), or kept, if the genealogy of every copy is wanted. Dropping them keeps
-  the pool, and the iedges it adds, in proportion to the competent copies, which in a real
-  family are few.
+  either simulator. So they are dropped, which keeps the pool, and the iedges it adds, in
+  proportion to the competent copies, which in a real family are few; so the rules of the two
+  simulators are the same there. (Keeping them, for the genealogy of every copy, or a count of
+  them, for selection on all copies, would be options.)
 - **What else works unchanged:**
   - The homology of all copies is through the node of origin, as now.
   - Crossovers are only placed on the focal chromosome, so the crossover base needs only to ignore
     the pool, rather than supporting several chromosomes.
   - The caches are rebuilt by tracing down from the node of origin, which follows copies onto
-    the focal chromosome or into the pool (the checks for chromosome 0 in `competent_copies` and `element_pieces`
-    are relaxed).
+    the focal chromosome or into the pool (`competent_copies`, `element_pieces` and `unmarked_copies`
+    take the chromosome to return).
   - {meth}`~giglib.Graph.tree_below` gives the genealogy of every copy, in the pool or not.
   - The host genealogy of the focal chromosome, from `keep_intervals(..., align_coordinates=True)`
     on the default homology root, leaves the pool out, as it doesn't descend from the root.
@@ -586,6 +586,80 @@ within them.
   each other on another chromosome), crossovers between copies there (ectopic exchange, or the
   repair of dead copies), and any structure of the rest of the genome. Simulating several
   chromosomes in full ({issue}`421`) remains the exact alternative, if these turn out to matter.
+
+(sec_design_simulators_te_theory)=
+
+#### Checks against theory: why copy number is below the classic prediction
+
+**Status: Implemented** (`evaluation/theory/`).
+
+- **Selection sets the variance, not the mean.** Each generation, transposition and excision add
+  about $(u - v)\,\bar n$ copies per individual, and selection (fitness $e^{-a n - b n^2/2}$, with
+  $a = 0$) removes about $b\,\bar n\,V_n$. At equilibrium the two balance, so $V_n \approx (u - v)/b$,
+  whatever the mean, which is then $\bar n = V_n / r$, where $r = V_n / \bar n$. The classic
+  $\hat n = (u - v)/b$ is the case $r = 1$, for a Poisson distribution: anything that raises the
+  variance above the mean lowers the mean in proportion.
+- **New copies start alongside their source.** This is an **assumption of the model**: transposition
+  happens after segregation, in the chromosome the child inherits, so a new copy is made in the
+  genome that carries its source, and a copy passed on arrives in the gamete with any copy made from
+  it. (Transposition earlier, e.g. in the parent's genome before meiosis, would give other results,
+  below; which timing fits a family is a biological question, and comparing them is future work.)
+  So the copies of a gamete are correlated, until they assort independently in later generations, and transposition,
+  which happens most in individuals with the most copies, keeps correlating them. This needs no
+  linkage, and grows with $u$. For unlinked copies (those in the pool), each of a parent's copies
+  gives a gamete $c$ copies (0, 1 or 2), independently, so with no selection
+  $r' = \mathrm{Var}(c)/E(c) + E(c)\, r$, which settles at $\mathrm{Var}(c)/(E(c)(1 - E(c)))$: 1
+  only if no copy can give two (e.g. $u = 0$), 1.08 at $u = 0.02$, $v = 0.004$, and 1.39 at
+  $u = 0.1$, $v = 0.02$. (If a new copy went into the parent's other genome instead, reaching the
+  gamete independently of its source, about half of this excess would remain, as transposition
+  still correlates the copies; and on a chromosome, the two would then be in repulsion, lowering
+  the variance instead.)
+- **An exact result for unlinked copies.** With every copy in the pool, the distribution of copy
+  number in a generation depends only on that in the one before (selection of the parents, then
+  each copy's gametes), so in an infinite population it can be iterated exactly, with no
+  Poisson or weak-selection approximation (`te_theory.py`). It is exact for this model of an
+  infinite population (apart from leaving out copy numbers above a limit, `max_copies`), not for a
+  finite one, and includes the chance that each copy survives each generation (not mutated or
+  silenced: a copy in the pool that dies is dropped). At equilibrium, with $(u - v)/b = 10$, the
+  variance is about 9.5 whatever the rates, as above, and the mean is 7.43 at $u = 0.1$, $v = 0.02$,
+  $b = 0.008$ ($r = 1.28$), 8.93 at $u = 0.02$, $v = 0.004$, $b = 0.0016$ ($r = 1.06$), and tends to about 9.4,
+  not 10, as the rates shrink (the classic formula also leaves out a smaller term, from the skew of
+  the distribution).
+- **Linkage adds to the variance.** On the focal chromosome, with one crossover per meiosis, a new
+  copy stays with its source for longer, so the variance is higher still, and the mean lower. How
+  much depends on this recombination regime: the results below shouldn't be taken for chromosomes
+  of other genetic lengths, or with other distributions of crossovers.
+- **Equilibrium means quasi-stationary.** In a finite population with no copies arriving from
+  outside, losing every copy is permanent, so the "equilibrium" of a simulation is a long-lived
+  state around which copy number drifts, until it is lost (rarely, at these rates and sizes).
+
+The simulations (`DTWF_TE_mark_sim`, 16 or 20 replicates, each of 200 or 100 diploids) agree with
+each of these:
+
+| Check | Simulated | Predicted |
+|---|---|---|
+| No selection, pool only, $u = 0.1$, $v = 0.02$: $r$ after 5, 10, 20, 30 generations, from 0 | 1.30, 1.37, 1.46, 1.35 (± 0.04 to 0.06) | 1.33, 1.39, 1.395, 1.395 |
+| The same with mutation ($\mu = 0.002$) | 1.33, 1.33, 1.35, 1.29 (± 0.04) | 1.30, 1.35, 1.35, 1.35 |
+| Equilibrium, pool only, $u = 0.1$, $v = 0.02$, $b = 0.008$ | mean 7.45 ± 0.07, $r$ 1.285 ± 0.005 | 7.43, 1.280 (exact) |
+| The same with silencing (each copy surviving with probability 0.98) | mean 5.02 ± 0.08, $r$ 1.284 ± 0.008 | 5.06, 1.296 (exact) |
+| The same with half the new copies on the focal chromosome | mean 7.05 ± 0.10, $r$ 1.333 ± 0.010 | lower than 7.43 (linkage) |
+| The same with all on the focal chromosome | mean 5.78 ± 0.06, $r$ 1.529 ± 0.015 | lower still |
+| Equilibrium, pool only, $u = 0.02$, $v = 0.004$, $b = 0.0016$ | mean 8.7 (generations 275 to 600), $r$ 1.047 ± 0.008 | 8.93, 1.063 (exact) |
+| The same on the focal chromosome | mean 8.4 (generations 275 to 600), $r$ 1.087 ± 0.012 | a little lower than 8.93 |
+
+So with nothing linked, the simulator gives the exact result. At the lower rates, the mean
+approaches equilibrium over about 300 generations, following the exact curve but about 0.25 copies
+below it: in a population of 200 diploids, the mean drifts (selection corrects it at a rate of
+only about $u - v$ per generation), and as selection grows with the square of copy number, high
+excursions are pulled back harder than low ones, lowering the average a little. Linkage's share
+also shrinks with the rates: it raises $r$ by about 0.24 at $u = 0.1$, but by only about 0.04 at
+$u = 0.02$, as it mostly acts by keeping new copies with their sources. (A test of the rest of its effect would put
+each new copy in either of the parent's genomes, with equal probability, before the crossover: in
+coupling or repulsion with its source equally often, so that on average linkage wouldn't keep the
+two together, and in the pool the same as the other genome, as above. It would need transposition
+to happen before the crossover, so it isn't implemented.) So the classic formula holds
+only where rates are small and copies are unlinked, and the simulators, with the pool, can measure
+how far each departure moves the equilibrium.
 
 ### Recombination
 

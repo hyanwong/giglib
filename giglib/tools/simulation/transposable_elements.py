@@ -18,6 +18,13 @@ from .. import annotations
 #: :class:`~.DTWF_TE_mark_sim`) that is no longer competent
 TE_MARK = np.uint32(1 << 16)
 
+#: The ID of the chromosome that holds each genome's *pool*: its unlinked copies, laid end to
+#: end, each whole and forwards in the simulators of
+#: :mod:`~giglib.tools.simulation.transposable_elements_forward` (see
+#: :ref:`sec_design_simulators_te_unlinked`). It is only a
+#: container, not a real chromosome: a position in it says which copy, not where the copy is
+POOL = 1
+
 
 def activity_site(start, is_reversed, element_length):
     """
@@ -110,7 +117,7 @@ def remove_positions(pieces, positions):
     return kept
 
 
-def element_pieces(gig, nodes=None, *, family=None):
+def element_pieces(gig, nodes=None, *, family=None, chromosome=0):
     """
     The unmutated pieces of an element in the genomes of a GIG, found from the GIG alone,
     as the cache of :class:`~.DTWF_TE_sim` holds them (:attr:`~.DTWF_TE_sim.pieces`). The
@@ -127,13 +134,13 @@ def element_pieces(gig, nodes=None, *, family=None):
     :param giglib.Graph gig: The GIG
     :param list nodes: The genomes whose pieces to return (default: all those with any)
     :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its unmutated pieces of the element, as a list of
-        ``(left, length, offset, sign)`` tuples in order along it (see
-        :func:`whole_copies`), on chromosome 0
+    :param int chromosome: The chromosome whose pieces to return (default 0, the focal
+        chromosome; :data:`POOL` for the pool)
+    :return: For each genome, its unmutated pieces of the element on ``chromosome``, as a
+        list of ``(left, length, offset, sign)`` tuples in order along it (see
+        :func:`whole_copies`)
     :rtype: dict(int, list(tuple(int, int, int, int)))
-    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
-        of it descends onto a chromosome other than 0 in the genomes returned, as the
-        simulators only use one chromosome (see :issue:`421`)
+    :raises ValueError: If the GIG records elements, but not exactly one of the family
     """
     element = _element(gig, family)
     if element is None:  # every copy is lost
@@ -154,8 +161,10 @@ def element_pieces(gig, nodes=None, *, family=None):
         return kept
 
     descents = annotations.descent(gig, [element], nodes=nodes, keep=keep)
-    annotations.require_chromosome_0(descents)
-    found = {u: merge_pieces([_piece(d) for d in found]) for u, (found,) in descents.items()}
+    found = {
+        u: merge_pieces([_piece(d) for d in found if d.segment.chromosome == chromosome])
+        for u, (found,) in descents.items()
+    }
     return _for_nodes(found, nodes)
 
 
@@ -168,7 +177,7 @@ def _piece(descent):
     return (segment.left, segment.right - segment.left, to_node.inverse().position(segment.left), to_node.sign)
 
 
-def competent_copies(gig, nodes=None, *, family=None):
+def competent_copies(gig, nodes=None, *, family=None, chromosome=0):
     """
     The competent copies of an element in the genomes of a GIG, found from the GIG alone,
     by the rule of :class:`~.DTWF_TE_sim`: whole copies of the element, none of whose
@@ -180,20 +189,22 @@ def competent_copies(gig, nodes=None, *, family=None):
     :param giglib.Graph gig: The GIG
     :param list nodes: The genomes whose copies to return (default: all those with any)
     :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its competent copies, as a list of ``(start, reversed)``
-        tuples in order along it (on chromosome 0)
+    :param int chromosome: The chromosome whose copies to return (default 0, the focal
+        chromosome; :data:`POOL` for the pool)
+    :return: For each genome, its competent copies on ``chromosome``, as a list of
+        ``(start, reversed)`` tuples in order along it
     :rtype: dict(int, list(tuple(int, bool)))
     """
     element = _element(gig, family)
     if element is None:  # every copy is lost
         return _for_nodes({}, nodes)
     element_length = element.right - element.left
-    pieces = element_pieces(gig, nodes, family=family)
+    pieces = element_pieces(gig, nodes, family=family, chromosome=chromosome)
     found = {u: copies_from_pieces(p, element_length) for u, p in pieces.items()}
     return _for_nodes(found, nodes)
 
 
-def unmarked_copies(gig, nodes=None, *, family=None):
+def unmarked_copies(gig, nodes=None, *, family=None, chromosome=0):
     """
     The competent copies of an element in the genomes of a GIG, found from the GIG alone,
     by the rule of :class:`~.DTWF_TE_mark_sim`: those whose activity site has no mark with
@@ -207,12 +218,12 @@ def unmarked_copies(gig, nodes=None, *, family=None):
     :param giglib.Graph gig: The GIG
     :param list nodes: The genomes whose copies to return (default: all those with any)
     :param str family: The family of the element (default: the only one the GIG records)
-    :return: For each genome, its competent copies, as a list of ``(start, reversed)``
-        tuples in order along it (on chromosome 0)
+    :param int chromosome: The chromosome whose copies to return (default 0, the focal
+        chromosome; :data:`POOL` for the pool)
+    :return: For each genome, its competent copies on ``chromosome``, as a list of
+        ``(start, reversed)`` tuples in order along it
     :rtype: dict(int, list(tuple(int, bool)))
-    :raises ValueError: If the GIG records elements, but not exactly one of the family, or any
-        activity site descends onto a chromosome other than 0 in the genomes returned, as
-        the simulators only use one chromosome (see :issue:`421`)
+    :raises ValueError: If the GIG records elements, but not exactly one of the family
     """
     element = _element(gig, family)
     if element is None:  # every copy is lost
@@ -230,10 +241,11 @@ def unmarked_copies(gig, nodes=None, *, family=None):
 
     found = {}
     sites = annotations.descent(gig, [site], nodes=nodes, keep=keep)
-    annotations.require_chromosome_0(sites)
     for u, (descents,) in sites.items():
         copies = []
         for d in descents:
+            if d.segment.chromosome != chromosome:
+                continue
             is_reversed = d.to_node.sign < 0
             copies.append((d.segment.left - element_length + 1 if is_reversed else d.segment.left, is_reversed))
         found[u] = sorted(copies)
