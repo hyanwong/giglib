@@ -30,6 +30,7 @@ what happened. Useful facts:
 import numpy as np
 
 import giglib as gigl
+from giglib import provenance
 from giglib.tools import recombination
 
 
@@ -132,6 +133,8 @@ def sim_single_origin(
     :return: A GIG
     :rtype: giglib.Graph
     """
+    # The arguments, for the provenance record (first, so that locals() holds nothing else)
+    arguments = dict(locals())
     if population_size < 1 or generations < 1:
         raise ValueError("The population size and number of generations must be at least 1")
     if not (0 <= duplication_rate <= 1 and 0 <= deletion_rate <= 1):
@@ -150,6 +153,8 @@ def sim_single_origin(
         raise ValueError("The min_chain_fraction must be greater than 0, and at most 1")
     if simplify_interval is not None and simplify_interval < 1:
         raise ValueError("The simplify_interval must be at least 1")
+    if random_seed is None:
+        random_seed = arguments["random_seed"] = int(np.random.default_rng().integers(1, 2**32))
     rng = np.random.default_rng(random_seed)
     tables = gigl.Tables()
     population = [tables.nodes.add_row(generations, metadata={})]  # the founder: no events
@@ -194,11 +199,12 @@ def sim_single_origin(
         if recombination_rate > 0 or simplify_interval is not None:
             tables.validate()  # so that the next generation can trace through this one
         if simplify_interval is not None and (generations - time) % simplify_interval == 0:
-            node_map = tables.simplify(population)
+            node_map = tables.simplify(population, record_provenance=False)
             population = [int(node_map[u]) for u in population]
     if simplify_interval is not None:
-        tables.simplify(population)
+        tables.simplify(population, record_provenance=False)
     tables.sort()
+    tables.provenances.add_row(provenance.make_record({"command": "sim_single_origin", **arguments}))
     return tables.graph()
 
 

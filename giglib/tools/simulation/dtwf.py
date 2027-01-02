@@ -4,9 +4,12 @@ their genealogies as GIGs. The simulators are based on the forward-time simulati
 for tskit (https://tskit.dev/tutorials/forward_sims.html).
 """
 
+import inspect
+
 import numpy as np
 
 import giglib as gigl
+from giglib import provenance
 
 
 class DTWF_simulator:
@@ -22,6 +25,18 @@ class DTWF_simulator:
     # aren't symmetrical in the two genomes (see DTWF_microsatellite_sim.find_crossover).
     # Off by default, so that other simulators' random numbers are drawn as before
     random_genome_order = False
+
+    def __new__(cls, *args, **kwargs):
+        # Keep the arguments of the constructor (with its defaults), whichever subclass it
+        # is, as they will be recorded, for the provenance record of each run (see
+        # _record_run): a copy, so that changing a list given to the constructor afterwards
+        # doesn't change the record
+        self = super().__new__(cls)
+        arguments = inspect.signature(cls.__init__).bind_partial(self, *args, **kwargs)
+        arguments.apply_defaults()
+        parameters = {name: value for name, value in arguments.arguments.items() if name != "self"}
+        self._parameters = provenance.jsonable(parameters)
+        return self
 
     def make_diploids(self, time, parent_individuals, node_flags=None):
         """
@@ -206,7 +221,7 @@ class DTWF_simulator:
         current = [u for nodes in self.pop.values() for u in nodes]
         self.tables.sort()
         self.validate()
-        node_map = self.tables.simplify(current, horizon=horizon)
+        node_map = self.tables.simplify(current, horizon=horizon, record_provenance=False)
         self.pop = {individual: tuple(int(node_map[u]) for u in nodes) for individual, nodes in self.pop.items()}
         self._remap_nodes(node_map, current)
 
@@ -233,6 +248,30 @@ class DTWF_simulator:
                 self.simplify(horizon=self.horizon)
         if simplifying:
             self.simplify()
+
+    def _seed(self, random_seed):
+        """
+        Make the random number generator for a run, from ``random_seed``, or if that is
+        None, from a seed drawn at random: return the seed, for the run's provenance record
+        """
+        if random_seed is None:
+            random_seed = int(np.random.default_rng().integers(1, 2**32))
+        self.rng = np.random.default_rng(random_seed)
+        return random_seed
+
+    def _record_run(self, command, **arguments):
+        """
+        Add a provenance record of a run (e.g. ``command="run"``), with the simulator's class
+        and the arguments of its constructor, and the arguments of the run (which should
+        include its random seed), so that the run can be repeated
+        """
+        cls = type(self)
+        parameters = {
+            "command": command,
+            "simulator": {"class": f"{cls.__module__}.{cls.__qualname__}", "parameters": self._parameters},
+            **arguments,
+        }
+        self.tables.provenances.add_row(provenance.make_record(parameters))
 
     def add_iedge_row(self, child, parent, **kwargs):
         self.tables.iedges.add_row(child, parent, **kwargs)
@@ -287,7 +326,15 @@ class DTWF_simulator:
 
         Returns a GIG of the ancestry of the population at time 0 (see :meth:`output_graph`)
         """
-        self.rng = np.random.default_rng(random_seed)
+        arguments = {
+            "num_diploids": num_diploids,
+            "seq_lens": seq_lens,
+            "gens": gens,
+            "num_chromosomes": num_chromosomes,
+            "random_seed": self._seed(random_seed),
+            "initial_node_flags": initial_node_flags,
+            "further_node_flags": further_node_flags,
+        }
         try:
             seq_lens = {chrom: length for chrom, length in seq_lens.items()}
         except AttributeError:
@@ -304,6 +351,7 @@ class DTWF_simulator:
         self.horizon, self._generations_done = gens, 0
         self._run_generations(gens, num_diploids, node_flags=further_node_flags)
         self.tables.sort()
+        self._record_run("run", **arguments)
         return self.output_graph()
 
     def run_more(self, num_diploids, gens, random_seed=None):
@@ -313,7 +361,11 @@ class DTWF_simulator:
         """
         if self.pop is None:
             raise ValueError("Need to call run() first")
-        if random_seed is not None:
+        # Without a seed, the run continues with the generator's current state, so that is recorded
+        arguments = {"num_diploids": num_diploids, "gens": gens, "random_seed": random_seed, "rng_state": None}
+        if random_seed is None:
+            arguments["rng_state"] = self.rng.bit_generator.state
+        else:
             self.rng = np.random.default_rng(random_seed)
         if isinstance(num_diploids, int):
             num_diploids = [num_diploids] * (gens)
@@ -323,4 +375,5 @@ class DTWF_simulator:
         self.horizon += gens
         self._run_generations(gens, num_diploids)
         self.tables.sort()
+        self._record_run("run_more", **arguments)
         return self.output_graph()

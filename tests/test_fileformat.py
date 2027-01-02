@@ -401,7 +401,7 @@ class TestMalformedFiles:
     def test_file_format_error_is_value_error(self):
         assert issubclass(gigl.FileFormatError, ValueError)
 
-    @pytest.mark.parametrize("version", [[0, 1], [0, 3], [1, 0], [0], "0.2", None, [False, True], [0.0, 2.0]])
+    @pytest.mark.parametrize("version", [[0, 2], [0, 4], [1, 0], [0], "0.3", None, [False, True], [0.0, 3.0]])
     def test_unsupported_version(self, tmp_path, version):
         path, root = self.saved(tmp_path)
         root.attrs["format_version"] = version
@@ -579,7 +579,7 @@ class TestFormat:
         tables.mutations.add_row(0, 1, "AC")
         arrays, attributes = fileformat.to_arrays(tables)
         assert attributes["format_name"] == "giglib"
-        assert attributes["format_version"] == [0, 2]
+        assert attributes["format_version"] == [0, 3]
         assert arrays["nodes/time"].dtype == np.dtype("<f8")
         assert arrays["iedges/child_chromosome"].dtype == np.dtype("<i2")
         assert arrays["nodes/metadata"].tobytes() == b'nullnull{"a":1}'

@@ -261,6 +261,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
+        given = {"microsatellites": dict(microsatellites)}  # (for the record: without the centromere added)
         centromere = None
         if self.has_centromere:
             ts, microsatellites, centromere = self._with_centromere(ts, microsatellites)
@@ -285,7 +286,9 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             {u: (offsets[i], num_units[i]) for i, u in enumerate(samples)},
             centromere=centromere,
         )
-        return self.run_from_graph(gig, gens, loci=loci, num_diploids=num_diploids, random_seed=random_seed)
+        arguments = self._run_from_graph(gig, gens, loci, num_diploids, random_seed)
+        self._record_run("run_from_tree_sequence", **given, **arguments)
+        return self.output_graph()
 
     def _with_centromere(self, ts, microsatellites):
         """
@@ -343,6 +346,15 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         :return: A GIG, of the founders' ancestry and the simulated generations
         :rtype: giglib.Graph
         """
+        arguments = self._run_from_graph(gig, gens, loci, num_diploids, random_seed)
+        self._record_run("run_from_graph", **arguments)
+        return self.output_graph()
+
+    def _run_from_graph(self, gig, gens, loci, num_diploids, random_seed):
+        """
+        Run from a GIG (see :meth:`run_from_graph`), and return the arguments of the run for
+        its provenance record (the founders, rather than their loci)
+        """
         if loci is None:
             nodes = gig.tables.nodes
             founders = np.flatnonzero((nodes.time == 0) & (nodes.flags & gigl.NODE_IS_SAMPLE > 0))
@@ -374,7 +386,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
                     f"Map node {u} has a recombination map but also a parent: maps are only supported on roots, "
                     "as simplification can remove other nodes"
                 )
-        self.rng = np.random.default_rng(random_seed)
+        random_seed = self._seed(random_seed)
         self.default_homology_root = None  # the founders' ancestry is in the GIG
         genomes = {}  # each founder's nodes
         for u in founders:
@@ -393,7 +405,8 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._rates = None
         if num_diploids is None:
             num_diploids = len(self.pop)
-        return self.run_more(num_diploids, gens)
+        self._continue(num_diploids, gens)
+        return {"founders": founders, "gens": gens, "num_diploids": num_diploids, "random_seed": random_seed}
 
     def _centromere_map(self, tables, node, position, end):
         """

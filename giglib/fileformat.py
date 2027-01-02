@@ -23,7 +23,7 @@ import numpy as np
 FORMAT_NAME = "giglib"
 #: The version of the file format, as (major, minor). The format is experimental: a file
 #: can only be loaded by a version of giglib that writes the same format version.
-FORMAT_VERSION = (0, 2)
+FORMAT_VERSION = (0, 3)
 
 # The logical schema. The fixed-width columns of each table, with their types, which
 # are part of the format (not taken from the in-memory tables)
@@ -42,17 +42,22 @@ COLUMNS = {
     },
     "individuals": {"flags": "<u4"},
     "mutations": {"node": "<i8", "position": "<i8", "chromosome": "<i2", "time": "<f8", "flags": "<u4"},
+    "provenances": {},
 }
 # The ragged columns of each table, with the type of their values. Each is saved as two
 # arrays: "<column>" (the values of all rows, concatenated) and "<column>_offset" (of
 # type <u8, with one more entry than the table has rows): row i has the values
 # column[offset[i]:offset[i + 1]]. Strings are UTF-8, and metadata is JSON (as UTF-8).
+# A table with no fixed-width columns (provenances) has as many rows as its offsets, less one.
 RAGGED = {
     "nodes": {"metadata": "u1"},
     "iedges": {},
     "individuals": {"location": "<f8", "parents": "<i8", "metadata": "u1"},
     "mutations": {"derived_state": "u1", "metadata": "u1"},
+    "provenances": {"timestamp": "u1", "record": "u1"},
 }
+# The ragged columns that hold strings (the other "u1" columns are metadata)
+STRINGS = {"derived_state", "timestamp", "record"}
 OFFSET_TYPE = "<u8"
 
 # Storage choices, which are not part of the format: the number of values in each chunk
@@ -197,7 +202,7 @@ def to_arrays(tables):
             values = [row[table._extra_data_cols[column]] for row in table._extra_data]
             if column == "metadata":
                 values = [encode_json(v, f"the metadata of {item} {i}") for i, v in enumerate(values)]
-            elif column == "derived_state":
+            elif column in STRINGS:
                 values = [v.encode() for v in values]
             data, offsets = _pack(values, dtype)
             arrays[f"{name}/{column}"] = data
@@ -255,7 +260,12 @@ def from_arrays(arrays, attributes):
     tables.metadata = attributes["metadata"]
     for name, columns in COLUMNS.items():
         table = getattr(tables, name)
-        lengths = {len(arrays[f"{name}/{column}"]) for column in columns}
+        if columns:
+            lengths = {len(arrays[f"{name}/{column}"]) for column in columns}
+        else:
+            lengths = {len(arrays[f"{name}/{column}_offset"]) - 1 for column in RAGGED[name]}
+            if min(lengths) < 0:
+                raise FileFormatError(f"The offsets of the {name} table must have at least one entry")
         if len(lengths) != 1:
             raise FileFormatError(f"The columns of the {name} table have different lengths")
         (num_rows,) = lengths
@@ -270,7 +280,7 @@ def from_arrays(arrays, attributes):
                 values = _unpack(arrays[path], arrays[f"{path}_offset"], path, num_rows)
                 if column == "metadata":
                     values = [decode_json(v.tobytes(), f"{path} of row {i}") for i, v in enumerate(values)]
-                elif column == "derived_state":
+                elif column in STRINGS:
                     try:
                         values = [v.tobytes().decode() for v in values]
                     except UnicodeDecodeError as e:

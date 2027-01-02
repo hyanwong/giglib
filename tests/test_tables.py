@@ -1039,7 +1039,7 @@ class TestIndividualTable:
         # which previously made comparing tables raise an error
         ts = msprime.sim_ancestry(2, sequence_length=10, random_seed=1)
         assert ts.num_individuals > 0
-        assert gigl.Tables.from_tree_sequence(ts) == gigl.Tables.from_tree_sequence(ts)
+        assert gigl.Tables.from_tree_sequence(ts).equals(gigl.Tables.from_tree_sequence(ts), ignore_timestamps=True)
 
 
 class TestFlagsKeptByTableAlgorithms:

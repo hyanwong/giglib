@@ -1,4 +1,5 @@
 import collections
+import json
 
 import numpy as np
 import pytest
@@ -871,7 +872,7 @@ class TestMicrosatellitesBackward:
         assert homology.chain_length(chains[0]) > shortest - 4 * 10 * len(self.loci)
 
     def test_reproducible(self):
-        assert self.simulate(seed=3).tables == self.simulate(seed=3).tables
+        assert self.simulate(seed=3).tables.equals(self.simulate(seed=3).tables, ignore_timestamps=True)
 
     def test_no_mutations(self):
         # Each locus still has its ancestral number of repeats, the same in every sample
@@ -979,7 +980,7 @@ class TestMicrosatellitesBackward:
         loci = converter.loci.subset(founders.sample_nodes().ids)
         from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, 5, loci=loci, random_seed=1)
         from_ts = DTWF_microsatellite_sim([], **params).run_from_tree_sequence(ts, dict(self.loci), 5, random_seed=1)
-        assert from_graph.tables == from_ts.tables
+        assert from_graph.tables.equals(from_ts.tables, ignore_provenance=True)
 
     def test_continued_from_a_simulation(self):
         # The output of a forward simulation, continued with the loci of its last generation
@@ -1070,7 +1071,7 @@ class TestMicrosatellitesBackward:
         params["centromere_mean_units"] = 2
         from_graph = DTWF_microsatellite_sim([], **params).run_from_graph(founders, 5, loci=loci, random_seed=1)
         _, from_ts = self.simulate_with_centromere(5)
-        assert from_graph.tables == from_ts.tables
+        assert from_graph.tables.equals(from_ts.tables, ignore_provenance=True)
 
     def test_centromere_rate_from_the_graph(self):
         # Continuing a GIG uses its maps, not the constructor's rate
@@ -1113,8 +1114,14 @@ class TestMicrosatellitesBackward:
         # same simulator converts the tree sequence again in the same way
         sim, first = self.simulate_with_centromere(0)
         second = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0, random_seed=1)
-        assert second.tables == first.tables
+        assert second.tables.equals(first.tables, ignore_timestamps=True)
         assert sim.loci.centromere == 2
+
+    def test_centromere_not_recorded_as_a_microsatellite(self):
+        # The run is recorded with the microsatellites given, which can be given again
+        _, gig = self.simulate_with_centromere(0)
+        parameters = json.loads(gig.provenances[-1].record)["parameters"]
+        assert parameters["microsatellites"] == {str(position): motif for position, motif in self.loci}
 
     @pytest.mark.parametrize("position", [200, 650.5, 1000])
     def test_bad_centromere_position(self, position):
@@ -1272,7 +1279,7 @@ class TestMicrosatelliteLoci:
             gig, 3, loci=sim.loci.subset(self.current(sim)), random_seed=2
         )
         without_loci = DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 3, random_seed=2)
-        assert without_loci.tables == with_loci.tables
+        assert without_loci.tables.equals(with_loci.tables, ignore_provenance=True)
 
     def test_no_loci(self):
         # A simulation without microsatellites records an empty list of them, so can resume
@@ -1569,7 +1576,9 @@ class TestSingleOrigin:
 
     def test_reproducible(self):
         params = {"duplication_rate": 0.2, "deletion_rate": 0.1, "random_seed": 3}
-        assert sim_single_origin(5, 20, **params).tables == sim_single_origin(5, 20, **params).tables
+        assert sim_single_origin(5, 20, **params).tables.equals(
+            sim_single_origin(5, 20, **params).tables, ignore_timestamps=True
+        )
 
     @pytest.mark.parametrize("target_length", [30, 120])
     def test_selection_holds_lengths_near_the_target(self, target_length):
@@ -1632,7 +1641,7 @@ class TestSingleOrigin:
         # crossovers are the same: the result is the same as simplifying once, at the end
         periodically = sim_single_origin(10, 60, simplify_interval=7, random_seed=seed, **CROSSOVER_PARAMS)
         once = sim_single_origin(10, 60, random_seed=seed, **CROSSOVER_PARAMS).simplify()
-        assert periodically.tables == once.tables
+        assert periodically.tables.equals(once.tables, ignore_provenance=True)
 
     @pytest.mark.parametrize(
         ("params", "match"),
@@ -1945,7 +1954,7 @@ class TestTESim:
             return result
 
         monkeypatch.setattr(recombination, "_block_across", one_at_a_time)
-        assert run() == skipping
+        assert run().equals(skipping, ignore_timestamps=True)
         assert max(skips) > 1  # (stretches were skipped)
 
     def test_bad_copies(self):
@@ -2506,3 +2515,116 @@ class TestTEMarkSim:
         assert unmarked_copies(tables.graph(), nodes=node_map[current]) == {
             node_map[u]: copies for u, copies in sim.copies.items()
         }
+
+
+def provenance_parameters(gig):
+    return [json.loads(row.record)["parameters"] for row in gig.provenances]
+
+
+class TestProvenance:
+    """
+    Each run of a simulator adds one provenance record, with the simulator's parameters
+    and the run's arguments, including its random seed
+    """
+
+    def microsatellite_sim(self, **kwargs):
+        return DTWF_microsatellite_sim([(20, 2, 5)], mutation_rate=0.2, min_chain_length=100, max_gap=20, **kwargs)
+
+    def test_run(self):
+        gig = DTWF_no_recombination_sim().run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        (parameters,) = provenance_parameters(gig)
+        assert parameters["command"] == "run"
+        assert parameters["simulator"] == {
+            "class": "giglib.tools.simulation.no_recombination.DTWF_no_recombination_sim",
+            "parameters": {
+                "skip_validate": False,
+                "initial_sizes": None,
+                "simplify_interval": None,
+                "full_simplify_interval": None,
+            },
+        }
+        assert parameters["random_seed"] == 1
+        assert parameters["gens"] == 2
+
+    def test_constructor_arguments_copied(self):
+        # Changing a list given to the constructor afterwards doesn't change the record
+        loci = [(20, 2, 5)]
+        sim = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=100, max_gap=20)
+        loci.clear()
+        (parameters,) = provenance_parameters(sim.run(num_diploids=3, seq_lens=[100], gens=1, random_seed=1))
+        assert parameters["simulator"]["parameters"]["loci"] == [[20, 2, 5]]
+
+    def test_constructor_argument_that_cant_be_recorded(self):
+        # (loci as a generator, which the constructor sorts, is recorded by its repr)
+        with pytest.warns(UserWarning, match="recorded by its repr"):
+            DTWF_microsatellite_sim(iter([(20, 2, 5)]), mutation_rate=0.2, min_chain_length=100, max_gap=20)
+
+    def test_constructor_arguments(self):
+        sim = self.microsatellite_sim(simplify_interval=2)
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=4, random_seed=1)
+        (parameters,) = provenance_parameters(gig)  # (simplifying as it goes adds no records)
+        recorded = parameters["simulator"]["parameters"]
+        assert recorded["loci"] == [[20, 2, 5]]
+        assert recorded["mutation_rate"] == 0.2
+        assert recorded["simplify_interval"] == 2
+        assert recorded["centromere"] is None  # (defaults are recorded too)
+
+    def test_seed_drawn_and_recorded(self):
+        gig = self.microsatellite_sim().run(num_diploids=3, seq_lens=[100], gens=3)
+        (parameters,) = provenance_parameters(gig)
+        again = self.microsatellite_sim().run(
+            num_diploids=3, seq_lens=[100], gens=3, random_seed=parameters["random_seed"]
+        )
+        assert again.tables.equals(gig.tables, ignore_timestamps=True)
+
+    @pytest.mark.parametrize("cls", [DTWF_no_recombination_sim, DTWF_one_break_no_rec_inversions_slow_sim])
+    def test_run_more(self, cls):
+        sim = cls()
+        sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        state = sim.rng.bit_generator.state
+        gig = sim.run_more(num_diploids=3, gens=2)
+        assert [p["command"] for p in provenance_parameters(gig)] == ["run", "run_more"]
+        assert provenance_parameters(gig)[1]["rng_state"] == state
+        gig = sim.run_more(num_diploids=3, gens=2, random_seed=5)
+        assert provenance_parameters(gig)[2]["random_seed"] == 5
+        assert provenance_parameters(gig)[2]["rng_state"] is None
+
+    def test_run_from_graph(self):
+        sim = self.microsatellite_sim()
+        gig = sim.run(num_diploids=3, seq_lens=[100], gens=2, random_seed=1)
+        founders = [u for nodes in sim.pop.values() for u in nodes]
+        gig = self.microsatellite_sim().run_from_graph(gig, 2, random_seed=2)
+        first, second = provenance_parameters(gig)  # (the GIG's own record is kept)
+        assert first["command"] == "run"
+        assert second["command"] == "run_from_graph"
+        assert second["founders"] == sorted(founders)
+        assert second["random_seed"] == 2
+
+    def test_run_from_tree_sequence(self):
+        ts = microsatellites_tree_sequence(
+            4,
+            100,
+            [(20, "AT")],
+            max_units=5,
+            population_size=100,
+            recombination_rate=0,
+            mutation_rate=0.01,
+            random_seed=1,
+        )
+        gig = self.microsatellite_sim().run_from_tree_sequence(ts, {20: "AT"}, 2, random_seed=3)
+        commands = [p["command"] for p in provenance_parameters(gig)]
+        assert commands == [json.loads(row.record)["parameters"]["command"] for row in ts.provenances()] + [
+            "indels.from_tree_sequence",
+            "run_from_tree_sequence",
+        ]
+        assert provenance_parameters(gig)[-1]["microsatellites"] == {"20": "AT"}
+
+    def test_single_origin(self):
+        gig = sim_single_origin(5, 10, duplication_rate=0.2, deletion_rate=0.1, simplify_interval=3)
+        (parameters,) = provenance_parameters(gig)
+        assert parameters["command"] == "sim_single_origin"
+        assert parameters["simplify_interval"] == 3
+        again = sim_single_origin(
+            5, 10, duplication_rate=0.2, deletion_rate=0.1, simplify_interval=3, random_seed=parameters["random_seed"]
+        )
+        assert again.tables.equals(gig.tables, ignore_timestamps=True)

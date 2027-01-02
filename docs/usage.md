@@ -457,8 +457,8 @@ with tempfile.TemporaryDirectory() as tmpdir:
 assert loaded.tables == gig.tables
 ```
 
-Everything in the tables is saved: every row, in order, with the time units, the allele
-complements and the metadata. The indexes are rebuilt when loading, but the validity flags are
+Everything in the tables is saved: every row, in order (including the provenance records), with
+the time units, the allele complements and the metadata. The indexes are rebuilt when loading, but the validity flags are
 not saved: {func}`giglib.load` validates the tables (as {meth}`~giglib.Tables.graph` does), but
 {meth}`giglib.Tables.load` doesn't, so call {meth}`~giglib.Tables.validate` before using methods
 that need valid tables, such as {meth}`~giglib.Tables.find_homology`.
@@ -466,6 +466,38 @@ that need valid tables, such as {meth}`~giglib.Tables.find_homology`.
 `int`, `float` (finite), `str`, `list` and `dict` (with `str` keys), which JSON loads unchanged.
 Anything else, such as a tuple (which would be loaded as a list), bytes, or a numpy number,
 raises an error naming the row, and no file is written.
+
+(sec_usage_provenance)=
+### Provenance
+
+As in _tskit_, the tables have a provenance table (`tables.provenances`, a
+{class}`~giglib.tables.ProvenanceTable`), which records how
+they were made: one row for each operation recorded, with a `timestamp` and a `record` (a JSON
+string, following _tskit_'s provenance schema, with the operation's parameters under
+`"parameters"`). The records are kept when tables are copied, saved and loaded, and converting
+to or from a tree sequence copies them and adds a record of the conversion. The operations
+that add a record are the larger ones: the conversions, {meth}`~giglib.Tables.simplify` (unless
+`record_provenance=False`), and each run of a simulator, with the simulator's parameters and the
+run's random seed (drawn and recorded if none is given), so that the run can be repeated.
+Provenance records what it can, rather than everything: as in _tskit_, large or complex objects
+don't belong in it, and a value that JSON can't hold is recorded by its `repr()`, with a warning
+(see {func}`giglib.provenance.jsonable`).
+
+```{code-cell}
+import json
+
+import msprime
+
+ts = msprime.sim_ancestry(2, sequence_length=100, random_seed=1)
+gig = gigl.Graph.from_tree_sequence(ts).simplify()
+for row in gig.provenances:
+    print(row.timestamp, json.loads(row.record)["parameters"]["command"])
+```
+
+Comparing tables with `==` includes their provenance, so tables made by different runs differ at
+least in their timestamps: compare them with {meth}`~giglib.Tables.equals`, with `ignore_timestamps=True`
+or `ignore_provenance=True`. Like metadata, provenance describes the tables, and is never checked
+against them.
 
 (sec_usage_simulations)=
 ### Simulations

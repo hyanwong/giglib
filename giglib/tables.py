@@ -13,7 +13,7 @@ import numpy.typing as npt
 import sortedcontainers
 import tskit
 
-from . import fileformat
+from . import fileformat, provenance
 from . import intervals as interval_sets
 from .constants import Const, ValidityFlags
 from .util import (
@@ -402,6 +402,10 @@ class IndividualTableRow(collections.namedtuple("IndividualTableRow", "flags, lo
     pass
 
 
+class ProvenanceTableRow(collections.namedtuple("ProvenanceTableRow", "timestamp, record")):
+    pass
+
+
 class _MutationMethods:
     """
     Methods shared by mutation table rows (:class:`MutationTableRow`) and mutation
@@ -685,6 +689,8 @@ class BaseTable:
             super().__setattr__("_read_only_columns", {name: read_only[name] for name in read_only.dtype.names})
 
     def __eq__(self, other):
+        if len(self) != len(other):
+            return False
         return np.all(self._data == other._data) and self._extra_data == other._extra_data
 
     def __getitem__(self, index):
@@ -1583,6 +1589,46 @@ class IndividualTable(BaseExtraTable):
         return self.add_row(**{k: v for k, v in self.to_dict(obj).items() if k in self._RowClass._fields})
 
 
+class ProvenanceTable(BaseExtraTable):
+    """
+    A table of provenance records, which say how the tables were made, one for each
+    operation recorded (see :ref:`sec_usage_provenance`). As in _tskit_, each row has a
+    ``timestamp`` and a ``record``, both strings: the record is JSON, normally made by
+    :func:`giglib.provenance.make_record`, but it isn't checked. Like metadata, provenance
+    describes the tables, and is never checked against them.
+    """
+
+    _RowClass = ProvenanceTableRow
+    _extra_names = ("timestamp", "record")
+
+    def add_row(self, record, *, timestamp=None) -> int:
+        """
+        Add a provenance record to the table.
+
+        :param str record: The record (a JSON string, e.g. made by
+            :func:`giglib.provenance.make_record`)
+        :param str timestamp: When the operation recorded happened, as an ISO 8601 string
+            (default: ``None``, meaning now)
+        :return: The ID of the newly added row
+        :rtype: int
+        """
+        self._check_not_frozen()
+        if timestamp is None:
+            timestamp = provenance.timestamp()
+        if not isinstance(record, str) or not isinstance(timestamp, str):
+            raise TypeError("A provenance record and its timestamp must be strings")
+        num_rows = len(self._data)
+        if len(self._datastore) == num_rows:
+            self._expand_datastore()
+        self._extra_data.append([timestamp, record])
+        self._data = self._datastore[0 : num_rows + 1]
+        return num_rows
+
+    def append(self, obj) -> int:
+        row = self.to_dict(obj)
+        return self.add_row(row["record"], timestamp=row["timestamp"])
+
+
 class MutationTable(_Validity, BaseExtraTable):
     """
     A table of mutations. Each mutation lies above a node, at a single position in
@@ -1849,7 +1895,7 @@ class MutationTable(_Validity, BaseExtraTable):
         return int(self._data["position"][start:end].max()) + 1
 
 
-TableClasses = collections.namedtuple("TableClasses", "nodes iedges individuals mutations")
+TableClasses = collections.namedtuple("TableClasses", "nodes iedges individuals mutations provenances")
 
 
 class _Shifts:
@@ -1939,7 +1985,7 @@ class Tables:
 
     _frozen = False
 
-    table_classes = TableClasses(NodeTable, IEdgeTable, IndividualTable, MutationTable)
+    table_classes = TableClasses(NodeTable, IEdgeTable, IndividualTable, MutationTable, ProvenanceTable)
 
     def __init__(
         self,
@@ -1976,8 +2022,31 @@ class Tables:
         self.metadata = None
 
     def __eq__(self, other) -> bool:
+        return self.equals(other)
+
+    def equals(self, other, *, ignore_provenance=False, ignore_timestamps=False) -> bool:
+        """
+        Return True if these tables are equal to ``other``: as ``==``, but optionally
+        ignoring provenance, e.g. to compare the results of two runs, whose records differ
+        at least in their timestamps.
+
+        :param Tables other: The tables to compare with
+        :param bool ignore_provenance: If True, ignore the provenance tables (default: False)
+        :param bool ignore_timestamps: If True, compare the provenance records but not their
+            timestamps (default: False)
+        :rtype: bool
+        """
         for name in self.table_classes._fields:
+            if name == "provenances":
+                continue
             if getattr(self, name) != getattr(other, name):
+                return False
+        if not ignore_provenance:
+            records, other_records = self.provenances._extra_data, other.provenances._extra_data
+            if ignore_timestamps:
+                records = [record for _, record in records]
+                other_records = [record for _, record in other_records]
+            if records != other_records:
                 return False
         if self.time_units != other.time_units:
             return False
@@ -2821,7 +2890,7 @@ class Tables:
         return replacements, superseded
 
     @classmethod
-    def from_tree_sequence(cls, ts, *, chromosome=0):
+    def from_tree_sequence(cls, ts, *, chromosome=0, record_provenance=True):
         """
         Create a Tables object from a :class:`tskit:tskit.TreeSequence`. To create a GIG
         directly, use :func:`Graph.from_tree_sequence` which simply wraps this method.
@@ -2841,10 +2910,15 @@ class Tables:
         :meth:`tskit:tskit.TreeSequence.alignments`, haplotypes from the GIG have missing
         data (rather than reference bases) at positions without sites.
 
+        The tree sequence's provenance records are copied, and a record of the conversion
+        is added (unless ``record_provenance`` is False, e.g. for code that records a
+        conversion of its own).
+
         :param tskit.TreeSequence ts: The tree sequence on which to base the Tables
             object. Site positions must be integers.
         :param int chromosome: The chromosome ID to use for all interval edges and
             mutations: a non-negative integer (default: 0)
+        :param bool record_provenance: If True (default), add a record of the conversion
         :return: A Tables object representing the tree sequence
         :rtype: Tables
         """
@@ -2904,6 +2978,12 @@ class Tables:
                             time=None if tskit.is_unknown_time(mut.time) else mut.time,
                             metadata=decode_tskit_metadata(mut.metadata, ts_tables.mutations.metadata_schema),
                         )
+        for row in ts_tables.provenances:
+            tables.provenances.append(row)
+        if record_provenance:
+            tables.provenances.add_row(
+                provenance.make_record({"command": "from_tree_sequence", "chromosome": int(chromosome)})
+            )
         tables.sort()
         # A valid tree sequence guarantees these properties of its edges (the
         # sort above guarantees the canonical iedge ordering flags)
@@ -2928,7 +3008,7 @@ class Tables:
         :param list nodes: The IDs of the nodes whose ancestry is kept. If None (default),
             use the sample nodes.
         """
-        self.simplify(nodes, iedges_only=True)
+        self.simplify(nodes, iedges_only=True, record_provenance=False)
 
     def keep_intervals(self, node, intervals, *, chromosome=0, align_coordinates=False):
         """
@@ -3304,7 +3384,7 @@ class Tables:
         self.sort()
         self._keep_iedge_flags(kept_flags)
 
-    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
+    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False, record_provenance=True):
         """
         Simplify the tables in place, keeping only what is needed to describe the
         ancestry of the samples: the samples, and the branch points of the local trees
@@ -3367,10 +3447,28 @@ class Tables:
             ``"ancestral"``, wherever they are ancestral to the samples. If None (default),
             ``"ancestral"`` if ``iedges_only`` is True, and ``"coalescent"`` otherwise.
         :param bool iedges_only: If True, change only the iedges table (default: False)
+        :param bool record_provenance: If True (default), add a record of this operation
+            to the provenance table. Code that simplifies often, e.g. a simulator every few
+            generations, can turn this off, and record its own operation instead.
         :return: For each node of the original tables, its ID in the simplified tables, or
             ``NULL`` if it was removed (with ``iedges_only``, its own ID)
         :rtype: numpy.ndarray
         """
+        if samples is not None:
+            samples = [int(u) for u in samples]  # (once, as it may be an iterator)
+        node_map = self._simplify(samples, horizon, keep, iedges_only)
+        if record_provenance:
+            parameters = {
+                "command": "simplify",
+                "samples": samples,
+                "horizon": horizon,
+                "keep": keep,
+                "iedges_only": iedges_only,
+            }
+            self.provenances.add_row(provenance.make_record(parameters))
+        return node_map
+
+    def _simplify(self, samples, horizon, keep, iedges_only):
         if keep is None:
             keep = "ancestral" if iedges_only else "coalescent"
         if keep not in ("coalescent", "ancestral"):

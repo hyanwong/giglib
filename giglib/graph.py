@@ -5,13 +5,13 @@ efficient access.
 """
 
 import heapq
-import json
 import warnings
 from collections import namedtuple
 
 import numpy as np
 import tskit
 
+from . import provenance
 from .constants import Const
 from .tables import (
     IEdgeTableRow,
@@ -21,6 +21,7 @@ from .tables import (
     NodePosition,
     NodeTableRow,
     PositionMap,
+    ProvenanceTableRow,
     Segment,
     Tables,
     _IEdgeMethods,
@@ -410,6 +411,15 @@ class Graph:
         """
         return GIGItemIterator(self.tables.mutations, Mutation)
 
+    @property
+    def provenances(self):
+        """
+        A sequence-like view of all the :class:`~giglib.graph.Provenance` objects
+        in this GIG (its provenance records, oldest first), supporting ``len()``,
+        indexing, and iteration.
+        """
+        return GIGItemIterator(self.tables.provenances, Provenance)
+
     def mutations_for_node(self, u, *, chromosome=None):
         """
         Return a sequence-like view of the :class:`~giglib.graph.Mutation` objects
@@ -695,7 +705,8 @@ class Graph:
         statistics and the topology don't), so it must be chosen by the user.
 
         The tree sequence has all the nodes and individuals of the GIG, with the same IDs
-        (nodes with no iedges on the chromosome are isolated).
+        (nodes with no iedges on the chromosome are isolated). It also has the GIG's provenance
+        records, and a record of the conversion.
 
         Metadata (for the GIG as a whole, and for its nodes, individuals and mutations)
         is written to the tree sequence. _tskit_ stores metadata as bytes, with one schema
@@ -860,7 +871,13 @@ class Graph:
                 child=ie.child,
                 parent=ie.parent,
             )
-        tables.provenances.add_row(record=json.dumps({"parameters": {"command": "gig.to_tree_sequence"}}))
+        parameters = {
+            "command": "to_tree_sequence",
+            "chromosome": chromosome,
+            "sequence_length": sequence_length,
+            "infinite_time": infinite_time,
+        }
+        tables.provenances.add_row(record=provenance.make_record(parameters))
         tables.sort()
         mutations = [m for m in self.mutations if m.chromosome == chromosome and not m.is_mark()]
         if len(mutations) > 0:
@@ -870,7 +887,8 @@ class Graph:
     def _tskit_tables(self, sequence_length, infinite_time=None):
         """
         Return a tskit TableCollection with the given sequence length, containing the
-        nodes and individuals of this GIG (with the same IDs), and its time units.
+        nodes and individuals of this GIG (with the same IDs), its time units, and its
+        provenance records (to which the caller adds a record of its conversion).
 
         Nodes at time +inf (e.g. a common ancestor of unknown age) are given the time
         ``infinite_time``, as _tskit_ requires finite times. Any choice is arbitrary, and
@@ -901,6 +919,8 @@ class Graph:
             time = np.where(infinite, infinite_time, time)
         tables = tskit.TableCollection(sequence_length)
         tables.time_units = self.time_units
+        for row in self.provenances:
+            tables.provenances.add_row(record=row.record, timestamp=row.timestamp)
         # Encoded values are written with no schema, and the schema is set afterwards, as
         # tskit would otherwise encode them again
         schema, (metadata,) = encode_tskit_metadata([self.metadata], "top-level")
@@ -1081,7 +1101,7 @@ class Graph:
         tables.trim()
         return tables.graph()
 
-    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False):
+    def simplify(self, samples=None, *, horizon=None, keep=None, iedges_only=False, record_provenance=True):
         """
         Simplify a GIG, keeping only what is needed to describe the ancestry of the
         samples. This is identical to the :meth:`Tables.simplify` method (which describes
@@ -1099,6 +1119,8 @@ class Graph:
             (default), ``"ancestral"`` if ``iedges_only`` is True, and ``"coalescent"``
             otherwise.
         :param bool iedges_only: If True, change only the iedges (default: False)
+        :param bool record_provenance: If True (default), add a record of this operation
+            to the provenance table
         :return: A new GIG object
         :rtype: Graph
         """
@@ -1108,6 +1130,7 @@ class Graph:
             horizon=horizon,
             keep=keep,
             iedges_only=iedges_only,
+            record_provenance=record_provenance,
         )
         return new_tables.graph()
 
@@ -1437,6 +1460,15 @@ class Individual(namedtuple("Individual", (*IndividualTableRow._fields, "id"))):
     """
     An object representing a single individual in a :class:`Graph`. This acts like an
     :class:`~giglib.tables.IndividualTableRow` but also has an ID.
+    """
+
+    pass
+
+
+class Provenance(namedtuple("Provenance", (*ProvenanceTableRow._fields, "id"))):
+    """
+    An object representing a single provenance record in a :class:`Graph`. This acts like a
+    :class:`~giglib.tables.ProvenanceTableRow` but also has an ID.
     """
 
     pass
