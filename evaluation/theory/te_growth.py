@@ -19,13 +19,23 @@ another copy, and a crossover within a copy breaks it if the copy is missing fro
 genome or different in it. Either makes growth a little slower, but both are rare if the
 copies are a small part of the genome, and ``min_chain_length`` is longer than the element.
 
+With ``--pool``, the founders' copies are in the pool of unlinked copies, and so is each new
+copy, so each copy is inherited independently (see "The rest of the genome: unlinked copies" in
+the simulators design note). Then the variance of copy number over its mean, starting from 0
+(as the founders all have the same copies), follows ``r' = Var(c) / E(c) + E(c) r`` exactly, where
+``c`` is the number of copies that one of a parent's copies gives a gamete (see
+``te_theory.py``): it settles above 1 if ``u > 0``, as a new copy starts in the same genome as
+its source. On the focal chromosome, linkage adds to it.
+
 Replicate simulations run in parallel (``--processes``, by default one per CPU, but no more
 than the replicates). After each chunk of generations, a
 row gives the mean number of competent copies per genome over all the replicates' genomes,
-its standard error (from the spread of the replicates' means), and the prediction.
+its standard error (from the spread of the replicates' means), and the prediction; and the
+variance over the mean (averaged over the replicates), its standard error, and the ratio
+predicted for unlinked copies.
 
 Usage: python evaluation/theory/te_growth.py [--replicates 20] [--gens 50] [-u 0.05] [-v 0.02]
-    [--mu 0] [--simulator mark]
+    [--mu 0] [--simulator mark] [--pool]
 """
 
 import argparse
@@ -37,6 +47,7 @@ import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
 import common  # noqa: F401 (puts this checkout's giglib first on the path)
+import te_theory
 
 from giglib.tools.simulation.transposable_elements_forward import DTWF_TE_mark_sim, DTWF_TE_sim
 
@@ -45,13 +56,18 @@ SIMULATORS = {"mark": DTWF_TE_mark_sim, "repair": DTWF_TE_sim}
 
 def replicate(args, seed):
     """
-    The mean number of competent copies per genome after each chunk of generations, in one
-    simulation
+    The mean and variance of the number of competent copies per genome after each chunk of
+    generations, in one simulation
     """
     founder_copies = [round(i * args.genome_length / args.copies) for i in range(args.copies)]
+    pool_copies = 0
+    if args.pool:
+        founder_copies, pool_copies = [], args.copies
     sim = SIMULATORS[args.simulator](
         args.element_length,
         founder_copies,
+        pool_copies=pool_copies,
+        focal_share=0 if args.pool else 1,
         transposition_rate=args.u,
         excision_rate=args.v,
         mutation_rate=args.mu,
@@ -60,17 +76,22 @@ def replicate(args, seed):
         simplify_interval=10,
         full_simplify_interval=50,
     )
-    means = []
+    rows = []
     done = min(args.chunk, args.gens)
     sim.run(num_diploids=args.diploids, seq_lens=[args.genome_length], gens=done, random_seed=seed)
     while True:
-        copies = sim.copies
-        means.append(np.mean([len(copies[u]) for genomes in sim.pop.values() for u in genomes]))
+        copies, pool = sim.copies, sim.pool
+        counts = np.array([len(copies[u]) + pool[u] for genomes in sim.pop.values() for u in genomes])
+        rows.append((counts.mean(), counts.var()))
         if done >= args.gens:
-            return means
+            return rows
         chunk = min(args.chunk, args.gens - done)
         sim.run_more(args.diploids, chunk)
         done += chunk
+
+
+def standard_error(values):
+    return values.std(ddof=1) / np.sqrt(len(values)) if len(values) > 1 else np.nan
 
 
 def main():
@@ -94,6 +115,7 @@ def main():
         default="mark",
         help="mark: DTWF_TE_mark_sim (dead copies stay dead); repair: DTWF_TE_sim (dead copies are resurrectable)",
     )
+    parser.add_argument("--pool", action="store_true", help="all copies in the pool of unlinked copies")
     parser.add_argument("--seed", type=int, default=1, help="the first replicate's seed")
     parser.add_argument("--quick", action="store_true", help="a small, short run")
     args = parser.parse_args()
@@ -115,18 +137,26 @@ def main():
         args.processes = min(multiprocessing.cpu_count(), args.replicates)
     seeds = range(args.seed, args.seed + args.replicates)
     with multiprocessing.Pool(args.processes) as pool:
-        results = np.array(pool.starmap(replicate, [(args, seed) for seed in seeds]))
+        results = np.array(pool.starmap(replicate, [(args, seed) for seed in seeds]))  # replicate, row, column
     generations = [min(args.chunk * (i + 1), args.gens) for i in range(results.shape[1])]
     print(
         f"# {SIMULATORS[args.simulator].__name__}: {args.replicates} replicates of {args.diploids} diploids, "
-        f"u = {args.u}, v = {args.v}, mu = {args.mu}"
+        f"u = {args.u}, v = {args.v}, mu = {args.mu}, {'all in the pool' if args.pool else 'on the focal chromosome'}"
     )
-    factor = (1 + args.u - args.v) * np.exp(-args.mu * args.element_length)
-    print("generation,mean,standard_error,prediction")
-    for t, column in zip(generations, results.T):
-        standard_error = column.std(ddof=1) / np.sqrt(len(column)) if len(column) > 1 else np.nan
+    survival = np.exp(-args.mu * args.element_length)
+    factor = (1 + args.u - args.v) * survival
+    unlinked_ratios = te_theory.ratio_recursion(args.u, args.v, survival, 0, args.gens)
+    print("generation,mean,standard_error,prediction,variance_over_mean,standard_error,prediction_if_unlinked")
+    for i, t in enumerate(generations):
+        means = results[:, i, 0]
+        with np.errstate(invalid="ignore", divide="ignore"):  # (a replicate can lose every copy)
+            ratios = results[:, i, 1] / means
+        ratios = ratios[np.isfinite(ratios)]
         prediction = args.copies * factor**t
-        print(f"{t},{column.mean():.3f},{standard_error:.3f},{prediction:.3f}")
+        print(
+            f"{t},{means.mean():.3f},{standard_error(means):.3f},{prediction:.3f},"
+            f"{ratios.mean():.3f},{standard_error(ratios):.3f},{unlinked_ratios[t]:.3f}"
+        )
 
 
 if __name__ == "__main__":

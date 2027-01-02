@@ -516,9 +516,9 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         """
         end = start + unit * num
         if rng.random() < 0.5:
-            parent, parent_start = segment_source(segments, end - unit)
+            parent, parent_start, chromosome = segment_source(segments, end - unit)
             i = split_segments(segments, end)
-            segments.insert(i, [parent, parent_start, unit, False])
+            segments.insert(i, [parent, parent_start, unit, False, chromosome])
             return 1
         if num > 1:
             i = split_segments(segments, end - unit)

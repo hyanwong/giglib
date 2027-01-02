@@ -14,6 +14,7 @@ from giglib.tools.simulation.no_recombination import DTWF_no_recombination_sim
 from giglib.tools.simulation.one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 from giglib.tools.simulation.single_origin import sim_single_origin
 from giglib.tools.simulation.transposable_elements import (
+    POOL,
     TE_MARK,
     competent_copies,
     element_pieces,
@@ -469,15 +470,16 @@ class TestDTWF_one_break_no_rec_inversions_slow:
 
 
 class TestSegments:
-    # A child genome as [parent, parent_start, length, reversed] segments: 0 to 10 of node
-    # 5, then 30 to 40 of node 6, reversed (so the child's position 10 is 39)
+    # A child genome as [parent, parent_start, length, reversed, chromosome] segments: 0 to 10
+    # of node 5, then 30 to 40 of chromosome 1 of node 6, reversed (so the child's position 10
+    # is 39)
     def segments(self):
-        return [[5, 0, 10, False], [6, 30, 10, True]]
+        return [[5, 0, 10, False, 0], [6, 30, 10, True, 1]]
 
     def test_source(self):
-        assert crossovers.segment_source(self.segments(), 3) == (5, 3)
-        assert crossovers.segment_source(self.segments(), 10) == (6, 39)
-        assert crossovers.segment_source(self.segments(), 12) == (6, 37)
+        assert crossovers.segment_source(self.segments(), 3) == (5, 3, 0)
+        assert crossovers.segment_source(self.segments(), 10) == (6, 39, 1)
+        assert crossovers.segment_source(self.segments(), 12) == (6, 37, 1)
         with pytest.raises(ValueError, match="beyond the end"):
             crossovers.segment_source(self.segments(), 20)
 
@@ -485,7 +487,7 @@ class TestSegments:
         segments = self.segments()
         assert crossovers.split_segments(segments, 4) == 1
         assert crossovers.split_segments(segments, 13) == 3
-        assert segments == [[5, 0, 4, False], [5, 4, 6, False], [6, 37, 3, True], [6, 30, 7, True]]
+        assert segments == [[5, 0, 4, False, 0], [5, 4, 6, False, 0], [6, 37, 3, True, 1], [6, 30, 7, True, 1]]
         assert crossovers.split_segments(segments, 10) == 2  # already a boundary
         assert crossovers.split_segments(segments, 20) == 4  # the end
         with pytest.raises(ValueError, match="beyond the end"):
@@ -500,26 +502,50 @@ class TestSegments:
 
     def test_copy(self):
         segments = self.segments()
-        assert crossovers.copy_segments(segments, 8, 12) == [[5, 8, 2, False], [6, 38, 2, True]]
+        assert crossovers.copy_segments(segments, 8, 12) == [[5, 8, 2, False, 0], [6, 38, 2, True, 1]]
         reversed_copy = crossovers.copy_segments(segments, 8, 12, reverse=True)
-        assert reversed_copy == [[6, 38, 2, False], [5, 8, 2, True]]
+        assert reversed_copy == [[6, 38, 2, False, 1], [5, 8, 2, True, 0]]
         sources = [crossovers.segment_source(reversed_copy, x) for x in range(4)]
-        assert sources == [(6, 38), (6, 39), (5, 9), (5, 8)]
+        assert sources == [(6, 38, 1), (6, 39, 1), (5, 9, 0), (5, 8, 0)]
 
     def test_merge(self):
         merged = crossovers.merge_segments(
-            [[5, 0, 4, False], [5, 4, 6, False], [6, 37, 3, True], [6, 30, 7, True], [6, 30, 5, False]]
+            [
+                [5, 0, 4, False, 0],
+                [5, 4, 6, False, 0],
+                [6, 37, 3, True, 0],
+                [6, 30, 7, True, 0],
+                [6, 30, 5, False, 0],
+                [6, 35, 5, False, 1],
+            ]
         )
         assert merged == [
-            [5, 0, 10, False],
-            [6, 30, 10, True],
-            [6, 30, 5, False],  # (a different orientation)
+            [5, 0, 10, False, 0],
+            [6, 30, 10, True, 0],
+            [6, 30, 5, False, 0],  # (a different orientation)
+            [6, 35, 5, False, 1],  # (a different chromosome)
         ]
 
     def test_iedges(self):
-        assert crossovers.segment_iedges(self.segments()) == [
-            {"parent": 5, "child_left": 0, "child_right": 10, "parent_left": 0, "parent_right": 10},
-            {"parent": 6, "child_left": 10, "child_right": 20, "parent_left": 40, "parent_right": 30},
+        assert crossovers.segment_iedges(self.segments(), chromosome=1) == [
+            {
+                "parent": 5,
+                "child_left": 0,
+                "child_right": 10,
+                "parent_left": 0,
+                "parent_right": 10,
+                "child_chromosome": 1,
+                "parent_chromosome": 0,
+            },
+            {
+                "parent": 6,
+                "child_left": 10,
+                "child_right": 20,
+                "parent_left": 40,
+                "parent_right": 30,
+                "child_chromosome": 1,
+                "parent_chromosome": 1,
+            },
         ]
 
 
@@ -1954,36 +1980,24 @@ class TestTESim:
             # Each mutation of the child takes a position out of the pieces it inherits
             assert sum(length for _, length, _, _ in sim.pieces[u]) == 90 - len(gig.tables.mutations.ids_for_node(u))
 
-    def test_rebuild_refuses_other_chromosomes(self):
-        tables = giglib.Tables()
-        origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(30))
-        child = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
-        tables.iedges.add_row(
-            child, origin, child_left=20, child_right=50, parent_left=0, parent_right=30, child_chromosome=1
-        )
-        gig = tables.graph()
-        with pytest.raises(ValueError, match="chromosome 1"):
-            competent_copies(gig)
-        with pytest.raises(ValueError, match="chromosome 1"):
-            unmarked_copies(gig)
-
-    def test_rebuild_of_other_genomes_on_chromosome_0(self):
-        # One child inherits the element onto chromosome 1, and another onto chromosome 0:
-        # only the first is refused
+    def test_rebuild_of_each_chromosome(self):
+        # One child inherits the element onto chromosome 1 (e.g. the pool), and another onto
+        # chromosome 0: each is found on its own chromosome
         tables = giglib.Tables()
         origin = tables.nodes.add_row(time=np.inf, metadata=origin_metadata(30))
         child_1 = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
         child_0 = tables.nodes.add_row(time=0, flags=tskit.NODE_IS_SAMPLE)
         tables.iedges.add_row(
-            child_1, origin, child_left=0, child_right=30, parent_left=0, parent_right=30, child_chromosome=1
+            child_1, origin, child_left=20, child_right=50, parent_left=0, parent_right=30, child_chromosome=1
         )
         tables.iedges.add_row(child_0, origin, child_left=0, child_right=30, parent_left=0, parent_right=30)
         tables.sort()
         gig = tables.graph()
-        assert competent_copies(gig, nodes=[child_0]) == {child_0: [(0, False)]}
-        assert unmarked_copies(gig, nodes=[child_0]) == {child_0: [(0, False)]}
-        with pytest.raises(ValueError, match="chromosome 1"):
-            competent_copies(gig, nodes=[child_1])
+        assert competent_copies(gig) == {origin: [(0, False)], child_0: [(0, False)]}
+        assert competent_copies(gig, chromosome=1) == {child_1: [(20, False)]}
+        assert element_pieces(gig, nodes=[child_0, child_1], chromosome=1) == {child_0: [], child_1: [(20, 30, 0, 1)]}
+        assert unmarked_copies(gig, nodes=[child_0, child_1]) == {child_0: [(0, False)], child_1: []}
+        assert unmarked_copies(gig, nodes=[child_0, child_1], chromosome=1) == {child_0: [], child_1: [(20, False)]}
 
     def test_rebuild_refuses_an_element_not_at_the_start(self):
         tables = giglib.Tables()
@@ -2082,11 +2096,22 @@ class TestTEEdgeCases:
         kwargs = {"transposition_rate": 0, "mutation_rate": 0, "min_chain_length": 20, "max_gap": 0, **kwargs}
         return cls(30, [50], **kwargs)
 
-    @pytest.mark.parametrize("name", ["transposition_rate", "silencing_rate", "excision_rate"])
+    @pytest.mark.parametrize("name", ["transposition_rate", "silencing_rate", "excision_rate", "focal_share"])
     @pytest.mark.parametrize("rate", [-0.1, 1.1, float("nan")])
     def test_rates_are_probabilities(self, cls, name, rate):
         with pytest.raises(ValueError, match=f"{name} must be a probability"):
             self.make_sim(cls, **{name: rate})
+
+    def test_element_length(self, cls):
+        with pytest.raises(ValueError, match="element_length must be at least 1"):
+            cls(0, [50], transposition_rate=0, mutation_rate=0, min_chain_length=20, max_gap=0)
+
+    def test_copies_within_the_sequence(self, cls):
+        with pytest.raises(ValueError, match="within the sequence"):
+            cls(30, [-1], transposition_rate=0, mutation_rate=0, min_chain_length=20, max_gap=0)
+        sim = cls(30, [180], transposition_rate=0, mutation_rate=0, min_chain_length=20, max_gap=0)
+        with pytest.raises(ValueError, match="within the sequence"):
+            sim.run(num_diploids=2, seq_lens=[200], gens=0, random_seed=1)
 
     @pytest.mark.parametrize("rate", [-0.1, float("inf"), float("nan")])
     def test_mutation_rate(self, cls, rate):
@@ -2154,6 +2179,128 @@ class TestTEEdgeCases:
             assert rebuild(gig, samples, family="TE") == {u: [] for u in samples}  # (all excised)
             with pytest.raises(ValueError, match="0 elements of family 'LINE'"):
                 rebuild(gig, samples, family="LINE")
+
+
+@pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
+class TestTEPool:
+    # The pool of unlinked copies (chromosome POOL), with an element of length 30
+    def make_sim(self, cls, copies=(), **kwargs):
+        kwargs = {"transposition_rate": 0, "mutation_rate": 0, "min_chain_length": 40, "max_gap": 0, **kwargs}
+        return cls(30, list(copies), **kwargs)
+
+    def current(self, sim):
+        return [u for nodes in sim.pop.values() for u in nodes]
+
+    def rebuild(self, cls):
+        return competent_copies if cls is DTWF_TE_sim else unmarked_copies
+
+    def test_founders(self, cls):
+        sim = self.make_sim(cls, copies=[50], pool_copies=3)
+        gig = sim.run(num_diploids=3, seq_lens=[400], gens=0, random_seed=1)
+        (founder_genome,) = {ie.parent for u in self.current(sim) for ie in gig.iedges_for_child(u)}
+        pool = [
+            (ie.parent, ie.child_left, ie.parent_left) for ie in gig.iedges_for_child(founder_genome, chromosome=POOL)
+        ]
+        assert pool == [(sim.origin_node, 0, 0), (sim.origin_node, 30, 0), (sim.origin_node, 60, 0)]
+        for u in self.current(sim):
+            assert sim.pool[u] == 3
+            assert sim.copies[u] == [(50, False)]
+            assert [(ie.child_left, ie.child_right) for ie in gig.iedges_for_child(u, chromosome=POOL)] == [(0, 90)]
+            assert sim.genome_lengths[u] == 400 + 90
+
+    def test_only_in_the_pool(self, cls):
+        sim = self.make_sim(cls, pool_copies=1)
+        sim.run(num_diploids=2, seq_lens=[400], gens=0, random_seed=1)
+        assert all(sim.copies[u] == [] and sim.pool[u] == 1 for u in self.current(sim))
+
+    @pytest.mark.parametrize("pool_copies", [-1, 1.5])
+    def test_bad_pool_copies(self, cls, pool_copies):
+        with pytest.raises(ValueError, match="pool_copies must be a whole number"):
+            self.make_sim(cls, pool_copies=pool_copies)
+
+    def test_needs_a_copy(self, cls):
+        with pytest.raises(ValueError, match="at least one copy"):
+            self.make_sim(cls)
+
+    def test_each_copy_passed_on_with_probability_half(self, cls):
+        # With no transposition, a child's pool has each copy of its parent's two pools (of
+        # 20 each) independently with probability 1/2: Binomial(40, 1/2), with a mean of 20
+        # (a standard error of about 0.2 here) and a variance of 10 (about 0.6). Copies passed
+        # on together (e.g. a whole pool) would give the same mean, but a larger variance
+        sim = self.make_sim(cls, pool_copies=20)
+        gig = sim.run(num_diploids=250, seq_lens=[400], gens=1, random_seed=1)
+        sizes = [sim.pool[u] for u in self.current(sim)]
+        assert abs(np.mean(sizes) - 20) < 1
+        assert abs(np.var(sizes) - 10) < 3
+        for u in self.current(sim):
+            # The pool inherits whole copies from the two genomes of one parent, on their pools
+            iedges = list(gig.iedges_for_child(u, chromosome=POOL))
+            assert sum(ie.child_right - ie.child_left for ie in iedges) == 30 * sim.pool[u]
+            assert all(ie.parent_chromosome == POOL and ie.parent_left % 30 == 0 for ie in iedges)
+            assert len({gig.nodes[ie.parent].individual for ie in iedges}) <= 1
+
+    def test_deaths_are_dropped(self, cls):
+        for kwargs in ({"mutation_rate": 1}, {"silencing_rate": 1}):
+            sim = self.make_sim(cls, copies=[50], pool_copies=5, **kwargs)
+            sim.run(num_diploids=5, seq_lens=[400], gens=1, random_seed=1)
+            assert set(sim.pool.values()) == {0}
+
+    def test_pool_only(self, cls):
+        # With focal_share 0, every new copy goes into the pool, so the focal chromosome
+        # stays as the founders' (with no copies)
+        sim = self.make_sim(cls, pool_copies=2, transposition_rate=0.3, focal_share=0)
+        sim.run(num_diploids=10, seq_lens=[400], gens=10, random_seed=1)
+        assert sum(sim.pool.values()) > 4 * 10  # (the founders' total)
+        for u in self.current(sim):
+            assert sim.copies[u] == []
+            assert sim.genome_lengths[u] == 400 + 30 * sim.pool[u]
+
+    @pytest.mark.parametrize("seed", range(3))
+    def test_cache_same_as_the_gig(self, cls, seed):
+        # Copies move both ways between the focal chromosome and the pool, and the cache of
+        # each is what the GIG gives, before and after simplifying
+        sim = self.make_sim(
+            cls,
+            copies=[50, 150],
+            pool_copies=2,
+            transposition_rate=0.3,
+            focal_share=0.5,
+            mutation_rate=0.005,
+            silencing_rate=0.02,
+            excision_rate=0.05,
+        )
+        gig = sim.run(num_diploids=6, seq_lens=[400], gens=10, random_seed=seed)
+        current = self.current(sim)
+        rebuild = self.rebuild(cls)
+        assert rebuild(gig, nodes=current) == sim.copies
+        assert rebuild(gig, nodes=current, chromosome=POOL) == {
+            u: [(30 * k, False) for k in range(n)] for u, n in sim.pool.items()
+        }
+        if cls is DTWF_TE_sim:
+            assert element_pieces(gig, nodes=current) == sim.pieces
+        tables = gig.tables.copy()
+        node_map = tables.simplify(current)
+        assert rebuild(tables.graph(), nodes=node_map[current], chromosome=POOL) == {
+            int(node_map[u]): [(30 * k, False) for k in range(n)] for u, n in sim.pool.items()
+        }
+        # Some copies on the focal chromosome came from the pool, and some in the pool from it
+        iedges = gig.tables.iedges
+        assert np.any((iedges.child_chromosome == 0) & (iedges.parent_chromosome == POOL))
+        assert np.any(
+            (iedges.child_chromosome == POOL) & (iedges.parent_chromosome == 0) & (iedges.parent != sim.origin_node)
+        )
+
+    def test_fitness_counts_the_pool(self, cls):
+        sim = self.make_sim(cls, copies=[50], pool_copies=3, fitness=lambda n, length: n + length / 1000)
+        sim.run(num_diploids=2, seq_lens=[400], gens=0, random_seed=1)
+        assert sim.parent_weights(list(sim.pop)) == [2 * 4 + 2 * 490 / 1000] * 2
+
+    def test_tree_below_reaches_the_pool(self, cls):
+        sim = self.make_sim(cls, copies=[50], pool_copies=2, transposition_rate=0.3, focal_share=0.5)
+        gig = sim.run(num_diploids=4, seq_lens=[400], gens=4, random_seed=1)
+        tree = gig.tree_below(sim.origin_node, 0)
+        chromosomes = {tip.locus.chromosome for tip in tree.samples()}
+        assert chromosomes == {0, POOL}
 
 
 @pytest.mark.parametrize("cls", [DTWF_TE_sim, DTWF_TE_mark_sim])
