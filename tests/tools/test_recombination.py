@@ -163,7 +163,9 @@ class TestSampleCrossover:
         tables.find_homology_block = recorded
         # Walk the chain once, from a block of homology at u's 0-10
         start = find_homology_block(1, 2, 5, guess=5)
-        length = recombination._chain_length(tables, 1, 2, start, (0, 60), 30, enough=60, max_gap=5, lineages={})
+        length = recombination._chain_length(
+            tables, 1, 2, start, (0, 60), 30, enough=60, max_gap=5, lineages={}, chromosome=0
+        )
         assert length == 10
         assert [x for x in stabs if 10 <= x < 40] == [15, 10]  # the far end of the gap, then its start
 

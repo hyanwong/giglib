@@ -47,6 +47,11 @@ class TestLociFeatures:
         assert list(features) == ["microsatellite"]
         assert features["microsatellite"]["2 bp repeat"][1].tolist() == [110, 508]
 
+    def test_one_chromosome(self):
+        loci = Loci([2, 3, 2], {0: ([100, 520, 40], [6, 4, 5])}, chromosomes=[0, 0, 1])
+        assert viz.loci_features(loci, 0)["microsatellite"]["2 bp repeat"][0].tolist() == [100]
+        assert viz.loci_features(loci, 0, chromosome=1)["microsatellite"]["2 bp repeat"][0].tolist() == [40]
+
 
 class TestPlotGenome:
     def test_draws_each_kind(self):

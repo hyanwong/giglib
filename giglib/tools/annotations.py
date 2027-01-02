@@ -14,10 +14,10 @@ import collections
 import numpy as np
 
 
-class Anchor(collections.namedtuple("Anchor", "node, left, right, info")):
+class Anchor(collections.namedtuple("Anchor", "node, left, right, chromosome, info")):
     """
     One feature recorded on an anchor (see :func:`anchored`): the interval from ``left`` to
-    ``right`` of the genome of node ``node`` (on chromosome 0), and ``info``, the dict that
+    ``right`` of ``chromosome`` of the genome of node ``node``, and ``info``, the dict that
     recorded it (so a simulator can keep what else it needs there, e.g. the length of a
     microsatellite's repeat unit).
     """
@@ -31,16 +31,16 @@ def anchored(gig, key, *, required=True):
     time +inf, which simplification keeps as roots, as long as any sample inherits from
     them. Each anchor's metadata
     maps ``key`` to a list of dicts, one per feature, each giving the feature's interval of
-    the anchor's genome as ``"left"`` and ``"right"``, with anything else the simulator
-    needs. For example, the default homology root of a simulation with microsatellites
-    records each locus, and the node of origin of a family of transposable elements records
-    the element.
+    the anchor's genome as ``"left"`` and ``"right"`` (and its chromosome as
+    ``"chromosome"``, if not 0), with anything else the simulator needs. For example, the
+    default homology root of a simulation with microsatellites records each locus, and the
+    node of origin of a family of transposable elements records the element.
 
     :param giglib.Graph gig: The GIG
     :param str key: The key the features are recorded under
     :param bool required: If False, return an empty list, rather than raise an error, if
         no anchor records anything under ``key`` (default True)
-    :return: The features, in order of their anchor and position (an empty list if the
+    :return: The features, in order of their anchor, chromosome and position (an empty list if the
         anchors record no features)
     :rtype: list(Anchor)
     :raises ValueError: If no anchor records anything under ``key`` (and ``required``
@@ -53,12 +53,12 @@ def anchored(gig, key, *, required=True):
             continue
         recorded = True  # (an anchor can record an empty list, e.g. a simulation with no features)
         for info in metadata[key]:
-            found.append(Anchor(node, int(info["left"]), int(info["right"]), info))
+            found.append(Anchor(node, int(info["left"]), int(info["right"]), int(info.get("chromosome", 0)), info))
     if not recorded and required:
         raise ValueError(f"The GIG records no features under {key!r} (in the metadata of nodes at time +inf)")
     if any(anchor.left >= anchor.right for anchor in found):
         raise ValueError(f"Each feature recorded under {key!r} must have left < right")
-    return sorted(found, key=lambda anchor: (anchor.node, anchor.left))
+    return sorted(found, key=lambda anchor: (anchor.node, anchor.chromosome, anchor.left))
 
 
 def descent(gig, features, *, nodes=None, keep=None):
@@ -97,7 +97,9 @@ def descent(gig, features, *, nodes=None, keep=None):
                     found[reached][i].append(piece)
             return [piece for _, piece in pieces]
 
-        gig.trace_down(feature.node, chromosome=0, left=feature.left, right=feature.right, keep=at_node)
+        gig.trace_down(
+            feature.node, chromosome=feature.chromosome, left=feature.left, right=feature.right, keep=at_node
+        )
     if nodes is None:
         return dict(found)
     return {int(u): found[int(u)] for u in nodes}

@@ -173,6 +173,9 @@ class _DTWF_TE_base(DTWF_crossover_sim):
         return self.output_graph()
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
+        if set(seq_lens) != {0}:
+            # (Several chromosomes, with copies moving between them, are still to do: #469)
+            raise ValueError("This simulator only supports a single chromosome (0), with the pool for the rest")
         self.origin_node = None  # (made when the first founder's iedges are added)
         pop = super().initialise_population(time, size, seq_lens, node_flags)
         if self._founder_copies and self._founder_copies[-1] + self.element_length > seq_lens[0]:

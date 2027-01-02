@@ -46,7 +46,8 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         )
         for nodes in temp_pop.values():
             for u in nodes:
-                for chrom, L in seq_lens.items():
+                # In order of chromosome, so that each genome's iedges are added in order (as validated)
+                for chrom, L in sorted(seq_lens.items()):
                     self.add_founder_iedges(u, chrom, L)
         return temp_pop
 
