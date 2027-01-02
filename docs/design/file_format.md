@@ -50,7 +50,7 @@ The root group of the store has these attributes:
 | Attribute | Value |
 |---|---|
 | `format_name` | `"giglib"` |
-| `format_version` | `[major, minor]`, now `[0, 2]` |
+| `format_version` | `[major, minor]`, now `[0, 3]` |
 
 While the major version is 0, the format is **experimental**: giglib only loads files of the
 exact version it writes, and raises {class}`~giglib.FileFormatError` otherwise. Once the
@@ -59,7 +59,8 @@ and attributes it doesn't know (which a new minor version may add).
 
 ## Tables and columns
 
-Each table is a group in the store (`nodes`, `iedges`, `individuals` and `mutations`), with
+Each table is a group in the store (`nodes`, `iedges`, `individuals`, `mutations` and
+`provenances`), with
 an array for each column. Every row is saved, in order (as IDs are row numbers), so a file
 doesn't imply that the tables are sorted, or valid. The types are part of the format (`<i8`
 is a little-endian 64-bit signed integer, `u1` an unsigned byte, and so on):
@@ -85,6 +86,8 @@ is a little-endian 64-bit signed integer, `u1` an unsigned byte, and so on):
 | | `flags` | `<u4` | e.g. {data}`~giglib.MUTATION_IS_MARK` |
 | | `derived_state`, `derived_state_offset` | `u1`, `<u8` | ragged: UTF-8 |
 | | `metadata`, `metadata_offset` | `u1`, `<u8` | ragged: JSON |
+| `provenances` | `timestamp`, `timestamp_offset` | `u1`, `<u8` | ragged: UTF-8 (ISO 8601) |
+| | `record`, `record_offset` | `u1`, `<u8` | ragged: UTF-8 (JSON, as _tskit_'s provenance records) |
 
 This keeps everything that makes a GIG different from a tree sequence: both coordinates of
 each iedge (so shifts, duplications, deletions and inversions), several chromosomes, and
@@ -93,7 +96,8 @@ mutations on nodes and positions, with no site table.
 A **ragged column** is saved as two arrays, as in _tskit_: the values of all rows,
 concatenated, and an offsets array with one more entry than the table has rows, starting at 0,
 never decreasing, and ending at the number of values. Row `i` has the values from
-`offset[i]` to `offset[i + 1]`.
+`offset[i]` to `offset[i + 1]`. The provenance table has only ragged columns, so its number of
+rows is given by its offsets.
 
 The other attributes of the root group are the properties of the tables as a whole:
 
@@ -142,7 +146,6 @@ saves its tables should save early, to find out.
   loaded), and {func}`giglib.load` validates them as {meth}`~giglib.Tables.graph` does.
   Saving the flags could save time when loading a large GIG, but a file can be edited or
   written by other code, so they would have to be trusted only on request.
-- **Provenance**: giglib has no provenance table yet.
 
 ## Storage choices
 
@@ -171,4 +174,3 @@ These have not been tuned, and options to choose them may be added later.
 - Should chromosome lengths be stored ({issue}`158`)?
 - Should metadata schemas (as in _tskit_) be supported, e.g. to save struct-encoded metadata,
   or bytes?
-- Should a provenance table be added?

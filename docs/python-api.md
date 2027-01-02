@@ -86,6 +86,16 @@ and {meth}`Tables.dump`, and tables are loaded by {meth}`Tables.load`.
 .. autoclass:: giglib.FileFormatError
 ```
 
+### Provenance
+
+Provenance records (see {ref}`sec_usage_provenance`) are made by:
+
+```{eval-rst}
+.. autofunction:: giglib.provenance.make_record
+
+.. autofunction:: giglib.provenance.jsonable
+```
+
 (sec_python_api_intervals)=
 
 ## Interval sets
@@ -158,6 +168,13 @@ for a GIG are also listed in {meth}`Tables.graph`.
   :inherited-members: BaseTable, BaseExtraTable, object
 ```
 
+### The **ProvenanceTable** class
+
+```{eval-rst}
+.. autoclass:: giglib.tables.ProvenanceTable
+  :members:
+```
+
 ### Table rows
 
 ```{eval-rst}
@@ -174,6 +191,10 @@ for a GIG are also listed in {meth}`Tables.graph`.
   :inherited-members: tuple
 
 .. autoclass:: giglib.tables.MutationTableRow
+  :members:
+  :inherited-members: tuple
+
+.. autoclass:: giglib.tables.ProvenanceTableRow
   :members:
   :inherited-members: tuple
 ```
@@ -205,6 +226,10 @@ and iteration.
   :inherited-members: tuple
 
 .. autoclass:: giglib.graph.Mutation
+  :members:
+  :inherited-members: tuple
+
+.. autoclass:: giglib.graph.Provenance
   :members:
   :inherited-members: tuple
 

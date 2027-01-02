@@ -67,7 +67,7 @@ def check_invariants(gig, samples, horizon=None):
         check_homology_unchanged(gig.tables, tables, node_map, samples, mode)
     again = tables.copy()
     again.simplify(horizon=horizon)
-    assert again == tables
+    assert again.equals(tables, ignore_provenance=True)
 
 
 def some_nodes(gig, seed):
@@ -270,7 +270,7 @@ class TestSimplify:
         once = tables.copy()
         node_map = tables.simplify()
         assert list(node_map) == list(range(len(once.nodes)))
-        assert tables == once
+        assert tables.equals(once, ignore_provenance=True)
 
     def test_samples_first_in_order(self):
         tables = random_tables(1)
@@ -490,7 +490,7 @@ class TestHorizon:
         # (random tables have no nodes at time +inf, which would be at or above any horizon)
         gig = random_tables(1, recombination=0.3).graph()
         horizon = gig.tables.nodes.time.max() + 1
-        assert gig.simplify(horizon=horizon).tables == gig.simplify().tables
+        assert gig.simplify(horizon=horizon).tables.equals(gig.simplify().tables, ignore_provenance=True)
 
     def test_horizon_below_every_node(self):
         # Every node is at or above the horizon, so nothing is removed
@@ -512,7 +512,7 @@ class TestInStages:
         staged = tables.copy()
         node_map = staged.simplify(samples + older)
         staged.simplify([int(node_map[u]) for u in samples])
-        assert staged == once
+        assert staged.equals(once, ignore_provenance=True)
 
     @pytest.mark.parametrize("seed", range(1, 4))
     def test_random_tables(self, seed):
@@ -566,7 +566,7 @@ class TestKeepAncestral:
         resolved = tables.copy()
         resolved.trim_to_ancestry()
         assert resolved.simplify().tolist() == tables.simplify().tolist()
-        assert resolved == tables
+        assert resolved.equals(tables, ignore_provenance=True)
 
     def test_trim_to_ancestry_of_other_nodes(self):
         # The nodes whose ancestry is kept needn't be samples, and aren't flagged as samples

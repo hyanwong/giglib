@@ -97,6 +97,7 @@ import numpy as np
 import tskit
 
 import giglib
+from giglib import provenance
 
 GAP = "-"
 UNKNOWN = "N"
@@ -505,7 +506,7 @@ def _from_alignment_tree_sequence(ts, expanded=None):
     bare.edges.clear()
     bare.mutations.clear()
     bare.sites.clear()
-    tables = giglib.Tables.from_tree_sequence(bare.tree_sequence())
+    tables = giglib.Tables.from_tree_sequence(bare.tree_sequence(), record_provenance=False)
     repeat_ancestors = _add_microsatellite_repeat_ancestors(tables, microsatellites, original_position)
 
     # A single sweep along the reference coordinates, tree by tree and site by site. Each
@@ -595,6 +596,10 @@ def _from_alignment_tree_sequence(ts, expanded=None):
         | giglib.ValidityFlags.IEDGES_SAME_CHILD_PARENT_FOR_EDGE
         | giglib.ValidityFlags.IEDGES_CHILD_INTERVAL_POSITIVE
     )
+    # A record of this conversion (the tree sequence's own records were copied by the standard one)
+    motifs = {position: motif for position, (_, motif) in expanded.items()}
+    parameters = {"command": "indels.from_tree_sequence", "microsatellites": motifs or None}
+    tables.provenances.add_row(provenance.make_record(parameters))
     return tables.graph()
 
 
@@ -793,6 +798,8 @@ def to_tree_sequence(gig, *, infinite_time=None):
     reference_length = len(all_keys)
 
     tables = gig._tskit_tables(reference_length, infinite_time)
+    parameters = {"command": "indels.to_tree_sequence", "infinite_time": infinite_time}
+    tables.provenances.add_row(record=provenance.make_record(parameters))
     _add_alignment_edges(gig, tables, coordinates, reference_length)
     tables.sort()
     tables.build_index()

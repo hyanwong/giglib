@@ -44,8 +44,8 @@ materialised annotation, or cache).
   ancestry needn't be saved: when a saved simulation is loaded, it is worked out again, by
   helpers that are tested against the simulator's own record.
 - **Only what can't be worked out is saved:** the annotations on the anchors, in the anchors'
-  own node metadata; the model's parameters and random seed, in a provenance record of each run,
-  which the simulator reads back when resuming ({issue}`435`); and state held only by the
+  own node metadata; the model's parameters and random seed, in a provenance record of each run
+  (recorded, but not yet read back when resuming, {issue}`435`); and state held only by the
   simulator, in the metadata of the nodes or individuals it belongs to.
 
 ## Tracking features
@@ -643,11 +643,16 @@ take space in proportion to features × genomes, and could disagree with the gra
 
 **Where each goes.** Annotations go on the nodes they describe, not in the top-level metadata
 ({attr}`~giglib.Tables.metadata`), as simplification renumbers nodes, so node IDs kept there would
-go out of date. The parameters of a run go in a provenance table, as in _tskit_ (proposed in
-{issue}`435`): one record per run, with the parameters and the random seed, which is also a record
-of how the file was made. Provenance holds the only copy of the parameters: when resuming, the
-simulator reads them from its own latest record, unless they are given, so each simulator's record
-needs a version, and a test that a saved GIG resumes with the same parameters. Recombination rates
+go out of date. The parameters of a run go in the provenance table, as in _tskit_ (see
+{ref}`sec_usage_provenance`): one record per run (`run`, `run_more`, `run_from_graph`,
+`run_from_tree_sequence`), with the simulator's class, the arguments of its constructor (with
+defaults), the arguments of the run, and the random seed, drawn and recorded if none is given
+(or, for `run_more` without a seed, the state of the generator it continues with), which is also a
+record of how the file was made. The simplifications done as a simulation goes add no records:
+the constructor's parameters say how often they happen. Still to do ({issue}`435`): provenance
+holds the only copy of the parameters, so when resuming, the simulator should read them from its
+own latest record, unless they are given, which needs a version for each simulator's record, and a
+test that a saved GIG resumes with the same parameters. Recombination rates
 are already stored on map nodes, so they need nothing extra.
 
 ### Working out the features again

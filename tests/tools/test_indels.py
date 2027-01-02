@@ -3,6 +3,8 @@ Tests for giglib.tools.indels: tree sequences whose coordinates are those of an
 alignment (the reference coordinates)
 """
 
+import json
+
 import msprime
 import numpy as np
 import pytest
@@ -233,7 +235,12 @@ class TestFromTreeSequence:
     def test_no_gaps_matches_graph_from_tree_sequence(self):
         ts = msprime.sim_ancestry(4, sequence_length=50, recombination_rate=0.01, random_seed=1)
         ts = msprime.sim_mutations(ts, rate=0.05, random_seed=1)
-        assert indels.from_tree_sequence(ts).tables == gigl.Graph.from_tree_sequence(ts).tables
+        gig = indels.from_tree_sequence(ts)
+        assert gig.tables.equals(gigl.Graph.from_tree_sequence(ts).tables, ignore_provenance=True)
+        assert json.loads(gig.provenances[-1].record)["parameters"] == {
+            "command": "indels.from_tree_sequence",
+            "microsatellites": None,
+        }
 
     def test_iedges_only_break_at_indels(self):
         # Reference coordinates where both child and parent have a gap don't break an iedge
@@ -435,6 +442,16 @@ def tables_with_insertion():
 
 
 class TestToTreeSequence:
+    def test_provenance(self):
+        tables = chain_with_marks((1, 2, 1.5))
+        tables.provenances.add_row("{}", timestamp="2027")
+        ts = indels.to_tree_sequence(tables.graph())
+        assert (ts.provenance(0).timestamp, ts.provenance(0).record) == ("2027", "{}")
+        assert json.loads(ts.provenance(1).record)["parameters"] == {
+            "command": "indels.to_tree_sequence",
+            "infinite_time": None,
+        }
+
     def test_marks_left_out(self):
         ts = indels.to_tree_sequence(chain_with_marks((1, 2, 1.5)).graph())
         assert ts.num_mutations == 0
@@ -665,7 +682,9 @@ class TestMicrosatellites:
         # The GIG's haplotypes have the repeats at the positions given by the loci
         ts = self.tree_sequence()
         gig, loci = with_sample_loci(ts, {5: "AT", 12: "CAG"})
-        assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
+        assert gig.tables.equals(
+            indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables, ignore_timestamps=True
+        )
         # Sample 0's first microsatellite has 4 repeats of AT (8 positions, for 1 position of
         # the tree sequence), so its second starts 7 positions later than in the tree sequence
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
@@ -753,7 +772,9 @@ class TestMicrosatellites:
         # A microsatellite at 15 has no site (it has no mutations), so is left as it is
         ts = self.tree_sequence()
         gig = indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG", 15: "GA"})
-        assert gig.tables == indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables
+        assert gig.tables.equals(
+            indels.from_tree_sequence(ts, microsatellites={5: "AT", 12: "CAG"}).tables, ignore_timestamps=True
+        )
         _, loci = with_sample_loci(ts, {5: "AT", 12: "CAG", 15: "GA"})
         assert loci[0] == [(5, 2, 4), (19, 3, 3)]
 

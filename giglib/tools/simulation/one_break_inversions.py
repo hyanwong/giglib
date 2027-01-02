@@ -85,7 +85,15 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         population size in each generation. This allows variable populations sizes over
         time, e.g. to simplement quick growth of a population.
         """
-        self.rng = np.random.default_rng(random_seed)
+        arguments = {
+            "num_diploids": num_diploids,
+            "seq_lens": seq_lens,
+            "gens": gens,
+            "num_chromosomes": num_chromosomes,
+            "random_seed": self._seed(random_seed),
+            "initial_node_flags": initial_node_flags,
+            "further_node_flags": further_node_flags,
+        }
         self.num_tries_for_breakpoint = 20  # number of tries to find a breakpoint
         try:
             seq_lens = {chrom: l for chrom, l in seq_lens.items()}
@@ -106,6 +114,7 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         )
         self.horizon, self._generations_done = gens, 0
         self._run_generations(gens, num_diploids, node_flags=further_node_flags)
+        self._record_run("run", **arguments)
         return self.output_graph()
 
     def run_more(self, num_diploids, gens, random_seed=None):
@@ -115,14 +124,23 @@ class DTWF_one_break_no_rec_inversions_slow_sim(DTWF_simulator):
         """
         if self.pop is None:
             raise ValueError("Need to call run() first")
-        if random_seed is not None:
+        # Without a seed, the run continues with the generator's current state, so that is recorded
+        arguments = {"num_diploids": num_diploids, "gens": gens, "random_seed": random_seed, "rng_state": None}
+        if random_seed is None:
+            arguments["rng_state"] = self.rng.bit_generator.state
+        else:
             self.rng = np.random.default_rng(random_seed)
+        self._continue(num_diploids, gens)
+        self._record_run("run_more", **arguments)
+        return self.output_graph()
+
+    def _continue(self, num_diploids, gens):
+        """Run ``gens`` more generations (see :meth:`run_more`), recording nothing"""
         if isinstance(num_diploids, int):
             num_diploids = [num_diploids] * (gens)
         self.tables.change_times(gens)
         self.horizon += gens
         self._run_generations(gens, num_diploids)
-        return self.output_graph()
 
     def find_comparable_points(self, tables, parent_nodes, parent_chroms, rng):
         """
