@@ -107,7 +107,7 @@ def require_chromosome_0(found):
     """
     Check that every piece in ``found`` (as returned by :func:`descent`) is on chromosome 0,
     for a simulator whose record of its features only has positions on chromosome 0 (see
-    :issue:`421`)
+    :issue:`466`)
 
     :raises ValueError: If any piece is on another chromosome
     """
@@ -117,5 +117,5 @@ def require_chromosome_0(found):
                 if piece.segment.chromosome != 0:
                     raise ValueError(
                         f"A feature descends onto chromosome {piece.segment.chromosome} of node {node}: "
-                        "only chromosome 0 is supported (see giglib issue 421)"
+                        "only chromosome 0 is supported (see giglib issue 466)"
                     )

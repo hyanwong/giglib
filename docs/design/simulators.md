@@ -532,12 +532,12 @@ rearrangements.
 
 #### The rest of the genome: unlinked copies
 
-**Status: Implemented** ({issue}`421`), with dead copies in the pool dropped (keeping them is not
+**Status: Implemented** ({pr}`464`), with dead copies in the pool dropped (keeping them is not
 implemented), as the `pool_copies` and `focal_share` parameters of both TE simulators.
 
 TEs move between chromosomes, so a simulation of one chromosome misses the copies elsewhere in
 the genome, which transpose into it and which its copies transpose to. Simulating the whole genome,
-with crossovers on every chromosome ({issue}`421`), is exact but costly. An approximation is to
+with crossovers on every chromosome ({issue}`466`), is exact but costly. An approximation is to
 simulate one *focal* chromosome in full, as now, and to keep the copies in the rest of the genome
 without their physical locations: as **unlinked copies**, each inherited independently of the
 others and of the focal chromosome, as if on a chromosome of its own, with no crossovers between or
@@ -585,7 +585,7 @@ within them.
 - **What it leaves out:** linkage between copies outside the focal chromosome (e.g. copies near
   each other on another chromosome), crossovers between copies there (ectopic exchange, or the
   repair of dead copies), and any structure of the rest of the genome. Simulating several
-  chromosomes in full ({issue}`421`) remains the exact alternative, if these turn out to matter.
+  chromosomes in full ({issue}`466`) remains the exact alternative, if these turn out to matter.
 
 (sec_design_simulators_te_theory)=
 
@@ -760,7 +760,7 @@ simplification. The shared parts are in {ref}`giglib.tools.annotations <sec_tool
   between features aren't traced, and overlapping features don't mix. Features are followed onto
   any chromosome (e.g. a transposable element that moved between chromosomes); a simulator whose
   record only has positions on chromosome 0 refuses pieces elsewhere in the genomes it rebuilds,
-  until it supports several chromosomes ({issue}`421`). What happens on the other chromosomes (all
+  until it supports several chromosomes ({issue}`466`). What happens on the other chromosomes (all
   their dynamics, or only a source of insertions) is then the simulator's choice.
 
 Each simulator's rules stay in its own rebuild (which copies of an element are competent, how the
