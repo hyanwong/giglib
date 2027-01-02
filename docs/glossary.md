@@ -99,6 +99,13 @@ mark
   a copy of a transposable element) so that simplification moves it with the position (see
   {ref}`sec_design_mutations_marks`).
 
+metadata
+  Data that a program stores with a row of the node, individual or mutation tables (e.g. the
+  features recorded by an {term}`anchor`), or with the tables as a whole (top-level metadata,
+  `tables.metadata`, e.g. a simulator's settings). It can be any Python object that can be copied
+  and compared. Unlike {term}`provenance`, which records how the tables were made, metadata is
+  information about what they contain (see {ref}`sec_usage_tskit_differences`).
+
 MRCA
   The most recent common ancestor of two homologous positions: the node where their lineages
   first meet.
@@ -110,6 +117,12 @@ node
 node of origin
   The {term}`anchor` of a family of transposable elements, whose genome is the family's element,
   so that all its copies descend from it.
+
+provenance
+  A record of how the tables were made: a row of the provenance table for each operation
+  recorded (a conversion, a simplification or a run of a simulator), with a timestamp and the
+  operation's parameters, as in _tskit_. It describes the history of the data rather than being
+  part of it, and records what it can rather than everything (see {ref}`sec_usage_provenance`).
 
 resurrectable
   Of dead copies of a transposable element: able to become competent again, by recombination
