@@ -5,6 +5,8 @@ for tskit (https://tskit.dev/tutorials/forward_sims.html).
 """
 
 import inspect
+import json
+import math
 
 import numpy as np
 
@@ -25,6 +27,8 @@ class DTWF_simulator:
     # aren't symmetrical in the two genomes (see DTWF_microsatellite_sim.find_crossover).
     # Off by default, so that other simulators' random numbers are drawn as before
     random_genome_order = False
+    # The version of the provenance record of a run (see _record_run), which from_graph reads
+    record_version = 1
 
     def __new__(cls, *args, **kwargs):
         # Keep the arguments of the constructor (with its defaults), whichever subclass it
@@ -36,6 +40,8 @@ class DTWF_simulator:
         arguments.apply_defaults()
         parameters = {name: value for name, value in arguments.arguments.items() if name != "self"}
         self._parameters = provenance.jsonable(parameters)
+        # Those that JSON can't hold exactly, e.g. a function (recorded by name), which from_graph can't restore
+        self._not_restorable = [name for name, value in parameters.items() if not _restorable(value)]
         return self
 
     def make_diploids(self, time, parent_individuals, node_flags=None):
@@ -265,13 +271,57 @@ class DTWF_simulator:
         and the arguments of its constructor, and the arguments of the run (which should
         include its random seed), so that the run can be repeated
         """
-        cls = type(self)
-        parameters = {
-            "command": command,
-            "simulator": {"class": f"{cls.__module__}.{cls.__qualname__}", "parameters": self._parameters},
-            **arguments,
+        simulator = {
+            "class": self._class_name(),
+            "record_version": self.record_version,
+            "parameters": self._parameters,
+            "not_restorable": self._not_restorable,
         }
+        parameters = {"command": command, "simulator": simulator, **arguments}
         self.tables.provenances.add_row(provenance.make_record(parameters))
+
+    @classmethod
+    def _class_name(cls):
+        return f"{cls.__module__}.{cls.__qualname__}"
+
+    @classmethod
+    def from_graph(cls, gig, **parameters):
+        """
+        Make a simulator of this class with the parameters of the latest run of one recorded
+        in the GIG's provenance (see :ref:`sec_usage_provenance`), e.g. to continue a saved
+        simulation with ``run_from_graph()``. Parameters given here replace those recorded.
+        Any that the record can't hold exactly (e.g. a fitness function, recorded by name) must
+        be given. Tuples are recorded as lists, which the simulators accept in their place.
+
+        :param giglib.Graph gig: A GIG made by a simulator of this class
+        :param parameters: Any parameters of the constructor, to replace those recorded
+        :return: A simulator
+        :raises ValueError: If the GIG has no record of a run of a simulator of this class,
+            or the record is of another version, or a parameter that it can't hold isn't given
+        """
+        name = cls._class_name()
+        simulator = None
+        for row in reversed(gig.provenances):
+            try:
+                record = json.loads(row.record)
+            except ValueError:  # (records aren't checked, so may not be JSON)
+                continue
+            recorded = record.get("parameters") if isinstance(record, dict) else None
+            if isinstance(recorded, dict) and isinstance(recorded.get("simulator"), dict):
+                if recorded["simulator"].get("class") == name:
+                    simulator = recorded["simulator"]
+                    break
+        if simulator is None:
+            raise ValueError(f"The GIG has no provenance record of a run of {name}")
+        if simulator.get("record_version") != cls.record_version:
+            raise ValueError(
+                f"The GIG's record of {name} is of version {simulator.get('record_version')!r}, not "
+                f"{cls.record_version}, so its parameters can't be read"
+            )
+        missing = [p for p in simulator["not_restorable"] if p not in parameters]
+        if missing:
+            raise ValueError(f"These parameters can't be read from the record, so must be given: {missing}")
+        return cls(**{**simulator["parameters"], **parameters})
 
     def add_iedge_row(self, child, parent, **kwargs):
         self.tables.iedges.add_row(child, parent, **kwargs)
@@ -377,3 +427,23 @@ class DTWF_simulator:
         self.tables.sort()
         self._record_run("run_more", **arguments)
         return self.output_graph()
+
+
+def _restorable(value):
+    """
+    Whether ``value`` is recorded in JSON as a value that gives the same result when given
+    back (tuples become lists, numpy numbers Python numbers, and dict keys must be strings;
+    infinite and NaN numbers are recorded as strings, so can't be, nor can a numpy number
+    with no Python equivalent, e.g. a ``longdouble``), as by :func:`giglib.provenance.jsonable`
+    """
+    if isinstance(value, np.generic):
+        value = value.tolist()  # (as jsonable does: a longdouble stays one, so isn't restorable)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if value is None or isinstance(value, bool | int | str):
+        return True
+    if isinstance(value, list | tuple):
+        return all(_restorable(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _restorable(item) for key, item in value.items())
+    return False

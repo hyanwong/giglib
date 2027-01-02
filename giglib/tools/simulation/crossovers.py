@@ -84,6 +84,57 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         self.require_crossover = require_crossover
         self._rates = None  # (tables, their RecombinationRates, or None if no map nodes)
 
+    @staticmethod
+    def _sample_founders(gig):
+        """
+        The founders when continuing a GIG, unless others are given: its sample nodes at
+        time 0 (e.g. the last generation of an earlier simulation)
+        """
+        nodes = gig.tables.nodes
+        return np.flatnonzero((nodes.time == 0) & (nodes.flags & gigl.NODE_IS_SAMPLE > 0)).tolist()
+
+    def _start_from_graph(self, gig, founders, random_seed, chromosomes=(0,)):
+        """
+        Start continuing a GIG from the genomes ``founders``, which must be in pairs that
+        are the two genomes of an individual, at time 0, with no chromosomes other than
+        ``chromosomes`` (by default, only chromosome 0):
+        take the GIG's tables, make the population of founders, and seed the random number
+        generator. A subclass then sets up anything it keeps about the founders (e.g. its
+        cache), and calls ``_continue()``. Return the random seed, for the provenance record.
+        """
+        if len(founders) == 0:
+            raise ValueError("There must be at least one founder")
+        # The children are added below the founders, one generation at a time
+        if any(gig.tables.nodes.time[u] != 0 for u in founders):
+            raise ValueError("The founders must be at time 0")
+        if any(set(gig.tables.iedges.chromosomes_as_child(u)) - set(chromosomes) for u in founders):
+            if tuple(chromosomes) == (0,):
+                raise ValueError("This simulator only supports a single chromosome (0)")
+            raise ValueError(f"The founders must have no chromosomes other than {list(chromosomes)}")
+        genomes = {}  # each founder's nodes
+        for u in founders:
+            genomes.setdefault(int(gig.tables.nodes.individual[u]), []).append(u)
+        if gigl.NULL in genomes or any(len(nodes) != 2 for nodes in genomes.values()):
+            raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
+        # Simplification keeps the nodes where lineages end, but may bypass other nodes, so
+        # maps are only supported on roots (nodes with no parent), as the simulators make
+        tables = gig.tables
+        for u in np.flatnonzero(tables.nodes.flags & gigl.NODE_HAS_RECOMBINATION_RATE).tolist():
+            metadata = tables.nodes[u].metadata
+            has_map = isinstance(metadata, dict) and "recombination_rate" in metadata
+            if has_map and len(tables.iedges.ids_for_child(u)) > 0:
+                raise ValueError(
+                    f"Map node {u} has a recombination map but also a parent: maps are only supported on roots, "
+                    "as simplification can remove other nodes"
+                )
+        self.tables = gig.dump_tables()
+        self.tables.time_units = "generations"
+        self.default_homology_root = None  # the founders' ancestry is in the GIG
+        self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
+        self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
+        self._rates = None
+        return self._seed(random_seed)
+
     def initialise_population(self, time, size, seq_lens, node_flags=None):
         if set(seq_lens) != {0}:
             raise ValueError("This simulator only supports a single chromosome (0)")

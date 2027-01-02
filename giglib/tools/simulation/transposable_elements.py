@@ -142,7 +142,7 @@ def element_pieces(gig, nodes=None, *, family=None, chromosome=0):
     :rtype: dict(int, list(tuple(int, int, int, int)))
     :raises ValueError: If the GIG records elements, but not exactly one of the family
     """
-    element = _element(gig, family)
+    element = recorded_element(gig, family)
     if element is None:  # every copy is lost
         return _for_nodes({}, nodes)
 
@@ -195,7 +195,7 @@ def competent_copies(gig, nodes=None, *, family=None, chromosome=0):
         ``(start, reversed)`` tuples in order along it
     :rtype: dict(int, list(tuple(int, bool)))
     """
-    element = _element(gig, family)
+    element = recorded_element(gig, family)
     if element is None:  # every copy is lost
         return _for_nodes({}, nodes)
     element_length = element.right - element.left
@@ -225,7 +225,7 @@ def unmarked_copies(gig, nodes=None, *, family=None, chromosome=0):
     :rtype: dict(int, list(tuple(int, bool)))
     :raises ValueError: If the GIG records elements, but not exactly one of the family
     """
-    element = _element(gig, family)
+    element = recorded_element(gig, family)
     if element is None:  # every copy is lost
         return _for_nodes({}, nodes)
     element_length = element.right - element.left
@@ -252,7 +252,7 @@ def unmarked_copies(gig, nodes=None, *, family=None, chromosome=0):
     return _for_nodes(found, nodes)
 
 
-def _element(gig, family):
+def recorded_element(gig, family=None):
     """
     The element recorded by the node of origin of ``family`` (or of the only family the GIG
     records), as an :class:`~giglib.tools.annotations.Anchor`, or None if the GIG records

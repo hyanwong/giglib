@@ -123,7 +123,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             raise ValueError("centromere_mean_units must be at least 1")
         # The microsatellites in order, then the centromere (if any), so that the
         # centromere is the last locus
-        self._founder_loci = sorted(loci)
+        self._founder_loci = sorted(tuple(locus) for locus in loci)  # (a provenance record has lists)
         if centromere is not None:
             if centromere[1] < 1 or centromere[2] < 1:
                 raise ValueError("A centromere must have at least one unit, of at least one position")
@@ -356,45 +356,15 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         its provenance record (the founders, rather than their loci)
         """
         if loci is None:
-            nodes = gig.tables.nodes
-            founders = np.flatnonzero((nodes.time == 0) & (nodes.flags & gigl.NODE_IS_SAMPLE > 0))
-            loci = microsatellite_loci(gig, founders.tolist())
+            loci = microsatellite_loci(gig, self._sample_founders(gig))
         if not isinstance(loci, Loci):
             raise TypeError("loci must be a Loci, e.g. sim.loci.subset(founders) from an earlier simulation")
         founders = sorted(loci)
-        if len(founders) == 0:
-            raise ValueError("There must be at least one founder (in loci)")
         # The simulation never loses the last unit of a microsatellite, and expands one by
         # copying its last unit, so each must have one (e.g. not missing data in a founder)
         if any(np.any(loci.arrays(u)[1] < 1) for u in founders):
             raise ValueError("Each microsatellite of each founder must have at least one unit")
-        # The children are added below the founders, one generation at a time
-        if any(gig.tables.nodes.time[u] != 0 for u in founders):
-            raise ValueError("The founders must be at time 0")
-        if any(set(gig.tables.iedges.chromosomes_as_child(u)) - {0} for u in founders):
-            raise ValueError("This simulator only supports a single chromosome (0)")
-        self.tables = gig.dump_tables()
-        self.tables.time_units = "generations"
-        # Simplification keeps the nodes where lineages end, but may bypass other nodes, so
-        # maps are only supported on roots (nodes with no parent), as this simulator makes
-        flags = self.tables.nodes.flags
-        for u in np.flatnonzero(flags & gigl.NODE_HAS_RECOMBINATION_RATE).tolist():
-            metadata = self.tables.nodes[u].metadata
-            has_map = isinstance(metadata, dict) and "recombination_rate" in metadata
-            if has_map and len(self.tables.iedges.ids_for_child(u)) > 0:
-                raise ValueError(
-                    f"Map node {u} has a recombination map but also a parent: maps are only supported on roots, "
-                    "as simplification can remove other nodes"
-                )
-        random_seed = self._seed(random_seed)
-        self.default_homology_root = None  # the founders' ancestry is in the GIG
-        genomes = {}  # each founder's nodes
-        for u in founders:
-            genomes.setdefault(int(self.tables.nodes.individual[u]), []).append(u)
-        if gigl.NULL in genomes or any(len(nodes) != 2 for nodes in genomes.values()):
-            raise ValueError("The founders must be in pairs that are the two genomes of an individual (a diploid)")
-        self.pop = {individual: tuple(nodes) for individual, nodes in genomes.items()}
-        self.horizon, self._generations_done = 0, 0  # (the founders are at time 0)
+        random_seed = self._start_from_graph(gig, founders, random_seed)
         # (The loci given to the constructor are kept, for starting from a tree sequence or
         # from identical founders later: these founders' loci only replace them while running)
         self._units = loci.unit_lengths
@@ -402,7 +372,6 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._reference = loci._reference
         self._loci = {u: loci._genomes[u] for u in founders}
         self._loci_snapshot = None
-        self._rates = None
         if num_diploids is None:
             num_diploids = len(self.pop)
         self._continue(num_diploids, gens)
