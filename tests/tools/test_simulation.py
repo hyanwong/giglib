@@ -560,16 +560,53 @@ class TestCrossoverSim:
                 assert gig.max_pos_as_child(genome) == 100
                 assert len({iedge.parent for iedge in gig.iedges_for_child(genome)}) <= 2
 
-    def test_single_chromosome(self):
+    def test_several_chromosomes(self):
         sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        gig = sim.run(num_diploids=5, seq_lens=[100, 60, 80], gens=4, random_seed=1)
+        # Every genome keeps the founders' chromosomes and lengths, and each chromosome is
+        # inherited from the same chromosome of at most two parents
+        for nodes in sim.pop.values():
+            for genome in nodes:
+                assert gig.tables.iedges.chromosomes_as_child(genome) == (0, 1, 2)
+                for chromosome, length in enumerate([100, 60, 80]):
+                    assert gig.max_pos_as_child(genome, chromosome=chromosome) == length
+                    iedges = [e for e in gig.iedges_for_child(genome) if e.child_chromosome == chromosome]
+                    assert all(e.parent_chromosome == chromosome for e in iedges)
+                    assert len({e.parent for e in iedges}) <= 2
+
+    def test_chromosomes_in_any_order(self):
+        # The founders' iedges are added in order of chromosome, whatever the order given
+        sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        gig = sim.run(num_diploids=3, seq_lens={1: 100, 0: 50}, gens=2, random_seed=1)
+        for nodes in sim.pop.values():
+            for genome in nodes:
+                assert gig.max_pos_as_child(genome, chromosome=0) == 50
+                assert gig.max_pos_as_child(genome, chromosome=1) == 100
+
+    def test_parents_must_have_the_same_chromosomes(self):
+        sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        sim.run(num_diploids=2, seq_lens=[100], gens=0, random_seed=1)
+        u, v = sim.pop[0]
+        sim.tables.iedges.add_row(v, u, child_right=10, child_chromosome=1, parent_chromosome=0)
+        with pytest.raises(ValueError, match="must have the same chromosomes"):
+            sim.chromosomes((u, v))
+
+    def test_independent_assortment(self):
+        # The genome of the parent that gives the start of chromosome 0 is, independently,
+        # the same as or the other than the one that gives the start of chromosome 1
+        sim = crossovers.DTWF_crossover_sim(min_chain_length=10, max_gap=0)
+        gig = sim.run(num_diploids=50, seq_lens=[100, 100], gens=1, random_seed=1)
+        same = []
+        for nodes in sim.pop.values():
+            for genome in nodes:
+                starts = {e.child_chromosome: e.parent for e in gig.iedges_for_child(genome) if e.child_left == 0}
+                same.append(starts[0] == starts[1])
+        assert 30 < sum(same) < 70  # of 100 (half, if independent)
+
+    def test_TE_sims_single_chromosome(self):
+        sim = DTWF_TE_sim(10, [20], transposition_rate=0, mutation_rate=0, min_chain_length=10, max_gap=0)
         with pytest.raises(ValueError, match="single chromosome"):
             sim.run(num_diploids=5, seq_lens=[100, 50], gens=1, random_seed=1)
-
-    def test_single_chromosome_with_loci(self):
-        # Checked before the loci are compared with the length of chromosome 0
-        sim = DTWF_microsatellite_sim([(20, 2, 5)], mutation_rate=0.1, min_chain_length=10, max_gap=0)
-        with pytest.raises(ValueError, match="single chromosome"):
-            sim.run(num_diploids=5, seq_lens={1: 100}, gens=1, random_seed=1)
 
 
 class TestMicrosatelliteSim:
@@ -610,9 +647,9 @@ class TestMicrosatelliteSim:
         focal_is_maternal = []
         find_crossover = DTWF_microsatellite_sim.find_crossover
 
-        def recorded(sim, focal_parent, other_parent, rng):
+        def recorded(sim, focal_parent, other_parent, rng, chromosome):
             focal_is_maternal.append(focal_parent < other_parent)
-            return find_crossover(sim, focal_parent, other_parent, rng)
+            return find_crossover(sim, focal_parent, other_parent, rng, chromosome)
 
         monkeypatch.setattr(DTWF_microsatellite_sim, "find_crossover", recorded)
         self.simulate()
@@ -1162,7 +1199,7 @@ class TestMicrosatellitesBackward:
         with pytest.raises(ValueError, match="at least one founder"):
             sim.run_from_graph(gig, 1, loci=loci.subset([]))
 
-    def test_continued_from_a_graph_needs_one_chromosome(self):
+    def test_continued_from_a_graph_needs_the_same_chromosomes(self):
         sim = DTWF_microsatellite_sim([], mutation_rate=0, min_chain_length=100, max_gap=40)
         gig = sim.run_from_tree_sequence(self.tree_sequence(), dict(self.loci), 0)
         founders = [int(u) for u in gig.sample_nodes().ids]
@@ -1170,7 +1207,7 @@ class TestMicrosatellitesBackward:
         root = tables.nodes.add_row(1e6)
         tables.iedges.add_row(founders[0], root, child_right=10, child_chromosome=1, parent_chromosome=1)
         tables.sort()
-        with pytest.raises(ValueError, match="single chromosome"):
+        with pytest.raises(ValueError, match="all have the same chromosomes"):
             sim.run_from_graph(tables.graph(), 1, loci=sim.loci.subset(founders))
 
     def test_continued_forward_needs_pairs(self):
@@ -1294,6 +1331,65 @@ class TestMicrosatelliteLoci:
         gig = two_samples([(0, 20, 0, 20)], [(0, 20, 0, 20)]).graph()
         with pytest.raises(ValueError, match="records no features"):
             microsatellite_loci(gig, [1, 2])
+
+    # Three chromosomes, with no loci on chromosome 1
+    three_chromosomes = ((0, ((20, 2, 5), (120, 3, 4))), (2, ((10, 2, 6), (60, 2, 3))))
+
+    @pytest.mark.parametrize("simplify_interval", [None, 3])
+    def test_several_chromosomes(self, simplify_interval):
+        sim = DTWF_microsatellite_sim(
+            dict(self.three_chromosomes), simplify_interval=simplify_interval, **dict(self.params)
+        )
+        gig = sim.run(num_diploids=5, seq_lens=[200, 150, 100], gens=8, random_seed=1)
+        assert sim.loci.chromosomes.tolist() == [0, 0, 2, 2]
+        self.assert_rebuilt(sim, gig)
+        assert microsatellite_loci(gig, self.current(sim)).chromosomes.tolist() == [0, 0, 2, 2]
+
+    def test_several_chromosomes_with_a_centromere(self):
+        # The centromere is on chromosome 0, whose map gives it its own rate, and the map
+        # gives the other chromosomes the default rate
+        sim = DTWF_microsatellite_sim(
+            dict(self.three_chromosomes), centromere=(150, 5, 6), **dict(self.params + self.centromere_params)
+        )
+        gig = sim.run(num_diploids=5, seq_lens=[200, 150, 100], gens=8, random_seed=1)
+        assert sim.loci.chromosomes.tolist() == [0, 0, 0, 2, 2]
+        assert sim.loci.centromere == 2
+        self.assert_rebuilt(sim, gig)
+
+    def test_several_chromosomes_resumed(self):
+        sim = DTWF_microsatellite_sim(dict(self.three_chromosomes), **dict(self.params))
+        gig = sim.run(num_diploids=5, seq_lens=[200, 150, 100], gens=4, random_seed=1)
+        resumed = DTWF_microsatellite_sim([], **dict(self.params))
+        gig = resumed.run_from_graph(gig, 4, random_seed=2)
+        for u in self.current(resumed):
+            assert gig.tables.iedges.chromosomes_as_child(u) == (0, 1, 2)
+        self.assert_rebuilt(resumed, gig)
+
+    def test_locus_on_two_chromosomes(self):
+        # A locus whose units are inherited onto two chromosomes isn't a locus
+        tables = giglib.Tables()
+        root = tables.nodes.add_row(np.inf, metadata={"microsatellites": [{"left": 0, "right": 4, "unit_length": 2}]})
+        u = tables.nodes.add_row(0, flags=giglib.NODE_IS_SAMPLE)
+        tables.iedges.add_row(u, root, child_right=2)
+        tables.iedges.add_row(u, root, child_right=2, parent_left=2, parent_right=4, child_chromosome=1)
+        with pytest.raises(ValueError, match="on more than one chromosome"):
+            microsatellite_loci(tables.graph(), [u])
+
+    def test_a_chromosome_for_each_locus(self):
+        with pytest.raises(ValueError, match="a chromosome for each locus"):
+            Loci([2, 2], {0: ([20, 40], [5, 3])}, chromosomes=[0])
+
+    def test_resumed_with_a_locus_on_a_missing_chromosome(self):
+        sim = DTWF_microsatellite_sim([(20, 2, 5)], **dict(self.params))
+        gig = sim.run(num_diploids=3, seq_lens=[200], gens=2, random_seed=1)
+        loci = Loci([2, 2], {u: ([20, 10], [5, 3]) for u in self.current(sim)}, chromosomes=[0, 1])
+        with pytest.raises(ValueError, match="on a chromosome of the founders"):
+            DTWF_microsatellite_sim([], **dict(self.params)).run_from_graph(gig, 1, loci=loci)
+
+    def test_locus_on_a_missing_chromosome(self):
+        sim = DTWF_microsatellite_sim({1: [(20, 2, 5)]}, **dict(self.params))
+        with pytest.raises(ValueError, match="within the sequence"):
+            sim.run(num_diploids=5, seq_lens=[200], gens=1, random_seed=1)
 
 
 class TestSimplifyingAsItGoes:
@@ -2674,6 +2770,16 @@ class TestTEResuming:
         current = [u for nodes in resumed.pop.values() for u in nodes]
         assert resumed.copies == {u: copies for u, copies in unmarked_or_competent(cls, more, current).items()}
 
+    def test_no_other_chromosomes(self, cls):
+        gig = self.make_sim(cls).run(num_diploids=2, seq_lens=[400], gens=1, random_seed=1)
+        tables = gig.dump_tables()
+        founder = int(gig.sample_nodes(time=0).ids[0])
+        root = tables.nodes.add_row(1e6)
+        tables.iedges.add_row(founder, root, child_right=10, child_chromosome=2, parent_chromosome=2)
+        tables.sort()
+        with pytest.raises(ValueError, match=r"no chromosomes other than \[0, 1\]"):
+            cls.from_graph(gig).run_from_graph(tables.graph(), 1)
+
     def test_element_length_must_match(self, cls):
         gig = self.make_sim(cls).run(num_diploids=2, seq_lens=[400], gens=1, random_seed=1)
         with pytest.raises(ValueError, match="not element_length"):
@@ -2739,6 +2845,17 @@ class TestFromGraph:
         )
         gig = sim.run(num_diploids=3, seq_lens=[100], gens=3, random_seed=1)
         again = DTWF_microsatellite_sim.from_graph(gig).run(num_diploids=3, seq_lens=[100], gens=3, random_seed=1)
+        assert again.tables.equals(gig.tables, ignore_provenance=True)
+
+    def test_microsatellites_on_several_chromosomes(self):
+        # The loci are a dict with integer keys (chromosomes), recorded as strings
+        sim = DTWF_microsatellite_sim(
+            {0: [(20, 2, 5)], 2: [(30, 2, 6)]}, mutation_rate=0.2, min_chain_length=30, max_gap=20
+        )
+        gig = sim.run(num_diploids=3, seq_lens=[100, 50, 60], gens=3, random_seed=1)
+        again = DTWF_microsatellite_sim.from_graph(gig).run(
+            num_diploids=3, seq_lens=[100, 50, 60], gens=3, random_seed=1
+        )
         assert again.tables.equals(gig.tables, ignore_provenance=True)
 
     def test_longdouble_must_be_given(self):

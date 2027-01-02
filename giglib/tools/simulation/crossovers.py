@@ -22,14 +22,17 @@ from .one_break_inversions import DTWF_one_break_no_rec_inversions_slow_sim
 class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
     """
     A DTWF simulator with one crossover per chromosome per meiosis, placed only in *chains*
-    of homology between the two parental genomes that span at least ``min_chain_length``
+    of homology between the two parental copies of the chromosome that span at least ``min_chain_length``
     positions (of the parent the break is proposed in), whose blocks are separated by gaps
     of at most ``max_gap`` positions (see :ref:`sec_design_homology`). If the GIG has map
     nodes (see :class:`~giglib.tools.recombination.RecombinationRates`), crossovers are
     placed in proportion to the rates of their maps, with a rate of 1 elsewhere. If there is
     no place for a crossover (e.g. if one genome's insertions are closer together than
     ``min_chain_length``), the meiosis has none, and the child inherits one of the two
-    genomes whole, chosen at random, unless ``require_crossover`` is True.
+    genomes whole, chosen at random, unless ``require_crossover`` is True. A genome can have
+    several chromosomes (given as ``seq_lens`` to ``run()``): each is inherited
+    independently, with its own crossover, and from either of the parent's two genomes on
+    each side of it, chosen at random, so the chromosomes assort independently.
 
     On its own, it simulates crossovers with no mutations. It is mainly a base class: a
     subclass plans each child (see :meth:`plan_inheritance`), e.g. from the segments given
@@ -93,11 +96,12 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         nodes = gig.tables.nodes
         return np.flatnonzero((nodes.time == 0) & (nodes.flags & gigl.NODE_IS_SAMPLE > 0)).tolist()
 
-    def _start_from_graph(self, gig, founders, random_seed, chromosomes=(0,)):
+    def _start_from_graph(self, gig, founders, random_seed, chromosomes=None):
         """
         Start continuing a GIG from the genomes ``founders``, which must be in pairs that
         are the two genomes of an individual, at time 0, with no chromosomes other than
-        ``chromosomes`` (by default, only chromosome 0):
+        ``chromosomes`` (by default, any, but the same for every founder, as each meiosis
+        plans every chromosome of the parents):
         take the GIG's tables, make the population of founders, and seed the random number
         generator. A subclass then sets up anything it keeps about the founders (e.g. its
         cache), and calls ``_continue()``. Return the random seed, for the provenance record.
@@ -107,9 +111,10 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         # The children are added below the founders, one generation at a time
         if any(gig.tables.nodes.time[u] != 0 for u in founders):
             raise ValueError("The founders must be at time 0")
-        if any(set(gig.tables.iedges.chromosomes_as_child(u)) - set(chromosomes) for u in founders):
-            if tuple(chromosomes) == (0,):
-                raise ValueError("This simulator only supports a single chromosome (0)")
+        if chromosomes is None:
+            if len({gig.tables.iedges.chromosomes_as_child(u) for u in founders}) > 1:
+                raise ValueError("The founders must all have the same chromosomes")
+        elif any(set(gig.tables.iedges.chromosomes_as_child(u)) - set(chromosomes) for u in founders):
             raise ValueError(f"The founders must have no chromosomes other than {list(chromosomes)}")
         genomes = {}  # each founder's nodes
         for u in founders:
@@ -136,8 +141,6 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         return self._seed(random_seed)
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
-        if set(seq_lens) != {0}:
-            raise ValueError("This simulator only supports a single chromosome (0)")
         pop = super().initialise_population(time, size, seq_lens, node_flags)
         self._rates = None
         return pop
@@ -162,10 +165,10 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         if rates is not None:
             rates._update()
 
-    def find_crossover(self, focal_parent, other_parent, rng):
+    def find_crossover(self, focal_parent, other_parent, rng, chromosome=0):
         """
-        Choose where to break ``focal_parent`` and ``other_parent`` (two genomes) for a
-        crossover, and return the two breaks (each between two positions), or None if there
+        Choose where to break ``chromosome`` of ``focal_parent`` and of ``other_parent`` (two
+        genomes) for a crossover, and return the two breaks (each between two positions), or None if there
         is no place for one, using the rules
         of :func:`~giglib.tools.recombination.allowed_crossovers`: in a long enough chain of
         homology, and in the same orientation in both.
@@ -185,11 +188,12 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 other_parent,
                 rng,
                 # (an empty genome, e.g. one whose copies were all excised, has no iedges)
-                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=0) or 0,
-                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=0) or 0,
+                u_length=self.tables.iedges.max_pos_as_child(focal_parent, chromosome=chromosome) or 0,
+                v_length=self.tables.iedges.max_pos_as_child(other_parent, chromosome=chromosome) or 0,
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
                 rates=self._recombination_rates(),
+                chromosome=chromosome,
             )
         else:
             allowed = recombination.allowed_crossovers(
@@ -199,17 +203,20 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
                 min_chain_length=self.min_chain_length,
                 max_gap=self.max_gap,
                 rates=self._recombination_rates(),
+                chromosome=chromosome,
             )
-            breaks = recombination.random_crossover(allowed, rng, rates=self._recombination_rates(), u=focal_parent)
+            breaks = recombination.random_crossover(
+                allowed, rng, rates=self._recombination_rates(), u=focal_parent, chromosome=chromosome
+            )
         return breaks
 
-    def crossover_segments(self, parent_nodes, rng):
+    def crossover_segments(self, parent_nodes, rng, chromosome=0):
         """
-        Make a child genome from a crossover between the two parental genomes in
-        ``parent_nodes``, and return ``(left_parent, left_break, right_parent, right_break,
+        Make ``chromosome`` of a child genome from a crossover between that chromosome of
+        the two parental genomes in ``parent_nodes``, and return ``(left_parent, left_break, right_parent, right_break,
         segments)``: the parent that gives the left of the child (up to ``left_break``) and
         the one that gives the right (from ``right_break``), chosen at random, and the child's
-        genome as a list of segments in order (see :mod:`~giglib.tools.simulation.crossovers`).
+        chromosome as a list of segments in order (see :mod:`~giglib.tools.simulation.crossovers`).
         If there is no place for a crossover, the left parent gives the whole child, so its
         break is at its end, as is the right parent's (unless ``require_crossover`` is True,
         when an error is raised)
@@ -217,15 +224,15 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         # The first parental genome is the focal one for the crossover (see find_crossover):
         # new_population gives the parent's genomes in a random order (random_genome_order)
         focal_parent, other_parent = parent_nodes
-        found = self.find_crossover(focal_parent, other_parent, rng)
+        found = self.find_crossover(focal_parent, other_parent, rng, chromosome)
         if found is None and self.require_crossover:
             raise ValueError(f"No place for a crossover between {focal_parent} and {other_parent}")
         # Choose at random which parent gives the left of the child's genome
         left_parent, right_parent = (focal_parent, other_parent) if rng.random() < 0.5 else (other_parent, focal_parent)
         # (an empty genome, e.g. one whose copies were all excised, has no iedges)
-        right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=0) or 0
-        if found is None:  # no crossover: the left parent gives the whole genome
-            left_break = self.tables.iedges.max_pos_as_child(left_parent, chromosome=0) or 0
+        right_length = self.tables.iedges.max_pos_as_child(right_parent, chromosome=chromosome) or 0
+        if found is None:  # no crossover: the left parent gives the whole chromosome
+            left_break = self.tables.iedges.max_pos_as_child(left_parent, chromosome=chromosome) or 0
             right_break = right_length
         else:
             breaks = dict(zip((focal_parent, other_parent), found))
@@ -233,20 +240,35 @@ class DTWF_crossover_sim(DTWF_one_break_no_rec_inversions_slow_sim):
         segments = [
             segment
             for segment in (
-                [left_parent, 0, left_break, False, 0],
-                [right_parent, right_break, right_length - right_break, False, 0],
+                [left_parent, 0, left_break, False, chromosome],
+                [right_parent, right_break, right_length - right_break, False, chromosome],
             )
             if segment[2] > 0
         ]
         return left_parent, left_break, right_parent, right_break, segments
 
+    def chromosomes(self, parent_nodes):
+        """
+        The chromosomes of the two parental genomes in ``parent_nodes``, in order, which
+        must be the same for both
+        """
+        u, v = parent_nodes
+        chromosomes = self.tables.iedges.chromosomes_as_child(u)
+        if chromosomes != self.tables.iedges.chromosomes_as_child(v):
+            raise ValueError(f"Genomes {u} and {v} must have the same chromosomes")
+        return chromosomes
+
     def plan_inheritance(self, parent_nodes, _, rng):
         """
-        Plan a child genome from a crossover between the two parent genomes, as a list of
-        iedges (see :meth:`~giglib.tools.simulation.dtwf.DTWF_simulator.plan_inheritance`)
+        Plan a child genome from a crossover on each chromosome between the two parent
+        genomes, as a list of iedges (see
+        :meth:`~giglib.tools.simulation.dtwf.DTWF_simulator.plan_inheritance`)
         """
-        *_, segments = self.crossover_segments(parent_nodes, rng)
-        return segment_iedges(segments)
+        iedges = []
+        for chromosome in self.chromosomes(parent_nodes):
+            *_, segments = self.crossover_segments(parent_nodes, rng, chromosome)
+            iedges += segment_iedges(segments, chromosome)
+        return iedges
 
 
 def segment_iedges(segments, chromosome=0):

@@ -30,10 +30,12 @@ from giglib.constants import Const, ValidityFlags
 from giglib.tools import homology
 
 
-def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=(), v_excluded=(), rates=None):
+def allowed_crossovers(
+    tables, u, v, *, min_chain_length, max_gap, u_excluded=(), v_excluded=(), rates=None, chromosome=0
+):
     """
-    Where a crossover between a genome ``u`` and a genome ``v`` (on chromosome 0) is
-    allowed, as stretches of ``u``, each with the offset to the corresponding positions of
+    Where a crossover between a chromosome of a genome ``u`` and the same chromosome of a
+    genome ``v`` is allowed, as stretches of ``u``, each with the offset to the corresponding positions of
     ``v``. A crossover can break ``u`` between any two adjacent positions of a stretch, and
     ``v`` between the corresponding two positions (adding the offset), so a break is always
     strictly inside both genomes. The rules are:
@@ -65,6 +67,7 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     :param list v_excluded: Intervals of ``v`` in which crossovers are not allowed
     :param RecombinationRates rates: The rates of the breaks of ``u``, to leave out those
         with rate zero (default: None, for no breaks left out by rate)
+    :param int chromosome: The chromosome of ``u`` and ``v`` (default 0)
     :return: A list of ``(left, right, offset)`` tuples, in the order of the blocks (by
         their position in ``u``)
     :rtype: list(tuple)
@@ -74,8 +77,10 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     u_excluded = intervals.normalise(u_excluded)
     v_excluded = intervals.normalise(v_excluded)
     allowed = []
-    for u_left, u_right in _nonzero_rate_stretches(tables, u, rates):
-        blocks = homology.homology_blocks(tables, u, v, u_left=u_left, u_right=u_right)
+    for u_left, u_right in _nonzero_rate_stretches(tables, u, rates, chromosome):
+        blocks = homology.homology_blocks(
+            tables, u, v, u_chromosome=chromosome, v_chromosome=chromosome, u_left=u_left, u_right=u_right
+        )
         for block, length in zip(blocks, homology.longest_paths(blocks, max_gap=max_gap)):
             if length < min_chain_length or block.is_reversed:
                 continue
@@ -91,16 +96,16 @@ def allowed_crossovers(tables, u, v, *, min_chain_length, max_gap, u_excluded=()
     return allowed
 
 
-def _nonzero_rate_stretches(tables, u, rates):
+def _nonzero_rate_stretches(tables, u, rates, chromosome):
     """
-    The stretches of positions of ``u`` (on chromosome 0), as ``(left, right)`` tuples in
+    The stretches of positions of ``u`` (on ``chromosome``), as ``(left, right)`` tuples in
     order, between which every break has a non-zero rate: all of ``u`` without ``rates``
     """
     if rates is None:
         return [(0, None)]
-    u_length = tables.iedges.max_pos_as_child(u, chromosome=0)
+    u_length = tables.iedges.max_pos_as_child(u, chromosome=chromosome)
     stretches = []
-    for left, right, rate in rates._break_rates(u, 1, u_length, {}):
+    for left, right, rate in rates._break_rates(u, 1, u_length, {}, chromosome):
         if rate == 0:
             continue
         # Breaks left to right - 1 are between positions left - 1 to right - 1
@@ -111,7 +116,7 @@ def _nonzero_rate_stretches(tables, u, rates):
     return stretches
 
 
-def random_crossover(allowed, rng, *, rates=None, u=None):
+def random_crossover(allowed, rng, *, rates=None, u=None, chromosome=0):
     """
     Choose a crossover from the allowed breaks, as returned by :func:`allowed_crossovers`
     (a stretch of n positions has n - 1 breaks between them): a break of ``u`` uniformly,
@@ -125,6 +130,7 @@ def random_crossover(allowed, rng, *, rates=None, u=None):
     :param RecombinationRates rates: The rates of the breaks (default: None, for a uniform
         rate)
     :param int u: The genome (node ID) whose breaks the stretches are, needed with ``rates``
+    :param int chromosome: The chromosome of ``u`` (default 0)
     :return: The breaks in ``u`` and in ``v`` (each the position after the break), or None
         if no break is allowed (or, with ``rates``, if every allowed break has rate zero)
     :rtype: tuple(int, int)
@@ -142,7 +148,7 @@ def random_crossover(allowed, rng, *, rates=None, u=None):
             runs.append((left, right))
             weights.append(right - left)
             continue
-        for run_left, run_right, rate in rates._break_rates(u, left, right, lineages):
+        for run_left, run_right, rate in rates._break_rates(u, left, right, lineages, chromosome):
             runs.append((run_left, run_right))
             # (relative to the highest rate, so that a weight can't overflow)
             weights.append((run_right - run_left) * (rate / rates.max_rate))
@@ -189,10 +195,11 @@ def sample_crossover(
     rates=None,
     max_tries=100,
     chains_cut_by_zero_rate=False,
+    chromosome=0,
 ):
     """
-    Choose a crossover between a genome ``u`` and a genome ``v`` (on chromosome 0) by
-    proposing breaks of ``u`` uniformly, and accepting the first that is allowed, checking
+    Choose a crossover between a chromosome of a genome ``u`` and the same chromosome of a
+    genome ``v`` by proposing breaks of ``u`` uniformly, and accepting the first that is allowed, checking
     only the homology near each break, found with
     :meth:`~giglib.Tables.find_homology_block` from a guess in proportion to the genomes'
     lengths (see :ref:`sec_design_finding_homology`). The rules are those of
@@ -265,6 +272,7 @@ def sample_crossover(
         the allowed crossovers are found with ``rates`` (cutting chains, which avoids finding
         homology where no break is allowed), and only if none is allowed, found again
         without them
+    :param int chromosome: The chromosome of ``u`` and ``v`` (default 0)
     :return: The breaks in ``u`` and in ``v`` (each the position after the break), or None
         if no break is allowed
     :rtype: tuple(int, int)
@@ -293,32 +301,36 @@ def sample_crossover(
                 threshold,
                 chains_cut_by_zero_rate,
                 lineages,
+                chromosome,
             )
             if v_break is not None:
                 return u_break, v_break
     params = {"min_chain_length": min_chain_length, "max_gap": max_gap, "u_excluded": u_excluded}
-    params["v_excluded"] = v_excluded
+    params.update(v_excluded=v_excluded, chromosome=chromosome)
     allowed = allowed_crossovers(tables, u, v, rates=rates, **params)
-    crossover = random_crossover(allowed, rng, rates=rates, u=u)
+    crossover = random_crossover(allowed, rng, rates=rates, u=u, chromosome=chromosome)
     if crossover is None and rates is not None and not chains_cut_by_zero_rate:
         # Chains cut by regions of rate zero may all be too short where chains through
         # them (as measured above) aren't: then find the homology in those regions too
-        crossover = random_crossover(allowed_crossovers(tables, u, v, **params), rng, rates=rates, u=u)
+        crossover = random_crossover(
+            allowed_crossovers(tables, u, v, **params), rng, rates=rates, u=u, chromosome=chromosome
+        )
     return crossover
 
 
-def _block_at(tables, u, v, x, guess, v_length, lineages, return_empty_stretch=False):
+def _block_at(tables, u, v, x, guess, v_length, lineages, chromosome, return_empty_stretch=False):
     """
     The block of homology containing position ``x`` of ``u``, searched for from ``guess``
-    (kept within ``v``), or None. With ``return_empty_stretch``, a tuple of that and, if there is no
-    block, the stretch of ``u`` around ``x`` in which none would be found either, searching
-    from a guess moved by the same amount (see :meth:`~giglib.Tables.find_homology_block`),
-    as long as the guess stays within ``v``
+    (kept within ``v``), both on ``chromosome``, or None. With ``return_empty_stretch``, a
+    tuple of that and, if there is no block, the stretch of ``u`` around ``x`` in which none
+    would be found either, searching from a guess moved by the same amount (see
+    :meth:`~giglib.Tables.find_homology_block`), as long as the guess stays within ``v``
     """
     kept = min(max(guess, 0), v_length - 1)
+    on = {"u_chromosome": chromosome, "v_chromosome": chromosome}
     if not return_empty_stretch:
-        return tables.find_homology_block(u, v, x, guess=kept, cache=lineages)
-    block, empty = tables.find_homology_block(u, v, x, guess=kept, cache=lineages, return_empty_stretch=True)
+        return tables.find_homology_block(u, v, x, guess=kept, cache=lineages, **on)
+    block, empty = tables.find_homology_block(u, v, x, guess=kept, cache=lineages, return_empty_stretch=True, **on)
     if block is None:
         if kept != guess:
             empty = Segment(x, x + 1, empty.chromosome)  # (the guess doesn't move with x)
@@ -342,6 +354,7 @@ def _allowed_break(
     threshold,
     chains_cut_by_zero_rate,
     lineages,
+    chromosome,
 ):
     """
     If a crossover is allowed at ``u_break`` (between positions ``u_break - 1`` and
@@ -352,15 +365,15 @@ def _allowed_break(
     if intervals.contains(u_excluded, u_break - 1) or intervals.contains(u_excluded, u_break):
         return None
     # Checked before the homology, which then reuses the trace of u (in lineages)
-    if rates is not None and rates._rate(u, u_break, 0, lineages) <= threshold:
+    if rates is not None and rates._rate(u, u_break, chromosome, lineages) <= threshold:
         return None
-    block = _block_at(tables, u, v, u_break, u_break * v_length // u_length, v_length, lineages)
+    block = _block_at(tables, u, v, u_break, u_break * v_length // u_length, v_length, lineages, chromosome)
     if block is None or block.is_reversed:
         return None
     if block.u.left == u_break:
         # The break is at the start of the block: allowed if the previous block continues
         # with the same map (e.g. through a different ancestor)
-        before = _block_at(tables, u, v, u_break - 1, block.map.position(u_break) - 1, v_length, lineages)
+        before = _block_at(tables, u, v, u_break - 1, block.map.position(u_break) - 1, v_length, lineages, chromosome)
         if before is None or before.map != block.map:
             return None
     v_break = block.map.position(u_break)
@@ -372,14 +385,16 @@ def _allowed_break(
     # does with rates) only between the breaks nearest u_break with a rate of zero
     u_bounds = (0, u_length)
     if chains_cut_by_zero_rate and rates is not None:
-        u_bounds = _nonzero_rate_bounds(rates, u, u_break, u_length, min_chain_length + max_gap + 1, lineages)
-    length = _chain_length(tables, u, v, block, u_bounds, v_length, min_chain_length, max_gap, lineages)
+        u_bounds = _nonzero_rate_bounds(
+            rates, u, u_break, u_length, min_chain_length + max_gap + 1, lineages, chromosome
+        )
+    length = _chain_length(tables, u, v, block, u_bounds, v_length, min_chain_length, max_gap, lineages, chromosome)
     if length < min_chain_length:
         return None
     return v_break
 
 
-def _nonzero_rate_bounds(rates, u, u_break, u_length, reach, lineages):
+def _nonzero_rate_bounds(rates, u, u_break, u_length, reach, lineages, chromosome):
     """
     The stretch of positions ``(left, right)`` of ``u`` around ``u_break`` (which has a
     non-zero rate) in which every break has a non-zero rate, looking ``reach`` breaks either
@@ -387,7 +402,7 @@ def _nonzero_rate_bounds(rates, u, u_break, u_length, reach, lineages):
     and a gap of up to ``max_gap`` that it could jump)
     """
     left, right = 0, u_length
-    window = rates._break_rates(u, max(1, u_break - reach), min(u_length, u_break + reach + 1), lineages)
+    window = rates._break_rates(u, max(1, u_break - reach), min(u_length, u_break + reach + 1), lineages, chromosome)
     for run_left, run_right, rate in window:
         if rate != 0:
             continue
@@ -400,7 +415,7 @@ def _nonzero_rate_bounds(rates, u, u_break, u_length, reach, lineages):
     return left, right
 
 
-def _chain_length(tables, u, v, block, u_bounds, v_length, enough, max_gap, lineages):
+def _chain_length(tables, u, v, block, u_bounds, v_length, enough, max_gap, lineages, chromosome):
     """
     The number of positions of ``u`` spanned by the longest chain of colinear blocks
     through ``block`` (which isn't reversed), within the positions ``u_bounds`` (a
@@ -409,12 +424,12 @@ def _chain_length(tables, u, v, block, u_bounds, v_length, enough, max_gap, line
     right, so each side is searched for the furthest it reaches, separately
     """
     start = max(block.u.left, u_bounds[0])
-    right = _reach(tables, u, v, block, 1, start + enough, u_bounds, v_length, max_gap, lineages)
-    left = _reach(tables, u, v, block, -1, right - enough, u_bounds, v_length, max_gap, lineages)
+    right = _reach(tables, u, v, block, 1, start + enough, u_bounds, v_length, max_gap, lineages, chromosome)
+    left = _reach(tables, u, v, block, -1, right - enough, u_bounds, v_length, max_gap, lineages, chromosome)
     return right - left
 
 
-def _reach(tables, u, v, block, direction, target, u_bounds, v_length, max_gap, lineages):
+def _reach(tables, u, v, block, direction, target, u_bounds, v_length, max_gap, lineages, chromosome):
     """
     The furthest position of ``u`` reached by a chain of colinear blocks from ``block``,
     to the right (``direction`` 1, the end of its last block) or to the left (-1, the
@@ -432,7 +447,7 @@ def _reach(tables, u, v, block, direction, target, u_bounds, v_length, max_gap, 
 
     best = end(block)
     seen = {_key(block)}
-    stack = [_next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, lineages)]
+    stack = [_next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, lineages, chromosome)]
     while stack and further(target, best):
         following = next(stack[-1], None)
         if following is None:
@@ -443,7 +458,9 @@ def _reach(tables, u, v, block, direction, target, u_bounds, v_length, max_gap, 
         seen.add(_key(following))
         if further(end(following), best):
             best = end(following)
-        stack.append(_next_blocks(tables, u, v, following, direction, u_bounds, v_length, max_gap, lineages))
+        stack.append(
+            _next_blocks(tables, u, v, following, direction, u_bounds, v_length, max_gap, lineages, chromosome)
+        )
     return best
 
 
@@ -451,7 +468,7 @@ def _key(block):
     return block.u.left, block.u.right, block.v.left, block.v.right
 
 
-def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, lineages):
+def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, lineages, chromosome):
     """
     The blocks that can come next after ``block`` in a chain, to the right in ``u``
     (``direction`` 1) or to the left (-1): those within ``max_gap`` positions of its end
@@ -470,13 +487,13 @@ def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, li
     far = min(max_gap, u_bounds[1] - 1 - block.u.right if direction == 1 else block.u.left - 1 - u_bounds[0])
     if far < 0:
         return
-    following = _block_across(tables, u, v, block, direction, far, v_length, lineages)
+    following = _block_across(tables, u, v, block, direction, far, v_length, lineages, chromosome)
     if following is not None and _is_next(block, following, direction, max_gap):
         yield following
     gap = 0
     while gap <= far:
         following, empty = _block_across(
-            tables, u, v, block, direction, gap, v_length, lineages, return_empty_stretch=True
+            tables, u, v, block, direction, gap, v_length, lineages, chromosome, return_empty_stretch=True
         )
         if following is None:
             # Move past the positions of u where no block would be found either (e.g. the
@@ -489,7 +506,7 @@ def _next_blocks(tables, u, v, block, direction, u_bounds, v_length, max_gap, li
         gap = following.u.right - block.u.right if direction == 1 else block.u.left - following.u.left
 
 
-def _block_across(tables, u, v, block, direction, gap, v_length, lineages, return_empty_stretch=False):
+def _block_across(tables, u, v, block, direction, gap, v_length, lineages, chromosome, return_empty_stretch=False):
     """
     The block containing the position ``gap`` positions beyond the end of ``block`` in
     ``u`` (in ``direction``), searched for from the same offset into ``v``, or None. With
@@ -500,7 +517,7 @@ def _block_across(tables, u, v, block, direction, gap, v_length, lineages, retur
         x, guess = block.u.right + gap, block.v.right + gap
     else:
         x, guess = block.u.left - 1 - gap, block.v.left - 1 - gap
-    return _block_at(tables, u, v, x, guess, v_length, lineages, return_empty_stretch=return_empty_stretch)
+    return _block_at(tables, u, v, x, guess, v_length, lineages, chromosome, return_empty_stretch=return_empty_stretch)
 
 
 def _is_next(block, following, direction, max_gap):
@@ -696,24 +713,24 @@ class RecombinationRates:
             raise ValueError(f"Map node {node} has no recombination rate for chromosome {chromosome}")
         return maps[chromosome]
 
-    def _break_rates(self, u, left, right, lineages):
+    def _break_rates(self, u, left, right, lineages, chromosome=0):
         """
-        The rates of the breaks ``left`` to ``right - 1`` of ``u`` (on chromosome 0), as
+        The rates of the breaks ``left`` to ``right - 1`` of ``u`` (on ``chromosome``), as
         ``(left, right, rate)`` tuples for runs of consecutive breaks, in order
         """
         self._update()
         # The rate of a break b is that of the base b - 1
-        return [(a + 1, b + 1, rate) for a, b, rate in self._base_rates(u, left - 1, right - 1, lineages)]
+        return [(a + 1, b + 1, rate) for a, b, rate in self._base_rates(u, left - 1, right - 1, lineages, chromosome)]
 
-    def _base_rates(self, u, left, right, lineages):
+    def _base_rates(self, u, left, right, lineages, chromosome=0):
         """
-        The rates of the bases ``left`` to ``right - 1`` of ``u`` (on chromosome 0), as
+        The rates of the bases ``left`` to ``right - 1`` of ``u`` (on ``chromosome``), as
         ``(left, right, rate)`` tuples for runs of consecutive bases, in order
         """
         runs = []
         x = left
         while x < right:
-            step = self._map_step(self.tables._lineage(u, x, 0, lineages), u)
+            step = self._map_step(self.tables._lineage(u, x, chromosome, lineages), u)
             # The bases of u from x that reach the map node through the same iedges
             end = min(step.span.right, right)
             positions, rates = self._chromosome_map(step.node, step.chromosome)

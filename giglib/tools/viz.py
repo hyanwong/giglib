@@ -61,9 +61,9 @@ def unit_shade(unit_length):
     return str(round(max(0.35, 0.75 - 0.08 * (unit_length - 1)), 2))
 
 
-def loci_features(loci, u):
+def loci_features(loci, u, *, chromosome=0):
     """
-    The features of genome ``u`` of a
+    The features of a chromosome of genome ``u`` of a
     :class:`~giglib.tools.simulation.microsatellites_forward.Loci`: its microsatellites,
     and its centromere if there is one, in the form taken by :func:`plot_genome`. The
     microsatellites are a group, of a kind for each length of repeat unit (e.g. ``"2 bp
@@ -71,22 +71,27 @@ def loci_features(loci, u):
 
     :param loci: The loci of a set of genomes (e.g. ``sim.loci`` of a simulation)
     :param int u: The genome (node ID)
+    :param int chromosome: The chromosome (default 0)
     :return: A dict mapping ``"microsatellite"`` to a dict mapping each length of repeat
         unit (as ``"N bp repeat"``) to the starts and ends of those microsatellites, and
         their shade, and ``"centromere"`` (if there is one) to its start and end
     :rtype: dict
     """
+    on = loci.chromosomes == chromosome
     starts, num_units = loci.arrays(u)
-    ends = starts + loci.unit_lengths * num_units
-    is_centromere = np.zeros(len(starts), dtype=bool)
+    unit_lengths = loci.unit_lengths[on]
+    starts = starts[on]
+    ends = starts + unit_lengths * num_units[on]
+    is_centromere = np.zeros(len(loci.unit_lengths), dtype=bool)
     if loci.centromere is not None:
         is_centromere[loci.centromere] = True
+    is_centromere = is_centromere[on]
     microsatellites = {}
-    for unit in sorted(set(loci.unit_lengths[~is_centromere].tolist())):
-        keep = ~is_centromere & (loci.unit_lengths == unit)
+    for unit in sorted(set(unit_lengths[~is_centromere].tolist())):
+        keep = ~is_centromere & (unit_lengths == unit)
         microsatellites[f"{unit} bp repeat"] = (starts[keep], ends[keep], unit_shade(unit))
     result = {"microsatellite": microsatellites}
-    if loci.centromere is not None:
+    if np.any(is_centromere):
         result["centromere"] = (starts[is_centromere], ends[is_centromere])
     return result
 

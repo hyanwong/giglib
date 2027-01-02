@@ -28,8 +28,8 @@ class TestAnchored:
     def test_features(self):
         gig, anchor, _ = gig_with_anchor((10, 15), (2, 4))
         assert annotations.anchored(gig, "things") == [
-            annotations.Anchor(anchor, 2, 4, {"left": 2, "right": 4, "name": 1}),
-            annotations.Anchor(anchor, 10, 15, {"left": 10, "right": 15, "name": 0}),
+            annotations.Anchor(anchor, 2, 4, 0, {"left": 2, "right": 4, "name": 1}),
+            annotations.Anchor(anchor, 10, 15, 0, {"left": 10, "right": 15, "name": 0}),
         ]
 
     def test_empty_list(self):

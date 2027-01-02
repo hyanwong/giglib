@@ -181,6 +181,29 @@ msprime, can be continued with
 than starting from identical founders (see
 {ref}`continuing forward in time <sec_tools_simulation_microsatellites_backward>`).
 
+## Several chromosomes
+
+A genome can have several chromosomes, given as `seq_lens`, with the microsatellites of each
+given as a dict mapping the chromosome to its loci (a centromere, if any, is on chromosome 0).
+Each chromosome is inherited independently, with a crossover of its own, so the chromosomes
+assort independently. Every genome has the same loci, in order chromosome by chromosome, and
+{attr}`Loci.chromosomes <giglib.tools.simulation.microsatellites_forward.Loci.chromosomes>`
+gives the chromosome of each:
+
+```{code-cell}
+# Three chromosomes, with no microsatellites on chromosome 1
+loci = {0: [(20, 2, 5), (70, 3, 4)], 2: [(30, 2, 6)]}
+simulator = DTWF_microsatellite_sim(loci, mutation_rate=0.2, min_chain_length=50, max_gap=20)
+gig = simulator.run(num_diploids=5, seq_lens=[200, 100, 150], gens=8, random_seed=1)
+u = gig.sample_nodes().ids[0]
+print("Chromosomes of a genome:", gig.tables.iedges.chromosomes_as_child(u))
+print("The chromosome of each locus:", simulator.loci.chromosomes.tolist())
+print("Its loci:", simulator.loci[u])
+```
+
+Simulating several chromosomes of the transposable element simulators, whose copies move
+between chromosomes, is still to do ({issue}`469`).
+
 ```{eval-rst}
 .. automodule:: giglib.tools.simulation.microsatellites_forward
   :members:

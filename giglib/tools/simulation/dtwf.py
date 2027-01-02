@@ -432,7 +432,9 @@ class DTWF_simulator:
 def _restorable(value):
     """
     Whether ``value`` is recorded in JSON as a value that gives the same result when given
-    back (tuples become lists, numpy numbers Python numbers, and dict keys must be strings;
+    back (tuples become lists, numpy numbers Python numbers, and dict keys must be strings, or
+    integers, which are recorded as strings, so a constructor that takes a dict with integer
+    keys must accept them as strings too, as ``DTWF_microsatellite_sim`` does for ``loci``;
     infinite and NaN numbers are recorded as strings, so can't be, nor can a numpy number
     with no Python equivalent, e.g. a ``longdouble``), as by :func:`giglib.provenance.jsonable`
     """
@@ -445,5 +447,6 @@ def _restorable(value):
     if isinstance(value, list | tuple):
         return all(_restorable(item) for item in value)
     if isinstance(value, dict):
-        return all(isinstance(key, str) and _restorable(item) for key, item in value.items())
+        keys_ok = all(isinstance(key, str | int | np.integer) and not isinstance(key, bool) for key in value)
+        return keys_ok and all(_restorable(item) for item in value.values())
     return False

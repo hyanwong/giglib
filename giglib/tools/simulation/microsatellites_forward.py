@@ -51,15 +51,16 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
     :ref:`sec_design_annotations`).
 
     :param list loci: The microsatellites, as a list of ``(position, unit_length,
-        num_units)`` tuples in the coordinates of the founding genomes (on chromosome 0),
-        which must not overlap
+        num_units)`` tuples in the coordinates of the founding genomes, on chromosome 0, or
+        for several chromosomes, a dict mapping each chromosome to such a list. They must not
+        overlap
     :param float mutation_rate: The probability that a locus gains or loses a repeat unit
         in each meiosis (with equal probability, but never losing its last unit)
     :param int min_chain_length: The shortest chain of homology in which a crossover can
         be placed
     :param int max_gap: The largest gap between consecutive blocks of a chain
     :param tuple centromere: The centromere, as a ``(position, unit_length, num_units)``
-        tuple in the coordinates of the founding genomes, which must not overlap the
+        tuple in the coordinates of the founding genomes, on chromosome 0, which must not overlap the
         microsatellites (default: None, for no centromere)
     :param float centromere_rate: The probability that the centromere changes in each
         meiosis (default: 0)
@@ -121,19 +122,23 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         )
         if centromere_mean_units < 1:
             raise ValueError("centromere_mean_units must be at least 1")
-        # The microsatellites in order, then the centromere (if any), so that the
-        # centromere is the last locus
-        self._founder_loci = sorted(tuple(locus) for locus in loci)  # (a provenance record has lists)
+        if not isinstance(loci, collections.abc.Mapping):
+            loci = {0: loci}
+        # Each locus as (chromosome, position, unit_length, num_units): the microsatellites
+        # in order, then the centromere (if any, on chromosome 0), so that the centromere is
+        # the last locus. (A provenance record has the chromosomes as strings and the loci as
+        # lists, hence int(), and a tuple for each locus)
+        self._founder_loci = sorted((int(c), *locus) for c, on_c in loci.items() for locus in on_c)
         if centromere is not None:
             if centromere[1] < 1 or centromere[2] < 1:
                 raise ValueError("A centromere must have at least one unit, of at least one position")
-            self._founder_loci.append(tuple(centromere))
+            self._founder_loci.append((0, *centromere))
         self.has_centromere = centromere is not None
         in_order = sorted(self._founder_loci)
-        if in_order and in_order[0][0] < 0:
+        if any(position < 0 for _, position, _, _ in in_order):
             raise ValueError("Microsatellite loci must be within the sequence")
-        for (position, unit, num), next_locus in zip(in_order, in_order[1:]):
-            if position + unit * num > next_locus[0]:
+        for (chromosome, position, unit, num), next_locus in zip(in_order, in_order[1:]):
+            if chromosome == next_locus[0] and position + unit * num > next_locus[1]:
                 raise ValueError("Microsatellite loci must not overlap")
         self.mutation_rate = mutation_rate
         self.centromere_rate = centromere_rate
@@ -149,32 +154,34 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._loci_snapshot = None  # the Loci returned by loci, until _loci changes
 
     def initialise_population(self, time, size, seq_lens, node_flags=None):
-        # (After the base class has checked that there is only chromosome 0)
         pop = super().initialise_population(time, size, seq_lens, node_flags)
-        if any(position + unit * num > seq_lens[0] for position, unit, num in self._founder_loci):
-            raise ValueError("Microsatellite loci must be within the sequence")
+        for chromosome, position, unit, num in self._founder_loci:
+            if chromosome not in seq_lens or position + unit * num > seq_lens[chromosome]:
+                raise ValueError("Microsatellite loci must be within the sequence")
         self._set_loci_order(self._founder_loci)
         in_order = sorted(self._founder_loci)
-        self._reference = np.array([start for start, _, _ in in_order], dtype=np.int64)
+        self._reference = np.array([start for _, start, _, _ in in_order], dtype=np.int64)
         offsets = np.zeros(len(in_order), dtype=np.int32)
-        nums = np.array([num for _, _, num in in_order], dtype=np.int32)
+        nums = np.array([num for *_, num in in_order], dtype=np.int32)
         self._loci = {u: (offsets, nums) for nodes in pop.values() for u in nodes}
         self._loci_snapshot = None
         # The loci in the coordinates of the default homology root, the anchor that every
         # copy of them descends from, so they can be found again from the GIG alone (see
         # microsatellite_loci). Every unit of the centromere descends from its first unit
         anchored = [
-            {"left": start, "right": start + unit * num, "unit_length": unit}
-            for start, unit, num in self._founder_loci[: len(self._founder_loci) - self.has_centromere]
+            {"left": start, "right": start + unit * num, "chromosome": chromosome, "unit_length": unit}
+            for chromosome, start, unit, num in self._founder_loci[: len(self._founder_loci) - self.has_centromere]
         ]
         if self.has_centromere:
-            start, unit, _ = self._founder_loci[-1]
+            _, start, unit, _ = self._founder_loci[-1]
             anchored.append({"left": start, "right": start + unit, "unit_length": unit, "centromere": True})
         _add_metadata(self.tables, self.default_homology_root, "microsatellites", anchored)
         if self.has_centromere:
             # Every genome is a copy of the default homology root, so the centromere's units all trace
             # to its unit at the centromere's position, the only lineage end
-            self._centromere_map(self.tables, self.default_homology_root, self._founder_loci[-1][0], seq_lens[0])
+            self._centromere_map(
+                self.tables, self.default_homology_root, self._founder_loci[-1][1], seq_lens[0], max(seq_lens) + 1
+            )
             self._rates = None  # (as a map node was made)
         return pop
 
@@ -196,7 +203,8 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         # with the same unit lengths: so the unit lengths, and which locus is the centromere
         # (the last of founder_loci, if any), are kept once, for all genomes
         in_order = sorted(founder_loci)
-        self._units = np.array([unit for _, unit, _ in in_order], dtype=np.int64)
+        self._chromosomes = np.array([chromosome for chromosome, _, _, _ in in_order], dtype=np.int64)
+        self._units = np.array([unit for _, _, unit, _ in in_order], dtype=np.int64)
         self._centromere_index = in_order.index(founder_loci[-1]) if self.has_centromere else None
 
     @property
@@ -204,7 +212,8 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         """
         The microsatellites (and centromere, if any) of each genome of the current
         generation, as :class:`Loci`: e.g. ``sim.loci[u]`` is a list of ``(start,
-        unit_length, num_units)`` tuples, in order along genome ``u``. Only the current
+        unit_length, num_units)`` tuples, in order along genome ``u`` (chromosome by chromosome,
+        the chromosome of each being in :attr:`Loci.chromosomes`). Only the current
         generation's are kept, as a cache of what the ancestry gives (the parents' are
         dropped once their children are added). Every genome has the same loci, in the same
         order (a crossover in a locus joins the two parents' pieces of it into one), so the
@@ -220,7 +229,11 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         """
         if self._loci_snapshot is None:
             self._loci_snapshot = Loci._from_offsets(
-                self._units, self._reference, self._loci, centromere=self._centromere_index
+                self._units,
+                self._reference,
+                self._loci,
+                centromere=self._centromere_index,
+                chromosomes=self._chromosomes,
             )
         return self._loci_snapshot
 
@@ -274,9 +287,9 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
             # of inserted positions) do. (Repeat ancestors are at time +inf, and their
             # metadata gives the position of their microsatellite.)
             tables = gig.dump_tables()
-            position = self._founder_loci[-1][0]
+            _, position, unit, _ = self._founder_loci[-1]
             (ancestor,) = (a for a in annotations.anchored(gig, "microsatellites") if a.info["position"] == position)
-            self._centromere_map(tables, ancestor.node, 0, self._founder_loci[-1][1])
+            self._centromere_map(tables, ancestor.node, 0, unit)
             _add_metadata(tables, ancestor.node, "microsatellites", [{**ancestor.info, "centromere": True}])
             recombination.flag_lineage_ends(tables)
             gig = tables.graph()
@@ -296,7 +309,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         ``num_units`` repeats (and no mutations) at its position, the microsatellites
         including it, and the index of the centromere among the loci of the result
         """
-        position, unit, num = self._founder_loci[-1]
+        _, position, unit, num = self._founder_loci[-1]
         if int(position) != position or not 0 <= position < ts.sequence_length:
             raise ValueError("The centromere's position must be an integer position of the tree sequence")
         if position in microsatellites or np.any(ts.tables.sites.position == position):
@@ -317,7 +330,7 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         Continue a population given as a GIG forward in time, for ``gens`` generations, for
         example the output of an earlier simulation, or a tree sequence converted once and
         continued several times. The founders must be in pairs that are the two genomes of
-        an individual (a diploid), at time 0, each with a single chromosome (0), and their
+        an individual (a diploid), at time 0, each with the same chromosomes, and their
         ancestry (and mutations) are kept, so homology between them is found through it.
 
         By default, the founders are the sample nodes at time 0 (e.g. the last generation of
@@ -365,9 +378,13 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         if any(np.any(loci.arrays(u)[1] < 1) for u in founders):
             raise ValueError("Each microsatellite of each founder must have at least one unit")
         random_seed = self._start_from_graph(gig, founders, random_seed)
+        # (The founders all have the same chromosomes, checked above)
+        if set(loci.chromosomes.tolist()) - set(gig.tables.iedges.chromosomes_as_child(founders[0])):
+            raise ValueError("Each locus must be on a chromosome of the founders")
         # (The loci given to the constructor are kept, for starting from a tree sequence or
         # from identical founders later: these founders' loci only replace them while running)
         self._units = loci.unit_lengths
+        self._chromosomes = loci.chromosomes
         self._centromere_index = loci.centromere
         self._reference = loci._reference
         self._loci = {u: loci._genomes[u] for u in founders}
@@ -377,31 +394,33 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         self._continue(num_diploids, gens)
         return {"founders": founders, "gens": gens, "num_diploids": num_diploids, "random_seed": random_seed}
 
-    def _centromere_map(self, tables, node, position, end):
+    def _centromere_map(self, tables, node, position, end, num_chromosomes=1):
         """
-        Make ``node`` of ``tables`` a map node, whose map gives its unit at ``position`` (the unit that
-        every unit of the centromere traces to) the centromere's rate, and its other
-        positions, up to ``end``, the default rate (1)
+        Make ``node`` of ``tables`` a map node, whose map gives its unit at ``position`` of
+        chromosome 0 (the unit that every unit of the centromere traces to) the centromere's
+        rate, and its other positions, up to ``end``, the default rate (1), as it does any
+        other of its ``num_chromosomes`` chromosomes
         """
-        unit = self._founder_loci[-1][1]
+        unit = self._founder_loci[-1][2]
         breaks = sorted({0, position, position + unit, end})
         rates = [self.centromere_recombination_rate if left == position else 1 for left in breaks[:-1]]
         row = tables.nodes[node]
         metadata = row.metadata if isinstance(row.metadata, dict) else {}
-        metadata = {**metadata, "recombination_rate": [{"position": breaks, "rate": rates}]}
+        maps = [{"position": breaks, "rate": rates}] + [1] * (num_chromosomes - 1)
+        metadata = {**metadata, "recombination_rate": maps}
         flags = row.flags | gigl.NODE_HAS_RECOMBINATION_RATE
         tables.nodes[node] = row._replace(flags=flags, metadata=metadata)
 
     def add_founder_iedges(self, u, chromosome, length):
         """
-        As for the base class, but each unit of the centromere (if any) inherits the same
+        As for the base class, but each unit of the centromere (if any, on chromosome 0) inherits the same
         unit of the default homology root, so that the founders' centromeres are arrays of copies of a
         single unit, all homologous to each other
         """
-        if not self.has_centromere:
+        if not self.has_centromere or chromosome != 0:
             super().add_founder_iedges(u, chromosome, length)
             return
-        start, unit, num = self._founder_loci[-1]
+        _, start, unit, num = self._founder_loci[-1]
         end = start + unit * num
         pieces = [(0, start, 0)]  # (child_left, child_right, parent_left)
         pieces += [(start + k * unit, start + (k + 1) * unit, start) for k in range(num)]
@@ -419,10 +438,11 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
                     parent_chromosome=chromosome,
                 )
 
-    def _child_loci(self, left_parent, left_break, right_parent, right_break):
+    def _child_loci(self, left_parent, left_break, right_parent, right_break, on):
         """
-        The loci of a child made of ``left_parent`` up to ``left_break`` and then
-        ``right_parent`` from ``right_break``, as arrays of the start of each (in the child's
+        The loci ``on`` (the indexes of those on a chromosome) of a child whose chromosome is
+        made of ``left_parent`` up to ``left_break`` and then ``right_parent`` from
+        ``right_break``, as arrays of the start of each (in the child's
         coordinates) and its number of units, before any mutations. Each parent's loci are
         mapped into the child: the parts before the left parent's break, and after the right
         parent's. A locus cut by the crossover has a piece from each parent, which join into
@@ -430,11 +450,11 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
         at different units (an unequal crossover). An AssertionError is raised if the result
         isn't a valid set of loci (e.g. a locus lost, or inherited twice).
         """
-        units = self._units
-        left_offsets, left_nums = self._loci[left_parent]
-        right_offsets, right_nums = self._loci[right_parent]
-        left_starts = self._reference + left_offsets
-        right_starts = self._reference + right_offsets
+        units, reference = self._units[on], self._reference[on]
+        left_offsets, left_nums = (values[on] for values in self._loci[left_parent])
+        right_offsets, right_nums = (values[on] for values in self._loci[right_parent])
+        left_starts = reference + left_offsets
+        right_starts = reference + right_offsets
         shift = left_break - right_break  # from the right parent's coordinates to the child's
         # The piece of each locus that each parent gives the child (empty if none)
         from_left = (left_starts, np.minimum(left_starts + units * left_nums, left_break))
@@ -454,35 +474,48 @@ class DTWF_microsatellite_sim(DTWF_crossover_sim):
     def plan_inheritance(self, parent_nodes, _, rng):
         """
         Plan a child genome: its loci (as offsets from the reference starts, and numbers of
-        units), and its iedges, from a crossover between the two parent genomes, with
-        mutations at its microsatellites (and centromere)
+        units), and its iedges, from a crossover on each chromosome between the two parent
+        genomes, with mutations at its microsatellites (and centromere)
         """
-        left_parent, left_break, right_parent, right_break, segments = self.crossover_segments(parent_nodes, rng)
-        starts, nums = self._child_loci(left_parent, left_break, right_parent, right_break)
-        # Mutations: the number of microsatellites that change is drawn at once (rather than
-        # testing each), and only those are visited, in order along the genome, with the
-        # centromere (which changes with its own probability)
-        num_loci = len(starts)
-        microsatellites = num_loci - (self._centromere_index is not None)
-        chosen = rng.choice(microsatellites, rng.binomial(microsatellites, self.mutation_rate), replace=False)
-        if self._centromere_index is not None:
-            chosen[chosen >= self._centromere_index] += 1  # skip over the centromere
-            chosen = np.append(chosen, self._centromere_index)
-        changes = np.zeros(num_loci, dtype=np.int64)  # the change in length at each locus
-        shift = 0  # the change in length before the current locus
-        for index in np.sort(chosen).tolist():
-            start, unit, num = int(starts[index]) + shift, int(self._units[index]), int(nums[index])
-            if index == self._centromere_index:
-                num_change = self._mutate_centromere(segments, start, unit, num, rng)
-            else:
-                num_change = self._mutate_microsatellite(segments, start, unit, num, rng)
-            nums[index] += num_change
-            changes[index] = num_change * unit
-            shift += num_change * unit
-        # Each locus moves by the changes in length of the loci before it
-        starts += np.cumsum(changes) - changes
-        loci = (indels._as_int32(starts - self._reference), indels._as_int32(nums))
-        return loci, segment_iedges(segments)
+        all_starts = np.zeros(len(self._units), dtype=np.int64)
+        all_nums = np.zeros(len(self._units), dtype=np.int64)
+        iedges = []
+        for chromosome in self.chromosomes(parent_nodes):
+            on = np.flatnonzero(self._chromosomes == chromosome)  # the loci on this chromosome
+            left_parent, left_break, right_parent, right_break, segments = self.crossover_segments(
+                parent_nodes, rng, chromosome
+            )
+            starts, nums = self._child_loci(left_parent, left_break, right_parent, right_break, on)
+            units = self._units[on]
+            centromere = None  # the index of the centromere among these loci, if it is one of them
+            if self._centromere_index is not None and self._chromosomes[self._centromere_index] == chromosome:
+                centromere = int(np.searchsorted(on, self._centromere_index))
+            # Mutations: the number of microsatellites that change is drawn at once (rather than
+            # testing each), and only those are visited, in order along the chromosome, with the
+            # centromere (which changes with its own probability)
+            num_loci = len(starts)
+            microsatellites = num_loci - (centromere is not None)
+            chosen = rng.choice(microsatellites, rng.binomial(microsatellites, self.mutation_rate), replace=False)
+            if centromere is not None:
+                chosen[chosen >= centromere] += 1  # skip over the centromere
+                chosen = np.append(chosen, centromere)
+            changes = np.zeros(num_loci, dtype=np.int64)  # the change in length at each locus
+            shift = 0  # the change in length before the current locus
+            for index in np.sort(chosen).tolist():
+                start, unit, num = int(starts[index]) + shift, int(units[index]), int(nums[index])
+                if index == centromere:
+                    num_change = self._mutate_centromere(segments, start, unit, num, rng)
+                else:
+                    num_change = self._mutate_microsatellite(segments, start, unit, num, rng)
+                nums[index] += num_change
+                changes[index] = num_change * unit
+                shift += num_change * unit
+            # Each locus moves by the changes in length of the loci before it
+            all_starts[on] = starts + np.cumsum(changes) - changes
+            all_nums[on] = nums
+            iedges += segment_iedges(segments, chromosome)
+        loci = (indels._as_int32(all_starts - self._reference), indels._as_int32(all_nums))
+        return loci, iedges
 
     def add_inheritance(self, child, plan):
         loci, iedges = plan
@@ -568,34 +601,38 @@ def microsatellite_loci(gig, nodes):
     nodes = [int(u) for u in nodes]
     features = annotations.anchored(gig, "microsatellites")
     descent = annotations.descent(gig, features, nodes=nodes)
-    annotations.require_chromosome_0(descent)
     order, arrays = None, {}
     for u in nodes:
-        # Each locus the genome has, as (start, number of units, index among the features)
+        # Each locus the genome has, as (chromosome, start, number of units, index among the
+        # features)
         found = []
         for index, pieces in enumerate(descent[u]):
             if not pieces:
                 continue
+            chromosomes = {piece.segment.chromosome for piece in pieces}
+            if len(chromosomes) != 1:
+                raise ValueError(f"A locus of genome {u} is on more than one chromosome")
             start = min(piece.segment.left for piece in pieces)
             end = max(piece.segment.right for piece in pieces)
             positions = sum(piece.segment.right - piece.segment.left for piece in pieces)
             unit = features[index].info["unit_length"]
             if positions != end - start or positions % unit:
                 raise ValueError(f"A locus of genome {u} isn't a contiguous array of whole units")
-            found.append((start, positions // unit, index))
+            found.append((chromosomes.pop(), start, positions // unit, index))
         found.sort()
-        indexes = [index for _, _, index in found]
+        indexes = [(chromosome, index) for chromosome, _, _, index in found]
         if order is None:
             order = indexes
         if indexes != order:
             raise ValueError(f"Genome {u} doesn't have the same loci, in the same order, as genome {nodes[0]}")
-        arrays[u] = ([start for start, _, _ in found], [num for _, num, _ in found])
+        arrays[u] = ([start for _, start, _, _ in found], [num for _, _, num, _ in found])
     order = order if order is not None else []
-    centromeres = [k for k, index in enumerate(order) if features[index].info.get("centromere")]
+    centromeres = [k for k, (_, index) in enumerate(order) if features[index].info.get("centromere")]
     return Loci(
-        [features[index].info["unit_length"] for index in order],
+        [features[index].info["unit_length"] for _, index in order],
         arrays,
         centromere=centromeres[0] if centromeres else None,
+        chromosomes=[chromosome for chromosome, _ in order],
     )
 
 
@@ -615,11 +652,11 @@ class Loci(collections.abc.Mapping):
     The microsatellites (and centromere, if any) of a set of genomes, e.g. of the current
     generation of a simulation (:attr:`DTWF_microsatellite_sim.loci`). As a read-only
     mapping, it gives the loci of each genome (a node ID) as a list of ``(start,
-    unit_length, num_units)`` tuples, in order along the genome, and :meth:`arrays` gives
-    them as arrays.
+    unit_length, num_units)`` tuples, in order along the genome, chromosome by chromosome,
+    and :meth:`arrays` gives them as arrays.
 
     Every genome has the same loci, in the same order along it, with the same unit lengths,
-    so these are kept once, and so that large populations with many microsatellites take
+    on the same chromosomes, so these are kept once, and so that large populations with many microsatellites take
     little memory, each genome's loci are kept as 32-bit integers: the offset of each from
     a reference start shared by all the genomes (which differ only by the indels between
     them, however long the genome), and the number of units.
@@ -630,9 +667,11 @@ class Loci(collections.abc.Mapping):
         of each locus, and its number of units, in the same order as ``unit_lengths``
     :param int centromere: The index of the locus that is the centromere, if any (default:
         None, for no centromere)
+    :param chromosomes: The chromosome of each locus, in the same order as ``unit_lengths``
+        (default: None, for all on chromosome 0)
     """
 
-    def __init__(self, unit_lengths, arrays, *, centromere=None):
+    def __init__(self, unit_lengths, arrays, *, centromere=None, chromosomes=None):
         unit_lengths = np.asarray(unit_lengths, dtype=np.int64)
         reference = np.zeros(len(unit_lengths), dtype=np.int64)
         if arrays:
@@ -643,22 +682,27 @@ class Loci(collections.abc.Mapping):
             if len(starts) != len(unit_lengths) or len(num_units) != len(unit_lengths):
                 raise ValueError(f"Genome {u} must have the same number of loci as the unit lengths given")
             genomes[u] = (indels._as_int32(starts - reference), indels._as_int32(num_units))
-        self._set(unit_lengths, reference, genomes, centromere)
+        self._set(unit_lengths, reference, genomes, centromere, chromosomes)
 
     @classmethod
-    def _from_offsets(cls, unit_lengths, reference, genomes, *, centromere=None):
+    def _from_offsets(cls, unit_lengths, reference, genomes, *, centromere=None, chromosomes=None):
         """
         As the constructor, but given each genome's loci as their offsets from the
         ``reference`` starts (as 32-bit integers, which are used as they are)
         """
         loci = cls.__new__(cls)
-        loci._set(unit_lengths, reference, genomes, centromere)
+        loci._set(unit_lengths, reference, genomes, centromere, chromosomes)
         return loci
 
-    def _set(self, unit_lengths, reference, genomes, centromere):
+    def _set(self, unit_lengths, reference, genomes, centromere, chromosomes):
         if centromere is not None and not 0 <= centromere < len(unit_lengths):
             raise ValueError("The centromere must be the index of one of the loci")
+        if chromosomes is None:
+            chromosomes = np.zeros(len(unit_lengths), dtype=np.int64)
+        if len(chromosomes) != len(unit_lengths):
+            raise ValueError("There must be a chromosome for each locus")
         self._centromere = None if centromere is None else int(centromere)
+        self._chromosomes = _read_only(chromosomes, np.int64)
         self._unit_lengths = _read_only(unit_lengths, np.int64)
         self._reference = _read_only(reference, np.int64)
         self._genomes = {
@@ -670,6 +714,11 @@ class Loci(collections.abc.Mapping):
     def centromere(self):
         """The index of the locus that is the centromere, or None if there is none"""
         return self._centromere
+
+    @property
+    def chromosomes(self):
+        """The chromosome of each locus, in order along the genomes, as a read-only array"""
+        return self._chromosomes
 
     @property
     def unit_lengths(self):
@@ -692,6 +741,7 @@ class Loci(collections.abc.Mapping):
             self._reference,
             {int(u): self._genomes[int(u)] for u in nodes},
             centromere=self._centromere,
+            chromosomes=self._chromosomes,
         )
 
     def __getitem__(self, u):
