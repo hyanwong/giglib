@@ -279,6 +279,118 @@ root is the ancestral base, its tips are the copies, and its other nodes are the
 the lineages of the copies pass through on the way up to the root (some of which are where they
 merge).
 
+A local tree can be taken below any node and position. For example, in the small GIG below, genome
+`G` has a tandem duplication of positions 4 to 12 of its parent `D` (outlined in orange), so it has
+two copies of `D`'s position 7, at its positions 7 and 15. Starting from position 7 of `B`
+(ringed), its local tree (on the right, from {meth}`~giglib.Graph.tree_below`) has `(B, 7)` as its
+root, and those two copies as tips, with the copy in `H`. Its nodes are positions of genomes: `(G, 7)` and `(G, 15)`
+are two tips in one genome, `(D, 7)` is where they merge (through two iedges of the same child), and
+`(E, 7)` is a node with a single child, on the lineage from `H` up to `B`. `I` is related to the
+others through `A`, but isn't below `B`, so isn't in the tree. On the left, each genome is a bar, in
+a row for each generation, and each iedge a band from the part of the child it gives to the part of
+the parent it comes from. The positions in the tree (numbered below them), and the bands along their
+lineages, are in green. Each node of the tree on the right is level with its genome:
+
+```{code-cell}
+:tags: [hide-input]
+
+import matplotlib.pyplot as plt
+
+import giglib as gigl
+from giglib.tools import viz
+
+tables = gigl.Tables()
+A = tables.nodes.add_row(3)
+B = tables.nodes.add_row(2)
+C = tables.nodes.add_row(2)
+D = tables.nodes.add_row(1)
+E = tables.nodes.add_row(1)
+F = tables.nodes.add_row(1)
+G = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+H = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)
+I = tables.nodes.add_row(0, flags=gigl.NODE_IS_SAMPLE)  # noqa: E741
+for child, parent in [(B, A), (C, A), (D, B), (E, B), (F, C), (H, E), (I, F)]:
+    tables.iedges.add_row(child, parent, child_right=20)  # the whole of the parent's 20 positions
+# G has a tandem duplication of D's positions 4-12 (so is 28 positions long)
+tables.iedges.add_row(G, D, child_left=0, child_right=12, parent_left=0, parent_right=12)
+tables.iedges.add_row(G, D, child_left=12, child_right=20, parent_left=4, parent_right=12)
+tables.iedges.add_row(G, D, child_left=20, child_right=28, parent_left=12, parent_right=20)
+tables.sort()
+gig = tables.graph()
+names = {A: "A", B: "B", C: "C", D: "D", E: "E", F: "F", G: "G", H: "H", I: "I"}
+rows = [[A], [B, C], [D, E, F], [G, H, I]]
+
+tree = gig.tree_below(B, 7)
+
+# Left: the GIG, with the duplicated region outlined, and each position of the local tree
+# marked as a feature of its genome
+positions = {}
+for p in tree.nodes():
+    positions.setdefault(p.node, []).append(p.locus.position)
+kind = "in the local tree of (B, 7)"
+features = {u: {kind: (xs, [x + 1 for x in xs])} for u, xs in positions.items()}
+features[D] = {"duplicated in G": ([4], [12]), **features[D]}
+features[G] = {"duplicated in G": ([4, 12], [12, 20]), **features[G]}
+fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4.5), gridspec_kw={"width_ratios": [3, 2]})
+viz.plot_inheritance(
+    gig, rows, features=features, labels={u: "" for u in names},
+    colours={"duplicated in G": "#fdd0a2", kind: "tab:green"}, outline=["duplicated in G"],
+    label_ends=False, ax=left,
+)
+layout = viz.inheritance_layout(gig, rows)
+for u, (x0, y0) in layout.items():
+    left.text(x0 + 0.6, y0 + 0.15, names[u], va="center", fontweight="bold")
+    for x in positions.get(u, []):
+        left.text(
+            x0 + x + 0.5, y0 - 0.04, x, ha="center", va="top", color="tab:green", fontsize=9,
+            bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.5},
+        )
+# A ring around the starting node and position, the root of the local tree (a marker, so that it is round)
+root_x, root_y = layout[B][0] + 7.5, layout[B][1] + 0.15
+left.plot(root_x, root_y, "o", markersize=34, markerfacecolor="none", markeredgecolor="tab:green", markeredgewidth=2)
+left.annotate(
+    "starting node/\nposition: (B, 7)", (root_x, root_y), xytext=(-20, 18), textcoords="offset points", ha="right",
+    va="bottom", color="tab:green",
+    fontweight="bold", bbox={"facecolor": "white", "edgecolor": "none", "pad": 1},
+)
+left.set_title("A simple GIG example")
+
+
+# Right: the local tree, with each node (a position of a genome) at the time of its genome,
+# level with the genome's bar on the left (each row being a generation)
+order = tree.nodes()  # (each node before its children)
+tips = [p for p in order if not tree.children(p)]
+x = {p: i for i, p in enumerate(tips)}
+for p in reversed(order):  # (children before parents)
+    if tree.children(p):
+        x[p] = sum(x[c] for c in tree.children(p)) / len(tree.children(p))
+y = {p: layout[p.node][1] + 0.15 for p in order}  # (the middle of the genome's bar)
+for p in order:
+    parent = tree.parent(p)
+    if parent is not None:
+        right.plot([x[p], x[p], x[parent]], [y[p], y[parent], y[parent]], color="tab:green")
+    right.plot(x[p], y[p], "o", color="tab:green")
+    if p == order[0]:  # the root, ringed as on the left
+        right.plot(x[p], y[p], "o", markersize=18, markerfacecolor="none", markeredgecolor="tab:green", markeredgewidth=2)
+    label = f"({names[p.node]}, {p.locus.position})"
+    right.annotate(label, (x[p], y[p]), xytext=(6, 4), textcoords="offset points")
+right.set_xlim(-0.5, len(tips) - 0.3)
+right.set_ylim(left.get_ylim())
+right.set_xticks([])
+right.set_yticks([0.5, 1.5, 2.5, 3.5], labels=[0, 1, 2, 3])
+right.set_ylabel("time (generations)")
+right.spines[["top", "right", "bottom"]].set_visible(False)
+right.set_title("The local tree below (B, 7)")
+# The legend in a row below the GIG, rather than to its right
+legend = left.get_legend()
+left.legend(
+    legend.legend_handles, [t.get_text() for t in legend.texts], loc="upper center", bbox_to_anchor=(0.5, 0),
+    ncols=3, frameon=False,
+)
+fig.tight_layout()
+plt.show()
+```
+
 With no structural variation, this is the usual local tree of a tree sequence (as in _tskit_):
 every genome has each base once, at the same coordinate, so the tree has at most one node per
 genome, and the trees can be listed in order along the genome, changing only at recombination
